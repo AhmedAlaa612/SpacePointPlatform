@@ -3,11 +3,19 @@ import { useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen, CheckCircle2, Lock, Search, X } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/primitives";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { fetchCatalog, fetchMyCourses, fetchPublicCatalog, fetchUpcomingPrograms } from "@/api/lms";
+import {
+  fetchCatalog,
+  fetchLearningPaths,
+  fetchMyCourses,
+  fetchPublicCatalog,
+  fetchPublicPaths,
+  fetchUpcomingPrograms,
+} from "@/api/lms";
 import { useAuth } from "@/context/AuthContext";
 import { UpcomingProgramRow } from "./UpcomingProgramRow";
-import { CourseProgress } from "./CourseProgress";
+import { LearningPathCard } from "./LearnPaths";
 
 function formatPrice(cents: number, currency: string): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() }).format(cents / 100);
@@ -20,12 +28,12 @@ function formatPrice(cents: number, currency: string): string {
 export default function LearnCatalog() {
   const navigate = useNavigate();
   // Default to the Courses tab for both logged-out visitors (/public/catalog)
-  // and signed-in learners; honor ?tab=programs or authenticated ?tab=enrolled.
+  // and signed-in learners; honor ?tab=paths or ?tab=programs.
   const { user } = useAuth();
   const isAuthed = !!user;
-  const [tab, setTab] = useState<"courses" | "programs" | "enrolled">(() => {
+  const [tab, setTab] = useState<"courses" | "paths" | "programs">(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (t === "enrolled" && isAuthed) return "enrolled";
+    if (t === "paths") return "paths";
     if (t === "programs") return "programs";
     return "courses";
   });
@@ -42,8 +50,12 @@ export default function LearnCatalog() {
     queryKey: [isAuthed ? "lms-catalog" : "public-catalog", search],
     queryFn: () => (isAuthed ? fetchCatalog(search || undefined) : fetchPublicCatalog(search || undefined)),
   });
+  const { data: paths, isLoading: pathsLoading } = useQuery({
+    queryKey: [isAuthed ? "lms-learning-paths" : "public-learning-paths"],
+    queryFn: () => (isAuthed ? fetchLearningPaths() : fetchPublicPaths()),
+  });
   const { data: programs, isLoading: programsLoading } = useQuery({ queryKey: ["lms-upcoming-programs"], queryFn: fetchUpcomingPrograms });
-  const { data: dashboard, isLoading: dashboardLoading } = useQuery({ queryKey: ["lms-my-courses"], queryFn: fetchMyCourses, enabled: isAuthed });
+  const { data: dashboard } = useQuery({ queryKey: ["lms-my-courses"], queryFn: fetchMyCourses, enabled: isAuthed });
 
   const enrolledIds = useMemo(() => new Set((dashboard?.courses ?? []).map((c) => c.course_id)), [dashboard]);
 
@@ -57,8 +69,8 @@ export default function LearnCatalog() {
       <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
         <TabsList>
           <TabsTrigger value="courses">Courses {catalog && <span className="text-muted-foreground font-normal ml-1">{catalog.length}</span>}</TabsTrigger>
+          <TabsTrigger value="paths">Learning paths {paths && <span className="text-muted-foreground font-normal ml-1">{paths.length}</span>}</TabsTrigger>
           <TabsTrigger value="programs">Upcoming programs {programs && <span className="text-muted-foreground font-normal ml-1">{programs.length}</span>}</TabsTrigger>
-          <TabsTrigger value="enrolled">Enrolled {dashboard && <span className="text-muted-foreground font-normal ml-1">{dashboard.courses.length}</span>}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="courses">
@@ -151,6 +163,25 @@ export default function LearnCatalog() {
           </div>
         </TabsContent>
 
+        <TabsContent value="paths">
+          {pathsLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
+          {paths && paths.length === 0 && (
+            <EmptyState
+              title="No learning paths yet"
+              hint="Check back soon — this is where curated course sequences will show up."
+            />
+          )}
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {paths?.map((path) => (
+              <LearningPathCard
+                key={path.id}
+                path={path}
+                onOpen={() => void navigate({ to: `/learn/paths/${path.id}` })}
+              />
+            ))}
+          </div>
+        </TabsContent>
+
         <TabsContent value="programs">
           {programsLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
           {programs && programs.length === 0 && (
@@ -159,52 +190,6 @@ export default function LearnCatalog() {
           <Card className="p-2 sm:p-3">
             {programs?.map((p) => <div key={p.cohort_id} className="px-3"><UpcomingProgramRow program={p} /></div>)}
           </Card>
-        </TabsContent>
-
-        <TabsContent value="enrolled">
-          {!isAuthed && (
-            <Card className="p-5 sm:p-6 mb-4 flex flex-col sm:flex-row sm:items-center gap-4">
-              <div className="flex-1">
-                <div className="font-display text-base font-semibold">Your enrolled courses live here</div>
-                <p className="text-sm text-muted-foreground mt-1">Log in or create an account to start learning.</p>
-              </div>
-              <div className="flex gap-2 shrink-0">
-                <button
-                  onClick={() => void navigate({ to: "/learn/login" })}
-                  className="px-4 py-2 rounded-xl text-sm font-medium border border-border hover:bg-foreground/5 transition-colors cursor-pointer"
-                >
-                  Log in
-                </button>
-                <button
-                  onClick={() => void navigate({ to: "/learn/signup" })}
-                  className="px-4 py-2 rounded-xl text-sm font-semibold bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
-                >
-                  Sign up
-                </button>
-              </div>
-            </Card>
-          )}
-          {dashboardLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
-          {dashboard && dashboard.courses.length === 0 && (
-            <p className="text-sm text-muted-foreground">You haven't enrolled in anything yet — browse the Courses tab.</p>
-          )}
-          <div className="flex flex-col gap-2.5">
-            {dashboard?.courses.map((c) => (
-              <Card
-                key={c.course_id}
-                className="flex-row items-center gap-4 p-4 cursor-pointer hover:ring-primary/30 transition-shadow"
-                onClick={() => void navigate({ to: `/learn/courses/${c.course_id}` })}
-              >
-                <div className="flex-1 min-w-0">
-                  <div className="font-medium truncate">{c.title}</div>
-                  <div className="text-xs text-muted-foreground mt-0.5">
-                    {c.status === "completed" ? "Completed" : `${c.modules_done} of ${c.modules_total} modules`}
-                  </div>
-                </div>
-                <CourseProgress value={c.pct} className="w-40 shrink-0 hidden sm:flex" />
-              </Card>
-            ))}
-          </div>
         </TabsContent>
       </Tabs>
     </div>
