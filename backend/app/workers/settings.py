@@ -94,6 +94,13 @@ async def safe_enqueue(
         )
         return "inline"
 
+    if function == "send_announcement_job" and args:
+        from app.workers.tasks.announcements import send_announcement_job
+        asyncio.create_task(
+            send_announcement_job(None, *args, **kwargs)
+        )
+        return "inline"
+
     logger.warning(
         "Task %r could not be queued and has no in-process fallback — skipped", function
     )

@@ -86,6 +86,7 @@ import RateInstructor from "@/pages/instructors/admin/RateInstructor";
 // Admin hub
 import AdminHub from "@/pages/admin/Dashboard";
 import AdminUsers from "@/pages/admin/Users";
+import AdminAnnouncements from "@/pages/admin/Announcements";
 import AdminDocuments from "@/pages/admin/Documents";
 import AdminApplications from "@/pages/admin/Applications";
 import AdminRoleRequests from "@/pages/admin/RoleRequests";
@@ -791,6 +792,13 @@ const adminBirthdaysRoute = createRoute({
   path: "/admin/birthdays",
   beforeLoad: requireAdminRole,
   component: Birthdays,
+});
+
+const adminAnnouncementsRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/admin/announcements",
+  beforeLoad: requireAdminRole,
+  component: AdminAnnouncements,
 });
 
 /**
@@ -1604,6 +1612,7 @@ const routeTree = rootRoute.addChildren([
     adminApplicationsRoute,
     adminRoleRequestsRoute,
     adminBirthdaysRoute,
+    adminAnnouncementsRoute,
     adminSettingsRoute,
     adminProgramsRoute,
     adminCohortsRoute,

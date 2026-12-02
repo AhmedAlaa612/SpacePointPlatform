@@ -59,6 +59,7 @@ where everything is and what it does. Depth lives in the per-domain files linked
 | **User & Contact Email Sync** | `pages/admin/Users.tsx`<br/>`pages/lms-authoring/LmsStudentDetail.tsx` | `routers/admin/users.py`<br/>`routers/lms/admin.py` | `services/spine/identity.py::replace_user_email` *(Mandatory helper)* |
 | **Student App Shell (`/learn`)** | `pages/learn/LearnShell.tsx`<br/>`pages/learn/nav/LearnSidebar.tsx` | `routers/lms/student.py` | `services/lms/progress.py` |
 | **Tutorials & Live Action Guides (`react-joyride` v3)** | `context/TourContext.tsx`<br/>`lib/tours/index.ts`<br/>`components/ui/SpacePointTourCard.tsx` | *(Frontend-managed via `localStorage` per-step IDs)* | — |
+| **Admin Email Announcements** | `pages/admin/Announcements.tsx` (`/admin/announcements`)<br/>`api/admin/announcements.ts` | `routers/admin/announcements.py` (`/admin/announcements*`) | `services/announcements.py`<br/>`workers/tasks/announcements.py`<br/>`models/announcement.py` (`announcements`, `announcement_recipients`) |
 
 ### Critical Codebase Invariants (Avoid Pitfalls)
 1. **Never Nest Control Bars Inside Conditional Empty States**: Filter/search toolbars (such as `Students | Observers | All`) must **always** sit above `{isLoading ? <Spinner/> : items.length === 0 ? <EmptyState/> : <List/>}` so users are never trapped when an active filter is empty.

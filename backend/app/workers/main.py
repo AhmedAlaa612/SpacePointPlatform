@@ -20,6 +20,7 @@ from app.core.log_context import configure_logging
 from app.workers.heartbeat import heartbeat
 from app.workers.settings import redis_settings
 from app.workers.tasks.applicant_expiration import process_expired_applications
+from app.workers.tasks.announcements import send_announcement_job
 from app.workers.tasks.birthdays import send_daily_birthday_emails
 from app.workers.tasks.certificates import send_cohort_certificates_job
 from app.workers.tasks.cohort_interest import send_cohort_interest_notifications
@@ -72,6 +73,9 @@ class WorkerSettings:
         send_cohort_interest_notifications,
         send_daily_birthday_emails,
         process_expired_applications,
+        # 4h: bulk admin email announcements can target thousands of active users
+        # and commit per-batch so progress persists across retries.
+        func(send_announcement_job, timeout=14400, max_tries=2),
     ]
     cron_jobs = [
         cron(heartbeat, minute=set(range(0, 60, 5)), run_at_startup=True),
