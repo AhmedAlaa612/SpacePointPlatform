@@ -212,6 +212,7 @@ function DeliveryLogsModal({
     queryKey: ["admin-announcement", announcementId],
     queryFn: () => getAnnouncementApi(announcementId),
     refetchInterval: (q) => (q.state.data?.status === "sending" ? 1500 : false),
+    refetchOnMount: "always",
   });
 
   const { data: logsPage, isLoading } = useQuery({
@@ -223,8 +224,16 @@ function DeliveryLogsModal({
         page,
         page_size: 50,
       }),
-    refetchInterval: announcement?.status === "sending" ? 1500 : false,
+    refetchInterval: (q) =>
+      announcement?.status === "sending" || (q.state.data?.counts?.pending ?? 0) > 0 ? 1500 : false,
+    refetchOnMount: "always",
   });
+
+  useEffect(() => {
+    if (!announcement) return;
+    queryClient.invalidateQueries({ queryKey: ["admin-announcement-recipients", announcementId] });
+    queryClient.invalidateQueries({ queryKey: ["admin-announcements"] });
+  }, [announcement?.status, announcement?.counts?.sent, announcement?.counts?.failed, announcementId, queryClient]);
 
   const retryMutation = useMutation({
     mutationFn: () => retryFailedAnnouncementApi(announcementId),
