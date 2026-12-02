@@ -19,16 +19,15 @@ function formatPrice(cents: number, currency: string): string {
  * the dual "Notify me" / "Register now" CTA), no LMS-specific backend needed. */
 export default function LearnCatalog() {
   const navigate = useNavigate();
-  // Logged-out visitors get the public programs tab — the courses/enrolled
-  // tabs need authed /lms/* calls, which 401 without a token and bounce to
-  // /learn/login via the api client's interceptor.
+  // Default to the Courses tab for both logged-out visitors (/public/catalog)
+  // and signed-in learners; honor ?tab=programs or authenticated ?tab=enrolled.
   const { user } = useAuth();
   const isAuthed = !!user;
   const [tab, setTab] = useState<"courses" | "programs" | "enrolled">(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
     if (t === "enrolled" && isAuthed) return "enrolled";
-    if (t === "courses" && isAuthed) return "courses";
-    return "programs";
+    if (t === "programs") return "programs";
+    return "courses";
   });
   const [searchInput, setSearchInput] = useState(() => new URLSearchParams(window.location.search).get("q") ?? "");
   const [search, setSearch] = useState(searchInput);
