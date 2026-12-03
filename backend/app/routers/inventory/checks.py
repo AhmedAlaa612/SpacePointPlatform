@@ -22,6 +22,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_inventory_manage, require_session_delivery, require_storekeeper
+from app.services.org_access import require_session_delivery_manager_or_ops
+from app.services.scoped_access import enforce_cohort_ops_access
 from app.db.session import get_db
 from app.models.inventory.kit import Kit
 from app.models.inventory.kit_template import KitTemplate
@@ -131,13 +133,31 @@ async def _get_session_or_404(db: AsyncSession, session_id: uuid.UUID) -> Sessio
 
 # ── ops: which kits go to this session ──────────────────────────────────────
 
+async def _enforce_inv_manage_or_session_ops(
+    db: AsyncSession, session_id: uuid.UUID, user: User
+) -> None:
+    if any(r in ("operations", "coo", "admin") for r in user.role_values):
+        return
+    await require_session_delivery_manager_or_ops(db, session_id, user)
+
+
+async def _enforce_inv_manage_or_cohort_ops(
+    db: AsyncSession, cohort_id: uuid.UUID, user: User, *, read_only: bool = False
+) -> None:
+    allowed_roles = ("storekeeper", "operations", "coo", "admin") if read_only else ("operations", "coo", "admin")
+    if any(r in allowed_roles for r in user.role_values):
+        return
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=user)
+
+
 @router.put("/sessions/{session_id}/kits", response_model=SessionKitStatusOut)
 async def set_session_kits(
     session_id: uuid.UUID,
     body: AssignKitsIn,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_inventory_manage),
+    current_user: User = Depends(require_session_delivery),
 ):
+    await _enforce_inv_manage_or_session_ops(db, session_id, current_user)
     await assign_kits(
         db, session_id=session_id, kit_ids=body.kit_ids, actor_user_id=current_user.id
     )
@@ -150,8 +170,9 @@ async def remove_session_kit(
     session_id: uuid.UUID,
     kit_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_inventory_manage),
+    current_user: User = Depends(require_session_delivery),
 ):
+    await _enforce_inv_manage_or_session_ops(db, session_id, current_user)
     await unassign_kit(
         db, session_id=session_id, kit_id=kit_id, actor_user_id=current_user.id
     )
@@ -216,8 +237,9 @@ async def confirm_kit_returns_route(
     session_id: uuid.UUID,
     body: ConfirmKitReturnsIn,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_inventory_manage),
+    current_user: User = Depends(require_session_delivery),
 ):
+    await _enforce_inv_manage_or_session_ops(db, session_id, current_user)
     """Ops reviews the instructor's report, in the session review screen.
     Restocking a kit onto a shelf is optional and separate from confirming
     the report — a kit that never physically left has nothing to move."""
@@ -343,12 +365,13 @@ async def _cohort_kit_view(db: AsyncSession, cohort_id: uuid.UUID) -> CohortKitS
 async def get_cohort_kits(
     cohort_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_storekeeper),
+    current_user: User = Depends(require_session_delivery),
 ):
     """A cohort's default kit list — what every session in it starts with
     until that specific session's own kit activity happens."""
     if await db.get(Cohort, cohort_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
+    await _enforce_inv_manage_or_cohort_ops(db, cohort_id, current_user, read_only=True)
     return await _cohort_kit_view(db, cohort_id)
 
 
@@ -357,11 +380,9 @@ async def set_cohort_kits_route(
     cohort_id: uuid.UUID,
     body: AssignKitsIn,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_inventory_manage),
+    current_user: User = Depends(require_session_delivery),
 ):
-    """The full default list, resubmitted — same multi-select contract as
-    `set_session_kits`, one level up. Sessions already materialized (their
-    own kit activity has already happened) are untouched by this."""
+    await _enforce_inv_manage_or_cohort_ops(db, cohort_id, current_user, read_only=False)
     await set_cohort_kits(
         db, cohort_id=cohort_id, kit_ids=body.kit_ids, actor_user_id=current_user.id
     )
@@ -374,8 +395,9 @@ async def remove_cohort_kit_route(
     cohort_id: uuid.UUID,
     kit_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    current_user: User = Depends(require_session_delivery),
 ):
+    await _enforce_inv_manage_or_cohort_ops(db, cohort_id, current_user, read_only=False)
     await remove_cohort_kit(db, cohort_id=cohort_id, kit_id=kit_id)
     await db.commit()
     return await _cohort_kit_view(db, cohort_id)

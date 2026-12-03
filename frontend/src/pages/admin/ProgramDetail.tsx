@@ -46,6 +46,8 @@ import { getOrgProgramsOverviewApi } from "@/api/organizationPrograms"
 import { useAuth } from "@/context/AuthContext"
 import { useToast } from "@/components/ui/toast"
 import { getErrorMessage } from "@/lib/utils"
+import { useMyAccessGrants } from "@/hooks/useMyAccessGrants"
+import { ScopedAccessModal } from "@/components/ScopedAccessModal"
 
 const PROGRAM_TYPES: ProgramType[] = ["workshop", "course", "info_session", "competition"]
 const PRICING_MODELS: PricingModel[] = ["paid", "free"]
@@ -106,8 +108,14 @@ export default function ProgramDetail() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const { activeRole, activeOrgRole } = useAuth()
+  const { isPlatformOps, programMode, cohortMode } = useMyAccessGrants()
   const isPartnerUser = activeRole === "organization"
   const isOrgObserver = isPartnerUser && activeOrgRole === "observer"
+  const scopedMode = isPartnerUser ? null : programMode(programId)
+  const isOpsGranted = !isPartnerUser && (isPlatformOps || scopedMode === "operations")
+  const isLmsOnlyGranted = !isPartnerUser && !isPlatformOps && scopedMode === "lms"
+
+  const [accessModalOpen, setAccessModalOpen] = useState(false)
 
   const [activeTab, setActiveTab] = useState<ProgramTab>(() => {
     if (typeof window !== "undefined") {
@@ -226,13 +234,45 @@ export default function ProgramDetail() {
   }
 
   const isOrgOwnedProgram = Boolean(program.organization_id)
-  const canEditProgram = !isPartnerUser || (isOrgOwnedProgram && !isOrgObserver)
+  const canEditProgram = isPartnerUser ? (isOrgOwnedProgram && !isOrgObserver) : isOpsGranted
   const overviewProg = orgOverview?.programs.find((p) => p.id === programId)
-  const canCreateCohort =
-    !isPartnerUser ||
-    (!isOrgObserver && (overviewProg?.can_create_cohort ?? isOrgOwnedProgram))
+  const canCreateCohort = isPartnerUser
+    ? (!isOrgObserver && (overviewProg?.can_create_cohort ?? isOrgOwnedProgram))
+    : isOpsGranted
   const activeInstructorSub: InstructorSubTab =
     isPartnerUser && instructorSub === "assessment" ? "roles" : instructorSub
+  // Plain const, not useMemo: this component returns early while the program is
+  // loading, and a hook declared below those returns would run on one render
+  // but not the next ("Rendered more hooks than during the previous render").
+  const allowedTabs = (() => {
+    if (isPartnerUser) {
+      return [
+        ...BASE_TABS,
+        ...(isOrgOwnedProgram &&
+        (orgOverview?.organization.program_page_access ?? "disabled") !== "disabled"
+          ? [{ key: "landing-page" as ProgramTab, label: "Landing Page" }]
+          : []),
+      ]
+    }
+    if (isOpsGranted) {
+      return [
+        ...BASE_TABS,
+        ...(isPlatformOps
+          ? [
+              { key: "landing-page" as ProgramTab, label: "Landing Page" },
+              { key: "case-studies" as ProgramTab, label: "Case Studies" },
+            ]
+          : []),
+      ]
+    }
+    if (isLmsOnlyGranted) {
+      return BASE_TABS.filter((t) => t.key === "cohorts" || t.key === "lms")
+    }
+    return BASE_TABS.filter((t) => t.key === "cohorts")
+  })()
+  const effectiveActiveTab: ProgramTab = allowedTabs.some((t) => t.key === activeTab)
+    ? activeTab
+    : (allowedTabs[0]?.key ?? "cohorts")
 
   return (
     <div className="flex flex-col gap-5 sp-wireframe">
@@ -338,6 +378,15 @@ export default function ProgramDetail() {
                   )}
                 </div>
               )}
+              {isPlatformOps && (
+                <button
+                  type="button"
+                  onClick={() => setAccessModalOpen(true)}
+                  className="flex items-center justify-center gap-1.5 w-full h-9 px-3 bg-transparent border-2 border-solid border-[#D7D2CB] rounded-[10px] text-xs font-medium text-white hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <Users size={13} /> Instructor Access
+                </button>
+              )}
             </div>
           </div>
 
@@ -363,24 +412,14 @@ export default function ProgramDetail() {
             className="flex items-center gap-1 border-b border-white/15 overflow-x-auto scrollbar-none no-scrollbar"
             role="tablist"
           >
-            {[
-              ...BASE_TABS,
-              ...(!isPartnerUser ||
-              (isOrgOwnedProgram &&
-                (orgOverview?.organization.program_page_access ?? "disabled") !== "disabled")
-                ? [{ key: "landing-page" as ProgramTab, label: "Landing Page" }]
-                : []),
-              ...(!isPartnerUser
-                ? [{ key: "case-studies" as ProgramTab, label: "Case Studies" }]
-                : []),
-            ].map((t) => (
+            {allowedTabs.map((t) => (
               <button
                 key={t.key}
                 type="button"
                 role="tab"
-                aria-selected={activeTab === t.key}
+                aria-selected={effectiveActiveTab === t.key}
                 onClick={() => setActiveTab(t.key)}
-                className={`h-9 px-3 -mb-px border-b-2 text-sm font-medium transition-colors shrink-0 whitespace-nowrap cursor-pointer ${activeTab === t.key
+                className={`h-9 px-3 -mb-px border-b-2 text-sm font-medium transition-colors shrink-0 whitespace-nowrap cursor-pointer ${effectiveActiveTab === t.key
                   ? "border-[#D7D2CB] text-white"
                   : "border-transparent text-white/70 hover:text-white"
                   }`}
@@ -393,7 +432,7 @@ export default function ProgramDetail() {
       </div>
 
       {/* ── TAB 1: COHORTS & MATERIALS ─────────────────────────────── */}
-      {activeTab === "cohorts" && (
+      {effectiveActiveTab === "cohorts" && (
         <div className="space-y-6">
           {cohorts.length === 0 ? (
             <div className="p-12 text-center rounded-[10px] border border-dashed border-border bg-card">
@@ -435,7 +474,11 @@ export default function ProgramDetail() {
                         key={c.id}
                         cohort={c}
                         isPartnerUser={isPartnerUser}
-                        canManageCohort={!isOrgObserver && (!isPartnerUser || c.management_mode === "partner")}
+                        canManageCohort={
+                          isPartnerUser
+                            ? !isOrgObserver && c.management_mode === "partner"
+                            : isOpsGranted || cohortMode(c.id) === "operations"
+                        }
                         onEdit={() => setEditingCohort(c)}
                         onDelete={() => {
                           if (confirm(`Delete cohort "${c.name}"?`)) {
@@ -463,7 +506,11 @@ export default function ProgramDetail() {
                         key={c.id}
                         cohort={c}
                         isPartnerUser={isPartnerUser}
-                        canManageCohort={!isOrgObserver && (!isPartnerUser || c.management_mode === "partner")}
+                        canManageCohort={
+                          isPartnerUser
+                            ? !isOrgObserver && c.management_mode === "partner"
+                            : isOpsGranted || cohortMode(c.id) === "operations"
+                        }
                         onEdit={() => setEditingCohort(c)}
                         onDelete={() => {
                           if (confirm(`Delete cohort "${c.name}"?`)) {
@@ -496,7 +543,11 @@ export default function ProgramDetail() {
                           key={c.id}
                           cohort={c}
                           isPartnerUser={isPartnerUser}
-                          canManageCohort={!isOrgObserver && (!isPartnerUser || c.management_mode === "partner")}
+                          canManageCohort={
+                            isPartnerUser
+                              ? !isOrgObserver && c.management_mode === "partner"
+                              : isOpsGranted || cohortMode(c.id) === "operations"
+                          }
                           onEdit={() => setEditingCohort(c)}
                           onDelete={() => {
                             if (confirm(`Delete cohort "${c.name}"?`)) {
@@ -533,7 +584,7 @@ export default function ProgramDetail() {
       )}
 
       {/* ── TAB 2: INSTRUCTORS (ROLES & ASSESSMENT GATE) ────────────── */}
-      {activeTab === "instructors" && (
+      {effectiveActiveTab === "instructors" && (
         <div className="flex flex-col gap-4">
           <ProgramVariationBar
             program={program}
@@ -608,7 +659,7 @@ export default function ProgramDetail() {
       )}
 
       {/* ── TAB 3: LMS AUTHORING ───────────────────────────────────── */}
-      {activeTab === "lms" && (
+      {effectiveActiveTab === "lms" && (
         <div className="flex flex-col gap-4">
           <ProgramVariationBar
             program={program}
@@ -618,19 +669,19 @@ export default function ProgramDetail() {
             editingBase={editingBase}
             onToggleEditingBase={setEditingBase}
             readOnly={!canEditProgram}
-            hideFinancials={isPartnerUser}
+            hideFinancials={isPartnerUser || !isOpsGranted}
           />
           <ProgramLmsSection
             program={program}
             variationId={effectiveVariationId}
-            readOnly={!canEditProgram}
+            readOnly={!(canEditProgram || isLmsOnlyGranted)}
             isPartnerUser={isPartnerUser}
           />
         </div>
       )}
 
       {/* ── TAB 4: CERTIFICATES ────────────────────────────────────── */}
-      {activeTab === "certificates" && (
+      {effectiveActiveTab === "certificates" && (
         <ProgramCertificateStudioModal
           program={program}
           embedded
@@ -642,7 +693,7 @@ export default function ProgramDetail() {
       )}
 
       {/* ── TAB 5: EVENT LANDING PAGE (1:1 SPLIT-SCREEN) ───────────── */}
-      {activeTab === "landing-page" &&
+      {effectiveActiveTab === "landing-page" &&
         (!isPartnerUser ||
           (isOrgOwnedProgram &&
             (orgOverview?.organization.program_page_access ?? "disabled") !== "disabled")) && (
@@ -650,8 +701,18 @@ export default function ProgramDetail() {
         )}
 
       {/* ── TAB 6: CASE STUDIES (OPS ONLY, MULTI-COHORT) ───────────── */}
-      {activeTab === "case-studies" && !isPartnerUser && (
+      {effectiveActiveTab === "case-studies" && isPlatformOps && (
         <ProgramCaseStudiesPanel programId={program.id} programName={program.name} />
+      )}
+
+      {isPlatformOps && (
+        <ScopedAccessModal
+          open={accessModalOpen}
+          onClose={() => setAccessModalOpen(false)}
+          targetType="program"
+          targetId={program.id}
+          targetName={program.name}
+        />
       )}
 
       {/* ── MODALS ─────────────────────────────────────────────────── */}

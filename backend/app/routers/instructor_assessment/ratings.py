@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import require_operations
+from app.core.dependencies import require_operations, require_session_delivery
+from app.services.scoped_access import enforce_cohort_ops_access
 from app.db.session import get_db
 from app.models.instructor_assessment.rating import InstructorProgramRating
 from app.models.sessions.cohort import Cohort
@@ -22,7 +23,7 @@ from app.services.instructor_assessment.performance import overall_rating
 
 router = APIRouter(
     prefix="/instructor-assessment/ratings", tags=["instructor-assessment-ratings"],
-    dependencies=[Depends(require_operations)],
+    dependencies=[Depends(require_session_delivery)],
 )
 
 
@@ -40,8 +41,9 @@ def _rating_out(rating: InstructorProgramRating) -> InstructorProgramRatingOut:
 @router.get("/{cohort_id}/{instructor_user_id}", response_model=InstructorProgramRatingOut | None)
 async def get_rating(
     cohort_id: uuid.UUID, instructor_user_id: uuid.UUID, db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_operations),
+    current: User = Depends(require_session_delivery),
 ):
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current)
     """This rater's own row for this (cohort, instructor) — falling back to
     the latest submitted Ops rating on this cohort so any Ops reviewer can view
     or edit an instructor's cohort evaluation."""
@@ -69,8 +71,9 @@ async def get_rating(
 @router.put("/{cohort_id}/{instructor_user_id}", response_model=InstructorProgramRatingOut)
 async def upsert_rating(
     cohort_id: uuid.UUID, instructor_user_id: uuid.UUID, body: InstructorProgramRatingIn,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_operations),
+    db: AsyncSession = Depends(get_db), current: User = Depends(require_session_delivery),
 ):
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current)
     """Autosave keeps calling this with `submit=False`; a deliberate submit
     sets `submit=True`. Draft autosaves (`submit=False`) cannot overwrite an
     already-submitted evaluation (409), while explicit submissions

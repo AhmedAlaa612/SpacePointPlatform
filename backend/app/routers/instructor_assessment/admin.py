@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_materials_manager
+from app.services.scoped_access import require_scoped_ops_role_or_ops
 from app.db.session import get_db
 from app.models.instructor_assessment.assignment import AssessmentCohortAssignment
 from app.models.instructor_assessment.config import AssessmentConfig, AssessmentQuestion
@@ -31,6 +32,10 @@ from app.services.instructor_assessment.importer import (
     parse_assessment_question_import,
 )
 
+read_router = APIRouter(
+    prefix="/instructor-assessment/admin", tags=["instructor-assessment-admin"],
+    dependencies=[Depends(require_scoped_ops_role_or_ops)],
+)
 router = APIRouter(
     prefix="/instructor-assessment/admin", tags=["instructor-assessment-admin"],
     dependencies=[Depends(require_materials_manager)],
@@ -74,7 +79,7 @@ async def _config_out(db: AsyncSession, config: AssessmentConfig) -> AssessmentC
 
 # ── configs ──────────────────────────────────────────────────────────────
 
-@router.get("/configs", response_model=list[AssessmentConfigOut])
+@read_router.get("/configs", response_model=list[AssessmentConfigOut])
 async def list_configs(db: AsyncSession = Depends(get_db)):
     configs = (await db.execute(select(AssessmentConfig).order_by(AssessmentConfig.created_at.desc()))).scalars().all()
     return [await _config_out(db, c) for c in configs]

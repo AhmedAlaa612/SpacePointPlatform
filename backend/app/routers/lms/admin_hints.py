@@ -60,6 +60,10 @@ async def _require_program_hint_access(
 ) -> None:
     if is_ops_or_admin(user):
         return
+    from app.services.scoped_access import has_program_lms_access
+
+    if await has_program_lms_access(db, program_id=program_id, user=user):
+        return
     if read_only:
         if await can_org_read_program_template(db, program_id, user):
             return

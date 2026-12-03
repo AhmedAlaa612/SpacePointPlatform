@@ -50,4 +50,5 @@ from app.models.website_policy import WebsitePolicy  # noqa: F401  (Policies & L
 from app.models import mentors  # noqa: F401  (Mentorship Platform — Satellite & Space Mentors)
 from app.models.booth import BoothEvent, BoothPhoto  # noqa: F401  (SpacePoint CubeSat Booth Events & Photos)
 from app.models.announcement import Announcement, AnnouncementRecipient  # noqa: F401  (Admin email announcements)
+from app.models.scoped_access import ScopedAccessGrant  # noqa: F401  (Program/Cohort scoped LMS & Operations grants)
 

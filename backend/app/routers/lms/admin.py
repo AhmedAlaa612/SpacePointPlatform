@@ -159,6 +159,15 @@ from app.services.missions import component_config as component_config_service
 from app.services.sessions.registration import ACTIVE_REGISTRATION_STATUSES
 from app.services.video_service import attach_embed_link, attach_upload, enqueue_transcode, get_playback_info, get_video_for_owner
 from app.services.video_service import delete as delete_video
+from app.services.scoped_access import (
+    has_program_lms_access,
+    is_lms_content_role,
+    require_lms_catalog_read,
+    require_lms_master_write,
+    scoped_program_access_map,
+    user_can_author_master_lms,
+    user_has_any_scoped_grant,
+)
 from app.workers.settings import get_arq_redis
 
 router = APIRouter(prefix="/lms/admin", tags=["lms-admin"])
@@ -282,7 +291,7 @@ def _validated_checkpoint_content(*, kind: str, content: dict) -> dict:
 @router.get("/instructors", response_model=list[InstructorOptionOut])
 async def list_instructor_options(
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_lms_content),
+    _: User = Depends(require_lms_master_write),
 ):
     """Who can be set as a course's public-facing instructor — deliberately
     broader than "who's allowed to author" (require_lms_content): an
@@ -447,7 +456,7 @@ async def _invite_code_out(db: AsyncSession, row: InvitationCode) -> InviteCodeO
 async def list_invite_codes(
     cohort_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_lms_content),
+    current_user: User = Depends(require_lms_catalog_read),
     x_active_role: str | None = Header(None, alias="X-Active-Role"),
 ):
     from app.services.org_access import cohort_organization_id
@@ -500,8 +509,16 @@ async def list_invite_codes(
 async def create_invite_code(
     body: InviteCodeCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_lms_content),
+    current_user: User = Depends(require_lms_catalog_read),
 ):
+    from app.services.scoped_access import user_has_any_ops_grant
+
+    if (
+        not is_lms_content_role(current_user)
+        and not await user_can_author_master_lms(db, current_user)
+        and not await user_has_any_ops_grant(db, current_user)
+    ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Operation not permitted")
     code = body.code.strip().upper()
     if not code:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Code can't be blank")
@@ -662,8 +679,12 @@ async def list_invite_code_grants(
 
 
 async def _check_cohort_grant_access(db: AsyncSession, current: User, cohort_id: uuid.UUID) -> None:
-    """Allow organization managers to attach/detach their own cohorts on invite
+    """Allow organization managers and cohort `operations` grantees to attach cohorts on invite
     codes while keeping plain LMS authors blocked from cohort grants."""
+    from app.services.scoped_access import has_cohort_ops_access
+
+    if await has_cohort_ops_access(db, cohort_id=cohort_id, user=current):
+        return
     if "organization" in current.role_values:
         from app.services.org_access import require_cohort_manager_or_ops
 
@@ -679,7 +700,7 @@ async def create_invite_code_grant(
     code_id: uuid.UUID,
     body: InviteCodeGrantCreate,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_catalog_read),
 ):
     """Applies immediately (§ model docstring) — every account that's ever
     used this code gets enrolled the moment this returns, not just future
@@ -1384,12 +1405,15 @@ async def get_courses_video_backend_status(
 async def list_courses(
     for_picker: bool = Query(False),
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_catalog_read),
 ):
     _, scope_all = await get_author_permissions(db, current)
     stmt = select(Course)
 
     if any(r in current.role_values for r in ("admin", "operations", "facilitator")):
+        pass
+    elif for_picker and await user_has_any_scoped_grant(db, current):
+        # Scoped LMS/Operations grantees can pick any platform course into a cohort/program checklist.
         pass
     elif "organization" in current.role_values:
         from app.services.website_events import resolve_user_organization
@@ -1411,6 +1435,8 @@ async def list_courses(
         else:
             stmt = stmt.where(Course.created_by == current.id)
     elif not scope_all:
+        if not await user_can_author_master_lms(db, current):
+            return []
         stmt = stmt.where(Course.created_by == current.id)
 
     rows = (await db.execute(stmt.order_by(Course.created_at.desc()))).scalars().all()
@@ -1421,7 +1447,7 @@ async def list_courses(
 async def create_course(
     body: CourseCreate,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     await _check_instructor(db, body.instructor_id)
     org_id = None
@@ -1444,7 +1470,7 @@ async def create_course(
 async def get_course(
     course_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_catalog_read),
 ):
     course = await db.get(Course, course_id)
     if course is None:
@@ -1458,7 +1484,7 @@ async def update_course(
     course_id: uuid.UUID,
     body: CourseUpdate,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     course = await db.get(Course, course_id)
     if course is None:
@@ -1481,7 +1507,7 @@ async def update_course(
 async def publish_course(
     course_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     course = await db.get(Course, course_id)
     if course is None:
@@ -1498,7 +1524,7 @@ async def publish_course(
 async def unpublish_course(
     course_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     course = await db.get(Course, course_id)
     if course is None:
@@ -1515,7 +1541,7 @@ async def unpublish_course(
 async def submit_course_review(
     course_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     course = await db.get(Course, course_id)
     if course is None:
@@ -1556,7 +1582,7 @@ async def upload_course_image(
     course_id: uuid.UUID,
     file: UploadFile,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     course = await db.get(Course, course_id)
     if course is None:
@@ -1599,7 +1625,7 @@ async def migrate_course_videos_to_r2(
     course_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     arq_redis: ArqRedis | None = Depends(get_arq_redis),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     """Re-encodes every not-yet-r2 video in this course onto R2, one course
     at a time — "migrate 3 courses today, the rest later" as a button
@@ -1648,7 +1674,7 @@ async def migrate_course_videos_to_r2(
 async def delete_course(
     course_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     """Refuses if any student has ever enrolled (LM1-5 spec). An unpublished,
     never-enrolled course cascades — nothing else references it."""
@@ -1690,7 +1716,7 @@ async def delete_course(
 async def list_modules(
     course_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_catalog_read),
 ):
     course = await db.get(Course, course_id)
     if course is None:
@@ -1728,7 +1754,7 @@ async def create_module(
     course_id: uuid.UUID,
     body: ModuleCreate,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     course = await db.get(Course, course_id)
     if course is None:
@@ -1760,7 +1786,7 @@ async def reorder_modules(
     course_id: uuid.UUID,
     body: ModuleReorderIn,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     course = await db.get(Course, course_id)
     if course is None:
@@ -1818,7 +1844,7 @@ async def reorder_modules(
 async def get_module(
     module_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     """The module-detail authoring page only has `module_id` in its URL (no
     `course_id` alongside it) — it needs this to show/rename the module
@@ -1835,7 +1861,7 @@ async def update_module(
     module_id: uuid.UUID,
     body: ModuleUpdate,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     module = await db.get(CourseModule, module_id)
     if module is None:
@@ -1863,7 +1889,7 @@ async def update_module(
 async def delete_module(
     module_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     module = await db.get(CourseModule, module_id)
     if module is None:
@@ -1901,7 +1927,7 @@ async def _item_admin_out(db: AsyncSession, item: ModuleItem) -> ItemAdminOut:
 async def list_items(
     module_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     module = await db.get(CourseModule, module_id)
     if module is None:
@@ -1918,7 +1944,7 @@ async def create_item(
     module_id: uuid.UUID,
     body: ItemCreate,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     module = await db.get(CourseModule, module_id)
     if module is None:
@@ -1955,7 +1981,7 @@ async def reorder_items(
     module_id: uuid.UUID,
     body: ItemReorderIn,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     module = await db.get(CourseModule, module_id)
     if module is None:
@@ -1990,7 +2016,7 @@ async def update_item(
     item_id: uuid.UUID,
     body: ItemUpdate,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     item = await db.get(ModuleItem, item_id)
     if item is None:
@@ -2020,7 +2046,7 @@ async def update_item(
 async def delete_item(
     item_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     item = await db.get(ModuleItem, item_id)
     if item is None:
@@ -2049,7 +2075,7 @@ async def upload_attachment(
     item_id: uuid.UUID,
     file: UploadFile,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     item = await db.get(ModuleItem, item_id)
     if item is None or item.kind != "attachment":
@@ -2081,7 +2107,7 @@ async def upload_attachment(
 async def get_admin_attachment_url(
     item_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     """Generates a signed URL for author-side preview of course module attachment PDFs."""
     item = await db.get(ModuleItem, item_id)
@@ -2103,7 +2129,7 @@ MAX_QUIZ_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
 @router.post("/quiz-images")
 async def upload_quiz_image(
     file: UploadFile,
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ) -> dict:
     """Upload a diagram/image to be embedded in a course quiz question."""
     data = await file.read()
@@ -2123,7 +2149,7 @@ async def upload_quiz_image(
 async def get_admin_video_playback(
     item_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ) -> dict:
     """Author-side preview for course module videos."""
     item = await db.get(ModuleItem, item_id)
@@ -2168,7 +2194,7 @@ def _apply_checkpoint_content_rules(
 async def list_checkpoints(
     video_item_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     item = await _video_item(db, video_item_id)
     await check_item_access(db, current, item)
@@ -2188,7 +2214,7 @@ async def create_checkpoint(
     video_item_id: uuid.UUID,
     body: VideoCheckpointCreate,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     item = await _video_item(db, video_item_id)
     await check_item_access(db, current, item)
@@ -2210,7 +2236,7 @@ async def update_checkpoint(
     checkpoint_id: uuid.UUID,
     body: VideoCheckpointUpdate,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     checkpoint = await db.get(VideoCheckpoint, checkpoint_id)
     if checkpoint is None:
@@ -2235,7 +2261,7 @@ async def update_checkpoint(
 async def delete_checkpoint(
     checkpoint_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     checkpoint = await db.get(VideoCheckpoint, checkpoint_id)
     if checkpoint is None:
@@ -2273,6 +2299,8 @@ async def _assert_lms_program_access(
         return
     if program_id is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Operation not permitted")
+    if await has_program_lms_access(db, program_id=program_id, user=user):
+        return
     if read_only:
         if await can_org_read_program_template(db, program_id, user):
             return
@@ -2331,33 +2359,81 @@ async def program_out(
     )
 
 
+@router.get("/import-sources")
+async def list_import_sources(
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_lms_catalog_read),
+):
+    """All platform programs and cohorts available to browse as import sources in
+    the LMS checklist Import modal, independent of whether the caller manages them."""
+    progs = (
+        await db.execute(select(Program).order_by(Program.name.asc()))
+    ).scalars().all()
+    cohorts = (
+        await db.execute(
+            select(Cohort)
+            .where(
+                Cohort.is_template_legacy.is_(False),
+                Cohort.status != "draft",
+                ~Cohort.name.ilike("[Template]%"),
+            )
+            .order_by(Cohort.created_at.desc())
+        )
+    ).scalars().all()
+    return {
+        "programs": [
+            {"id": str(p.id), "name": p.name, "code": p.code, "is_competition": bool(p.is_competition)}
+            for p in progs
+        ],
+        "cohorts": [
+            {
+                "id": str(c.id),
+                "name": c.name,
+                "program_id": str(c.program_id),
+                "status": c.status,
+                "starts_on": c.starts_on.isoformat() if c.starts_on else None,
+            }
+            for c in cohorts
+        ],
+    }
+
+
 @router.get("/programs", response_model=list[LmsProgramOut])
 async def list_lms_programs(
     program_id: uuid.UUID | None = None,
     variation_id: uuid.UUID | None = None,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    for_import: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_lms_catalog_read),
 ):
     """`?program_id=` is how the authoring UI finds "does this Sessions
     Program already have a checklist" without a dedicated lookup endpoint —
     there's no `UNIQUE(program_id)` violation to catch client-side since a
     fresh page load has no id to retry with."""
-    if not is_staff(current) and program_id is not None:
+    allow_all_for_import = (for_import is True) and (
+        is_staff(current) or await user_has_any_scoped_grant(db, current)
+    )
+    if not is_staff(current) and not allow_all_for_import and program_id is not None:
         await _assert_lms_program_access(db, program_id, current, read_only=True)
     query = select(LmsProgram)
     if program_id is not None:
         query = query.where(LmsProgram.program_id == program_id)
     programs = (await db.execute(query.order_by(LmsProgram.name))).scalars().all()
-    if not is_staff(current):
+    if not is_staff(current) and not allow_all_for_import:
+        granted_progs = await scoped_program_access_map(db, current)
         programs = [
             p for p in programs
-            if p.program_id is not None and await can_org_read_program_template(db, p.program_id, current)
+            if p.program_id is not None and (
+                p.program_id in granted_progs
+                or await can_org_read_program_template(db, p.program_id, current)
+            )
         ]
     return [await program_out(db, p, variation_id=variation_id) for p in programs]
 
 
 @router.post("/programs", response_model=LmsProgramOut, status_code=status.HTTP_201_CREATED)
 async def create_lms_program(
-    body: LmsProgramCreate, db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    body: LmsProgramCreate, db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_catalog_read),
 ):
     await _assert_lms_program_access(db, body.program_id, current, read_only=False)
     if body.program_id is not None:
@@ -2386,20 +2462,25 @@ async def create_lms_program(
 async def get_lms_program(
     lms_program_id: uuid.UUID,
     variation_id: uuid.UUID | None = None,
+    for_import: bool = Query(False),
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_catalog_read),
 ):
     entry = await db.get(LmsProgram, lms_program_id)
     if entry is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="LMS Program not found")
-    await _assert_lms_program_access(db, entry.program_id, current, read_only=True)
+    allow_all_for_import = (for_import is True) and (
+        is_staff(current) or await user_has_any_scoped_grant(db, current)
+    )
+    if not allow_all_for_import:
+        await _assert_lms_program_access(db, entry.program_id, current, read_only=True)
     return await program_out(db, entry, variation_id=variation_id)
 
 
 @router.patch("/programs/{lms_program_id}", response_model=LmsProgramOut)
 async def update_lms_program(
     lms_program_id: uuid.UUID, body: LmsProgramUpdate,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_catalog_read),
 ):
     entry = await db.get(LmsProgram, lms_program_id)
     if entry is None:
@@ -2418,7 +2499,7 @@ async def update_lms_program(
 
 @router.delete("/programs/{lms_program_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_lms_program(
-    lms_program_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    lms_program_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_catalog_read),
 ):
     entry = await db.get(LmsProgram, lms_program_id)
     if entry is None:
@@ -2433,7 +2514,7 @@ async def upload_lms_program_image(
     lms_program_id: uuid.UUID,
     file: UploadFile,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_catalog_read),
 ):
     program = await db.get(LmsProgram, lms_program_id)
     if program is None:
@@ -2460,6 +2541,8 @@ async def upload_lms_program_image(
 async def _assert_item_book_access(db: AsyncSession, current: User, body: LmsProgramItemIn) -> None:
     if body.book_id is None or can_manage_master_books(current):
         return
+    if await user_has_any_scoped_grant(db, current):
+        return
     bk = await db.get(LmsBook, body.book_id)
     if bk is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Book not found")
@@ -2476,7 +2559,7 @@ def _lms_item_owner(lms_program_id: uuid.UUID, variation_id: uuid.UUID | None) -
 async def add_lms_program_item(
     lms_program_id: uuid.UUID, body: LmsProgramItemIn,
     variation_id: uuid.UUID | None = None,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_catalog_read),
 ):
     program = await db.get(LmsProgram, lms_program_id)
     if program is None:
@@ -2506,7 +2589,7 @@ async def fork_lms_program_to_variation(
     lms_program_id: uuid.UUID,
     variation_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_catalog_read),
 ):
     """Clone program-level LMS checklist items into a variation's own item list (no-op if already customized)."""
     from app.models.sessions.program_variation import ProgramVariation
@@ -2533,7 +2616,7 @@ async def fork_lms_program_to_variation(
 async def update_lms_program_item(
     lms_program_id: uuid.UUID, item_id: uuid.UUID, body: LmsProgramItemIn,
     variation_id: uuid.UUID | None = None,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_catalog_read),
 ):
     lms_prog = await db.get(LmsProgram, lms_program_id)
     if lms_prog is None:
@@ -2566,7 +2649,7 @@ async def update_lms_program_item(
 async def delete_lms_program_item(
     lms_program_id: uuid.UUID, item_id: uuid.UUID,
     variation_id: uuid.UUID | None = None,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_catalog_read),
 ):
     lms_prog = await db.get(LmsProgram, lms_program_id)
     if lms_prog is None:
@@ -2598,7 +2681,7 @@ async def delete_lms_program_item(
 @router.post("/items/{item_id}/pdf", response_model=LmsProgramItemOut)
 async def upload_program_item_pdf(
     item_id: uuid.UUID, file: UploadFile,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     # A pdf-type item's own content is a PDF; any other item type can
     # instead carry a `pdf` guideline (the Roadmap board's "view the
@@ -2630,7 +2713,7 @@ async def upload_program_item_pdf(
 
 @router.delete("/items/{item_id}/pdf", response_model=LmsProgramItemOut)
 async def delete_program_item_pdf(
-    item_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    item_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     item = await db.get(LmsProgramItem, item_id)
     if item is None or (item.item_type != "pdf" and item.guideline_kind != "pdf"):
@@ -2672,7 +2755,7 @@ class GuidelineVideoEmbedIn(BaseModel):
 @router.post("/items/{item_id}/guideline/video/embed", response_model=LmsProgramItemOut)
 async def attach_program_item_guideline_video_embed(
     item_id: uuid.UUID, body: GuidelineVideoEmbedIn,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     item = await db.get(LmsProgramItem, item_id)
     if item is None or item.guideline_kind != "video":
@@ -2692,7 +2775,7 @@ async def attach_program_item_guideline_video_embed(
 )
 async def upload_program_item_guideline_video(
     item_id: uuid.UUID, file: UploadFile,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
     arq_redis: ArqRedis | None = Depends(get_arq_redis),
 ):
     item = await db.get(LmsProgramItem, item_id)
@@ -2722,7 +2805,7 @@ async def upload_program_item_guideline_video(
 
 @router.delete("/items/{item_id}/guideline/video", response_model=LmsProgramItemOut)
 async def delete_program_item_guideline_video(
-    item_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    item_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     item = await db.get(LmsProgramItem, item_id)
     if item is None or item.guideline_kind != "video":
@@ -2760,7 +2843,7 @@ async def get_program_item_guideline_video_url(
 async def reorder_lms_program_items(
     lms_program_id: uuid.UUID, body: LmsProgramItemReorderIn,
     variation_id: uuid.UUID | None = None,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_catalog_read),
 ):
     program = await db.get(LmsProgram, lms_program_id)
     if program is None:
@@ -2777,14 +2860,21 @@ async def reorder_lms_program_items(
 
 @router.get("/cohorts/{cohort_id}/program-override", response_model=LmsProgramCohortEffectiveOut)
 async def get_cohort_program_override(
-    cohort_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
+    cohort_id: uuid.UUID,
+    for_import: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_active_user),
 ):
     """Always 200s with *something* to edit — the cohort's own override
     once it has real items, else its program's checklist shown as the
     editable starting point (`is_inherited`). Only 404s when there's
     nothing at all to fork from (cohort missing, or its program has no
     checklist)."""
-    await _enforce_cohort_lms_access(db, cohort_id, current, read_only=True)
+    allow_all_for_import = (for_import is True) and (
+        is_staff(current) or await user_has_any_scoped_grant(db, current)
+    )
+    if not allow_all_for_import:
+        await _enforce_cohort_lms_access(db, cohort_id, current, read_only=True)
     resolved = await effective_cohort_program_items(db, cohort_id)
     if resolved is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="This cohort's program has no LMS checklist yet")
@@ -2803,6 +2893,7 @@ async def get_cohort_program_override(
         if sp2 and sp2.poster_template_url:
             inherited_poster_url = sp2.poster_template_url
 
+    can_edit = await is_cohort_lms_editor(db, cohort_id=cohort_id, user=current)
     return LmsProgramCohortEffectiveOut(
         cohort_id=cohort_id,
         lms_program_id=program.id,
@@ -2810,7 +2901,7 @@ async def get_cohort_program_override(
         items=await items_out(db, items),
         poster_template_url=cohort_poster_url,
         inherited_poster_template_url=inherited_poster_url,
-        can_edit=True,
+        can_edit=can_edit,
     )
 
 
@@ -2924,10 +3015,21 @@ async def grant_cohort_lms_editor(
             created_by_user_id=current.id,
         )
         db.add(editor)
-        await db.commit()
-        await db.refresh(editor)
+        await db.flush()
     else:
         editor = existing
+
+    from app.services.scoped_access import upsert_cohort_grant
+    await upsert_cohort_grant(
+        db,
+        cohort_id=cohort_id,
+        user_id=body.user_id,
+        mode="lms",
+        can_author_courses=False,
+        actor_id=current.id,
+    )
+    await db.commit()
+    await db.refresh(editor)
 
     return CohortLmsEditorOut(
         id=editor.id,
@@ -2949,14 +3051,9 @@ async def revoke_cohort_lms_editor(
     cohort = await db.get(Cohort, cohort_id)
     if cohort is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
-    editor = (await db.execute(
-        select(CohortLmsEditor).where(
-            CohortLmsEditor.cohort_id == cohort_id,
-            CohortLmsEditor.user_id == user_id,
-        )
-    )).scalar_one_or_none()
-    if editor is not None:
-        await db.delete(editor)
+    from app.services.scoped_access import revoke_cohort_user_grant
+
+    if await revoke_cohort_user_grant(db, cohort_id=cohort_id, user_id=user_id):
         await db.commit()
 
 
@@ -2973,7 +3070,7 @@ async def update_cohort_poster_template(
     await _enforce_cohort_lms_access(db, cohort_id, current)
     cohort.poster_template_url = body.poster_template_url
     await db.commit()
-    return await get_cohort_program_override(cohort_id, db=db, current=current)
+    return await get_cohort_program_override(cohort_id, for_import=False, db=db, current=current)
 
 
 @router.post("/cohorts/{cohort_id}/program-override/resync")
@@ -3141,7 +3238,7 @@ async def list_cohort_observer_teams(
 )
 async def add_cohort_override_item(
     cohort_id: uuid.UUID, body: LmsProgramItemIn,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     """Forks the cohort's override off its program's current checklist on
     the first write (`fork_cohort_override`) — so adding one new item
@@ -3177,7 +3274,7 @@ async def add_cohort_override_item(
 @router.patch("/cohorts/{cohort_id}/program-override/items/{item_id}", response_model=LmsProgramItemOut)
 async def update_cohort_override_item(
     cohort_id: uuid.UUID, item_id: uuid.UUID, body: LmsProgramItemIn,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     """`item_id` may be a not-yet-forked program item's id (the "inherited"
     list the GET above serves) — `fork_cohort_override`'s id map translates
@@ -3217,7 +3314,7 @@ async def update_cohort_override_item(
 @router.delete("/cohorts/{cohort_id}/program-override/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_cohort_override_item(
     cohort_id: uuid.UUID, item_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     """Same fork-then-translate as the update route above — "removing" an
     inherited item forks everything else in, then deletes just this one
@@ -3249,7 +3346,7 @@ async def delete_cohort_override_item(
 @router.post("/cohorts/{cohort_id}/program-override/items/reorder", response_model=list[LmsProgramItemOut])
 async def reorder_cohort_override_items(
     cohort_id: uuid.UUID, body: LmsProgramItemReorderIn,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_content),
+    db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     """Same fork-then-translate as edit/delete above — dragging an
     "inherited" list forks it first, translating every dragged id through
@@ -3273,15 +3370,16 @@ async def import_cohort_override_items(
     cohort_id: uuid.UUID,
     body: LmsProgramItemImportIn,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_lms_content),
+    current_user: User = Depends(get_current_active_user),
 ):
     """Imports or clones items from another cohort or program template into this cohort's checklist."""
     target_cohort = await db.get(Cohort, cohort_id)
     if target_cohort is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Target cohort not found")
+    await _enforce_cohort_lms_access(db, cohort_id, current_user, read_only=False)
 
     if not body.item_ids:
-        return await get_cohort_program_override(cohort_id, db=db, current=current_user)
+        return await get_cohort_program_override(cohort_id, for_import=False, db=db, current=current_user)
 
     # 1. Fetch source items
     raw_items: list[LmsProgramItem] = []
@@ -3470,7 +3568,7 @@ async def import_cohort_override_items(
     await sync_cohort_assignments(db, cohort_id=target_cohort.id)
     await db.commit()
 
-    return await get_cohort_program_override(cohort_id, db=db, current=current_user)
+    return await get_cohort_program_override(cohort_id, for_import=False, db=db, current=current_user)
 
 
 # ── LMS Program & Cohort CubeSat Component Configuration ─────────────────
@@ -3480,7 +3578,7 @@ async def get_lms_program_components(
     lms_program_id: uuid.UUID,
     variation_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_catalog_read),
 ):
     program = await db.get(LmsProgram, lms_program_id)
     if program is None:
@@ -3499,7 +3597,7 @@ async def update_lms_program_components(
     body: ComponentConfigIn,
     variation_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_catalog_read),
 ):
     program = await db.get(LmsProgram, lms_program_id)
     if program is None:
@@ -3527,7 +3625,7 @@ async def reset_lms_program_components(
     lms_program_id: uuid.UUID,
     variation_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_catalog_read),
 ):
     program = await db.get(LmsProgram, lms_program_id)
     if program is None:
@@ -3681,7 +3779,7 @@ async def _learning_path_admin_out(db: AsyncSession, path: LearningPath, current
 @router.get("/learning-paths", response_model=list[LearningPathAdminOut])
 async def list_learning_paths(
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     _, scope_all = await get_author_permissions(db, current)
     stmt = select(LearningPath)
@@ -3695,7 +3793,7 @@ async def list_learning_paths(
 async def create_learning_path(
     body: LearningPathCreate,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     can_publish, _ = await get_author_permissions(db, current)
     data = body.model_dump()
@@ -3715,7 +3813,7 @@ async def create_learning_path(
 async def get_learning_path(
     path_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     path = await db.get(LearningPath, path_id)
     if path is None:
@@ -3729,7 +3827,7 @@ async def update_learning_path(
     path_id: uuid.UUID,
     body: LearningPathUpdate,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     path = await db.get(LearningPath, path_id)
     if path is None:
@@ -3757,7 +3855,7 @@ async def upload_learning_path_image(
     path_id: uuid.UUID,
     file: UploadFile,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     path = await db.get(LearningPath, path_id)
     if path is None:
@@ -3786,7 +3884,7 @@ async def upload_learning_path_image(
 async def submit_learning_path_review(
     path_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     path = await db.get(LearningPath, path_id)
     if path is None:
@@ -3826,7 +3924,7 @@ async def submit_learning_path_review(
 async def delete_learning_path(
     path_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     """No enrollment check like `delete_course` — a path itself grants no
     access (its steps' courses do, independently), so deleting one never
@@ -3843,7 +3941,7 @@ async def delete_learning_path(
 async def list_learning_path_steps(
     path_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     path = await db.get(LearningPath, path_id)
     if path is None:
@@ -3866,7 +3964,7 @@ async def add_learning_path_step(
     path_id: uuid.UUID,
     body: LearningPathStepIn,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     path = await db.get(LearningPath, path_id)
     if path is None:
@@ -3914,7 +4012,7 @@ async def remove_learning_path_step(
     path_id: uuid.UUID,
     course_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_master_write),
 ):
     path = await db.get(LearningPath, path_id)
     if path is None:

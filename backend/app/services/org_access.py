@@ -383,8 +383,12 @@ async def is_cohort_org_observer(db: AsyncSession, cohort: Cohort, user: User) -
 
 
 async def can_read_cohort(db: AsyncSession, cohort: Cohort, user: User) -> bool:
-    """True when `user` can read `cohort` (Ops/Admin, Org Owner/Coordinator, or Org Observer)."""
+    """True when `user` can read `cohort` (Ops/Admin, scoped LMS/Ops grantee, Org Owner/Coordinator, or Org Observer)."""
     if is_ops_or_admin(user):
+        return True
+    from app.services.scoped_access import has_cohort_lms_access
+
+    if await has_cohort_lms_access(db, cohort_id=cohort.id, user=user, cohort=cohort):
         return True
     if "organization" not in user.role_values:
         return False
@@ -405,8 +409,12 @@ async def can_read_cohort(db: AsyncSession, cohort: Cohort, user: User) -> bool:
 
 
 async def can_write_cohort(db: AsyncSession, cohort: Cohort, user: User) -> bool:
-    """True when `user` can edit cohort details/dates/students/LMS (Ops/Admin or Org Manager)."""
+    """True when `user` can edit cohort details/dates/students/LMS (Ops/Admin, scoped Ops grantee, or Org Manager)."""
     if is_ops_or_admin(user):
+        return True
+    from app.services.scoped_access import has_cohort_ops_access
+
+    if await has_cohort_ops_access(db, cohort_id=cohort.id, user=user, cohort=cohort):
         return True
     return await is_cohort_org_manager(db, cohort, user)
 
@@ -414,10 +422,14 @@ async def can_write_cohort(db: AsyncSession, cohort: Cohort, user: User) -> bool
 async def can_manage_cohort_delivery(db: AsyncSession, cohort: Cohort, user: User) -> bool:
     """True when `user` may control delivery/staffing/open-calls/duration/day-review/completion.
 
-    SpacePoint Ops may manage any cohort. Partner Org Managers may manage delivery ONLY
-    for Mode A (`management_mode == 'partner'`) cohorts; Mode B delivery stays Ops-only.
+    SpacePoint Ops and Cohort/Program `operations`-mode grantees may manage any granted cohort.
+    Partner Org Managers may manage delivery ONLY for Mode A (`management_mode == 'partner'`) cohorts.
     """
     if is_ops_or_admin(user):
+        return True
+    from app.services.scoped_access import has_cohort_ops_access
+
+    if await has_cohort_ops_access(db, cohort_id=cohort.id, user=user, cohort=cohort):
         return True
     if is_spacepoint_managed(cohort):
         return False
@@ -454,23 +466,42 @@ async def can_org_read_program_template(
 async def require_program_read_or_ops(
     db: AsyncSession, program_id: uuid.UUID, user: User
 ) -> Program:
-    """Allow Ops/Admin OR an org manager/observer with read access to `program_id`."""
+    """Allow Ops/Admin, scoped Program grantee, scoped grantee on a Cohort in this program, OR org manager/observer."""
     program = await db.get(Program, program_id)
     if program is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Program not found")
     if is_ops_or_admin(user) or await can_org_read_program_template(db, program_id, user):
         return program
+    from app.services.scoped_access import has_program_lms_access, scoped_cohort_access_map
+
+    if await has_program_lms_access(db, program_id=program_id, user=user):
+        return program
+    cohort_map = await scoped_cohort_access_map(db, user)
+    if cohort_map:
+        has_child = await db.scalar(
+            select(Cohort.id)
+            .where(Cohort.program_id == program_id, Cohort.id.in_(list(cohort_map.keys())))
+            .limit(1)
+        )
+        if has_child is not None:
+            return program
     raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Operation not permitted")
 
 
 async def require_program_manager_or_ops(
     db: AsyncSession, program_id: uuid.UUID, user: User
 ) -> Program:
-    """Allow Ops/Admin on any program OR Org Manager strictly on their org-owned program."""
+    """Allow Ops/Admin, Program `operations` grantee, OR Org Manager on their org-owned program."""
     program = await db.get(Program, program_id)
     if program is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Program not found")
-    if is_ops_or_admin(user) or await is_program_org_manager(db, program_id, user):
+    from app.services.scoped_access import has_program_ops_access
+
+    if (
+        is_ops_or_admin(user)
+        or await has_program_ops_access(db, program_id=program_id, user=user)
+        or await is_program_org_manager(db, program_id, user)
+    ):
         return program
     raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Operation not permitted")
 
@@ -506,11 +537,15 @@ async def require_session_read_or_ops(
 async def require_cohort_manager_or_ops(
     db: AsyncSession, cohort_id: uuid.UUID, user: User
 ) -> Cohort:
-    """Allow platform ops/admin OR an owner/coordinator of the cohort's organization."""
+    """Allow platform ops/admin, cohort/program `operations` grantee, OR org owner/coordinator."""
     cohort = await db.get(Cohort, cohort_id)
     if cohort is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
     if is_ops_or_admin(user):
+        return cohort
+    from app.services.scoped_access import has_cohort_ops_access
+
+    if await has_cohort_ops_access(db, cohort_id=cohort.id, user=user, cohort=cohort):
         return cohort
     if "organization" in user.role_values and is_org_manager(user):
         if await is_cohort_org_manager(db, cohort, user):

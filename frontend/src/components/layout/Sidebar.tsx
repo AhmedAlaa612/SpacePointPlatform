@@ -51,6 +51,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { useMyAccessGrants } from "@/hooks/useMyAccessGrants";
 import { getNotificationsApi, markAllReadApi, markReadApi } from "@/api/notifications";
 import { getPaymentSummaryApi } from "@/api/instructors/payments";
 import { ORG_ROLE_LABEL, ROLE_LABEL, type Notification, type OrgSandboxRole, type Role } from "@/types/shared";
@@ -134,7 +135,9 @@ const ICONS: Record<string, LucideIcon> = {
   Titles: Award,
   Badges: Trophy,
   Programs: BookOpen,
+  "Managed Programs": BookOpen,
   Cohorts: GraduationCap,
+  "Managed Cohorts": GraduationCap,
   Contacts: Users,
   "Merge Reviews": GitMerge,
   "Check-in": QrCode,
@@ -311,10 +314,34 @@ const DOMAIN_TITLE: Record<string, string> = {
  * old Navbar (admin browsing /interns gets interns nav, etc.). Only difference:
  * each item now carries a lucide icon via `mk`.
  */
+function buildInstructorNavItems(grants?: { hasAnyGrant: boolean }): NavItem[] {
+  const items: NavItem[] = [
+    mk("Overview", "/instructors/dashboard"),
+    mk("Sessions", "/instructors/my-sessions"),
+    mk("Library Resources", "/instructors/library"),
+    mk("SatKit Training", "/instructors/training"),
+    mk("Personal Documents", "/instructors/personal-documents"),
+    mk("Payments", "/instructors/payments"),
+    mk("Learn", "/learn"),
+  ];
+  // One scoped surface only: Program & Cohort grants are managed from the
+  // program page (cohort-only grants list just their cohorts there). Master
+  // course/book authoring is a separate `lms_author` role, not a grant flag.
+  if (grants?.hasAnyGrant) {
+    items.push(mk("Managed Programs", "/operations/programs"));
+  }
+  items.push(
+    mk("Instructor ID Card", "/instructors/id-card"),
+    mk("My Kits & Items", "/instructors/my-holdings"),
+  );
+  return items;
+}
+
 function getNavItems(
   pathname: string,
   activeRole: Role | null,
-  orgRole: "owner" | "coordinator" | "instructor" | "judge" | "observer" | null = null
+  orgRole: "owner" | "coordinator" | "instructor" | "judge" | "observer" | null = null,
+  instructorGrants?: { hasAnyGrant: boolean },
 ): NavItem[] {
   if (activeRole === "organization" || pathname.startsWith("/organization")) {
     if (orgRole === "instructor") {
@@ -367,7 +394,7 @@ function getNavItems(
   // V2 S6-2: operations domain — dedicated sidebar, no longer piggybacking on admin.
   // Keep admin on the Operations sidebar when navigating into LMS authoring
   // (which sits under Operations in the sidebar).
-  if (pathname.startsWith("/operations") || (activeRole === "admin" && pathname.startsWith("/lms-authoring"))) {
+  if ((pathname.startsWith("/operations") && activeRole !== "instructor") || (activeRole === "admin" && pathname.startsWith("/lms-authoring"))) {
     // I1-4: a storekeeper restocks, receives, and (2026-08-27) reads
     // everything in the inventory domain — but still can't create/edit/
     // delete anything outside a stock count. The full inventory nav is
@@ -443,7 +470,6 @@ function getNavItems(
         ]),
         LMS_GROUP,
         mk("Personal Documents", "/instructors/personal-documents"),
-        mk("My Articles", "/articles"),
         mk("Learn", "/learn"),
         mk("Facilitator ID", "/instructors/id-card"),
         mk("My Kits & Items", "/instructors/my-holdings"),
@@ -464,19 +490,7 @@ function getNavItems(
       // training, payments) isn't theirs, so there's no full nav here.
       return [mk("Back to Operations", "/operations/dashboard")];
     }
-    return [
-      mk("Overview", "/instructors/dashboard"),
-      mk("Sessions", "/instructors/my-sessions"),
-      mk("Library Resources", "/instructors/library"),
-      mk("My Articles", "/articles"),
-      mk("SatKit Training", "/instructors/training"),
-      mk("Personal Documents", "/instructors/personal-documents"),
-      mk("Payments", "/instructors/payments"),
-      mk("Learn", "/learn"),
-      mk("LMS Curriculum", "/lms-authoring/curriculum"),
-      mk("Instructor ID Card", "/instructors/id-card"),
-      mk("My Kits & Items", "/instructors/my-holdings"),
-    ];
+    return buildInstructorNavItems(instructorGrants);
   }
   if (pathname.startsWith("/interns")) {
     if (activeRole === "admin") {
@@ -527,19 +541,7 @@ function getNavItems(
     ];
   }
   if (activeRole === "instructor") {
-    return [
-      mk("Overview", "/instructors/dashboard"),
-      mk("Sessions", "/instructors/my-sessions"),
-      mk("Library Resources", "/instructors/library"),
-      mk("My Articles", "/articles"),
-      mk("SatKit Training", "/instructors/training"),
-      mk("Personal Documents", "/instructors/personal-documents"),
-      mk("Payments", "/instructors/payments"),
-      mk("Learn", "/learn"),
-      mk("LMS Curriculum", "/lms-authoring/curriculum"),
-      mk("Instructor ID Card", "/instructors/id-card"),
-      mk("My Kits & Items", "/instructors/my-holdings"),
-    ];
+    return buildInstructorNavItems(instructorGrants);
   }
   if (activeRole === "facilitator") {
     return [
@@ -1056,10 +1058,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     });
   };
 
+  const { hasAnyGrant } = useMyAccessGrants();
   const navItems = getNavItems(
     pathname,
     activeRole,
     activeRole === "organization" ? activeOrgRole : null,
+    activeRole === "instructor" ? { hasAnyGrant } : undefined,
   );
 
   const { data: paySummary } = useQuery({

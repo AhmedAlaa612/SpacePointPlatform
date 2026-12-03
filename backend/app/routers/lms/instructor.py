@@ -33,7 +33,7 @@ from app.models.user import User
 from app.routers.lms.admin import enrollment_admin_out, program_out
 from app.schemas.competitions import CohortSubmissionWindowsUpdate, CompetitionAnalyticsOut
 from app.schemas.lms_admin import (
-    EnrollmentAdminOut, LmsProgramCohortEffectiveOut, LmsProgramItemIn, LmsProgramItemOut, LmsProgramItemReorderIn,
+    EnrollmentAdminOut, LmsProgramCohortEffectiveOut, LmsProgramItemImportIn, LmsProgramItemIn, LmsProgramItemOut, LmsProgramItemReorderIn,
     LmsProgramOut, StudentProfileOut, StudentProgramOut,
 )
 from app.schemas.lms_cohort_quiz import CohortQuizResultOut, CohortQuizTopicBreakdownOut
@@ -73,12 +73,18 @@ async def my_reachable_programs(
     allowed = await instructor_cohort_ids(db, user=current)
     query = select(LmsProgram)
     if allowed is not None:
-        if not allowed:
+        from app.services.scoped_access import scoped_program_access_map
+
+        prog_map = await scoped_program_access_map(db, current)
+        program_ids = set(prog_map.keys())
+        if allowed:
+            cohort_prog_ids = (await db.execute(
+                select(Cohort.program_id).where(Cohort.id.in_(allowed))
+            )).scalars().all()
+            program_ids.update(pid for pid in cohort_prog_ids if pid is not None)
+        if not program_ids:
             return []
-        program_ids = (await db.execute(
-            select(Cohort.program_id).where(Cohort.id.in_(allowed))
-        )).scalars().all()
-        query = query.where(LmsProgram.program_id.in_(program_ids))
+        query = query.where(LmsProgram.program_id.in_(list(program_ids)))
     programs = (await db.execute(query.order_by(LmsProgram.name))).scalars().all()
     return [await program_out(db, p) for p in programs]
 
@@ -458,6 +464,21 @@ async def reorder_cohort_override_items_instructor(
         )
     await db.commit()
     return await items_out(db, reordered)
+
+
+@router.post("/cohorts/{cohort_id}/program-override/import-items", response_model=LmsProgramCohortEffectiveOut)
+async def import_cohort_override_items_instructor(
+    cohort_id: uuid.UUID,
+    body: LmsProgramItemImportIn,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_active_user),
+):
+    """Instructor / scoped LMS editor alias for importing items into a granted cohort."""
+    from app.routers.lms.admin import import_cohort_override_items
+
+    return await import_cohort_override_items(
+        cohort_id=cohort_id, body=body, db=db, current_user=current,
+    )
 
 
 

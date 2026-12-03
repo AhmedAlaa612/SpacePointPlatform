@@ -19,6 +19,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_lms_content
+from app.services.scoped_access import require_lms_catalog_read, require_lms_master_write
 from app.db.session import get_db
 from app.models.missions.assignment import MissionAssignment
 from app.models.missions.design import Design, DesignCustomComponent
@@ -57,8 +58,10 @@ from app.routers.missions.design import design_state_out
 from app.services.missions.attempts import override_attempt_outcome
 from app.services.missions.verifiers.submission import review_submission_attempt
 from app.services.lms.author_access import get_author_permissions
+from app.services.scoped_access import is_platform_lms_staff
 
-router = APIRouter(prefix="/missions/admin", tags=["missions-admin"], dependencies=[Depends(require_lms_content)])
+read_router = APIRouter(prefix="/missions/admin", tags=["missions-admin"], dependencies=[Depends(require_lms_catalog_read)])
+router = APIRouter(prefix="/missions/admin", tags=["missions-admin"], dependencies=[Depends(require_lms_master_write)])
 
 
 def _validated_variant_config(*, mission_kind: str, config: dict) -> dict:
@@ -101,7 +104,7 @@ async def _get_mission_or_404(db: AsyncSession, mission_id: uuid.UUID) -> Missio
     return mission
 
 
-@router.get("", response_model=list[MissionAdminOut])
+@read_router.get("", response_model=list[MissionAdminOut])
 async def list_missions(db: AsyncSession = Depends(get_db)):
     missions = (await db.execute(select(Mission).order_by(Mission.created_at.desc()))).scalars().all()
     return [await _mission_admin_out(db, m) for m in missions]
@@ -279,15 +282,24 @@ async def list_custom_components_admin(
 # Registered before /{mission_id} for the same routing-order reason as
 # /teams above — 'design' would otherwise parse as a mission_id.
 
-@router.get("/{mission_id}", response_model=MissionAdminOut)
+@read_router.get("/{mission_id}", response_model=MissionAdminOut)
 async def get_mission(mission_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
     mission = await _get_mission_or_404(db, mission_id)
     return await _mission_admin_out(db, mission)
 
 
 @router.patch("/{mission_id}", response_model=MissionAdminOut)
-async def update_mission(mission_id: uuid.UUID, body: MissionUpdate, db: AsyncSession = Depends(get_db)):
+async def update_mission(
+    mission_id: uuid.UUID,
+    body: MissionUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_lms_master_write),
+):
     mission = await _get_mission_or_404(db, mission_id)
+    if not is_platform_lms_staff(current_user):
+        _, scope_all = await get_author_permissions(db, current_user)
+        if not scope_all and mission.authored_by != current_user.id:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="You can only edit missions you authored")
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(mission, field, value)
     await db.commit()
@@ -296,13 +308,21 @@ async def update_mission(mission_id: uuid.UUID, body: MissionUpdate, db: AsyncSe
 
 
 @router.delete("/{mission_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_mission(mission_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def delete_mission(
+    mission_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_lms_master_write),
+):
     """Refuses if any attempt has ever been made (mirrors `delete_course`'s
     guard, `routers/lms/admin.py`) — a mission with attempt history has real
     student work behind it; archive it via `status` instead. Nothing else
     references a mission with no attempts, so it cascades cleanly (variants,
     managers, assignments)."""
     mission = await _get_mission_or_404(db, mission_id)
+    if not is_platform_lms_staff(current_user):
+        _, scope_all = await get_author_permissions(db, current_user)
+        if not scope_all and mission.authored_by != current_user.id:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="You can only delete missions you authored")
 
     attempt_count = await db.scalar(
         select(func.count()).select_from(MissionAttempt).where(MissionAttempt.mission_id == mission_id)

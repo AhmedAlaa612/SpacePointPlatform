@@ -20,6 +20,7 @@ import { LmsHintStationAuthoring } from "./LmsHintStationAuthoring"
 import { ObserverTeamModal } from "@/components/lms/ObserverTeamModal"
 import { SubmissionWindowsModal } from "@/components/competitions/SubmissionWindowsModal"
 import { CohortLmsEditorsModal } from "./CohortLmsEditorsModal"
+import { useMyAccessGrants } from "@/hooks/useMyAccessGrants"
 
 type SubTab = "checklist" | "missions" | "components" | "hints" | "windows" | "progress" | "analysis"
 const SUBTAB_LABEL: Record<SubTab, string> = {
@@ -44,12 +45,14 @@ export function LmsCohortSection({
   readOnly?: boolean
 }) {
   const { currentUser, activeOrgRole } = useAuth()
+  const { isPlatformOps, hasCohortLms } = useMyAccessGrants()
   const toast = useToast()
   const queryClient = useQueryClient()
   const isOrgRole = currentUser?.role === "organization"
   const isObserver = isOrgRole && activeOrgRole === "observer"
-  const isStaff = !readOnly && !isObserver && currentUser?.role !== "instructor" && !(isOrgRole && activeOrgRole === "instructor")
-  const canReadOverride = !isOrgRole || activeOrgRole !== "instructor"
+  const hasScopedLms = hasCohortLms(cohortId)
+  const isStaff = !readOnly && !isObserver && (currentUser?.role !== "instructor" || hasScopedLms) && !(isOrgRole && activeOrgRole === "instructor")
+  const canReadOverride = hasScopedLms || !isOrgRole || activeOrgRole !== "instructor"
   const [subtab, setSubtab] = useState<SubTab>("checklist")
   const [showObserverModal, setShowObserverModal] = useState(false)
   const [showEditorsModal, setShowEditorsModal] = useState(false)
@@ -84,10 +87,10 @@ export function LmsCohortSection({
   const { data: editorsData } = useQuery({
     queryKey: ["cohort-lms-editors", cohortId],
     queryFn: () => getCohortLmsEditorsApi(cohortId),
-    enabled: isStaff,
+    enabled: isPlatformOps,
   })
 
-  const canEdit = !readOnly && !isObserver && (isStaff || Boolean(instructorOverride?.can_edit))
+  const canEdit = !readOnly && !isObserver && (isStaff || hasScopedLms || Boolean(instructorOverride?.can_edit))
   const editorCount = editorsData?.editors?.length ?? 0
 
   const storedOverride = cohortData?.checklist_title_override ?? null
@@ -206,7 +209,7 @@ export function LmsCohortSection({
           </div>
         )}
         <div className="flex items-center gap-2 shrink-0">
-          {canEdit && (
+          {isPlatformOps && canEdit && (
             <button
               type="button"
               onClick={() => setShowEditorsModal(true)}
@@ -256,7 +259,7 @@ export function LmsCohortSection({
         onClose={() => setShowObserverModal(false)}
       />
 
-      {canEdit && (
+      {isPlatformOps && canEdit && (
         <CohortLmsEditorsModal
           cohortId={cohortId}
           cohortName={cohortName}

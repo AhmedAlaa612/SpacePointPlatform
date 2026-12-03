@@ -58,17 +58,52 @@ from app.services.org_access import (
     require_org_manager,
 )
 from app.services.website_events import resolve_user_organization
+from app.services.scoped_access import (
+    has_cohort_lms_access,
+    has_cohort_ops_access,
+    has_program_lms_access,
+    has_program_ops_access,
+    user_has_any_ops_grant,
+)
 from app.workers.settings import get_arq_redis, safe_enqueue
 
 
 async def _require_competitions_admin_access(
     request: Request,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_lms_content),
+    current_user: User = Depends(get_current_active_user),
 ) -> User:
     if any(r in current_user.role_values for r in ("admin", "operations", "facilitator", "lms_author")):
         return current_user
     is_read = request.method in ("GET", "HEAD", "OPTIONS")
+    params = request.path_params
+    cohort_id_raw = params.get("cohort_id")
+    program_id_raw = params.get("program_id")
+    team_id_raw = params.get("team_id")
+
+    if team_id_raw and not cohort_id_raw:
+        team = await db.get(Team, uuid.UUID(str(team_id_raw)))
+        if team is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Team not found")
+        cohort_id_raw = team.cohort_id
+
+    if cohort_id_raw:
+        cid = uuid.UUID(str(cohort_id_raw))
+        if await has_cohort_ops_access(db, cohort_id=cid, user=current_user):
+            return current_user
+        if is_read and await has_cohort_lms_access(db, cohort_id=cid, user=current_user):
+            return current_user
+    elif program_id_raw:
+        pid = uuid.UUID(str(program_id_raw))
+        if await has_program_ops_access(db, program_id=pid, user=current_user):
+            return current_user
+        if is_read and await has_program_lms_access(db, program_id=pid, user=current_user):
+            return current_user
+    elif await user_has_any_ops_grant(db, current_user):
+        return current_user
+
+    if "organization" not in current_user.role_values:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Operation not permitted")
     if not is_read:
         require_org_manager(current_user)
     org = await resolve_user_organization(db, current_user)
@@ -78,17 +113,6 @@ async def _require_competitions_admin_access(
         roles = effective_org_roles(current_user, is_owner=(org.owner_user_id == current_user.id))
         if not any(r in ("owner", "coordinator", "observer") for r in roles):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Operation not permitted")
-
-    params = request.path_params
-    cohort_id_raw = params.get("cohort_id")
-    program_id_raw = params.get("program_id")
-    team_id_raw = params.get("team_id")
-
-    if team_id_raw and not cohort_id_raw:
-        team = await db.get(Team, uuid.UUID(str(team_id_raw)))
-        if team is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team not found")
-        cohort_id_raw = team.cohort_id
 
     if cohort_id_raw:
         cohort = await db.get(Cohort, uuid.UUID(str(cohort_id_raw)))
@@ -122,8 +146,10 @@ def _is_platform_scope(user: User) -> bool:
 
 
 async def _org_scope_id(db: AsyncSession, current_user: User) -> uuid.UUID | None:
-    """`None` for platform staff (full table), otherwise the caller's org id."""
+    """`None` for platform staff or scoped non-org grantees, otherwise the caller's org id."""
     if _is_platform_scope(current_user):
+        return None
+    if "organization" not in current_user.role_values and await user_has_any_ops_grant(db, current_user):
         return None
     org = await resolve_user_organization(db, current_user)
     if org is None:

@@ -12,6 +12,7 @@ import { Modal, Field, ModalActions, ConfirmDialog, Spinner, PageHeader, EmptySt
 import { CoordinatorAccessPicker } from "@/components/organization/CoordinatorAccessPicker"
 import { useToast } from "@/components/ui/toast"
 import { useAuth } from "@/context/AuthContext"
+import { useMyAccessGrants } from "@/hooks/useMyAccessGrants"
 import { getErrorMessage } from "@/lib/utils"
 
 export const STATUS_OPTIONS: CohortStatus[] = ["planned", "registration_open", "running", "completed", "cancelled"]
@@ -76,6 +77,7 @@ export default function Cohorts() {
   const queryClient = useQueryClient()
   const toast = useToast()
   const navigate = useNavigate()
+  const { isPlatformOps, hasOpsGrant, cohortMode } = useMyAccessGrants()
   const [programFilter, setProgramFilter] = useState("")
   const [statusFilter, setStatusFilter] = useState<CohortStatus | "">("")
   const [managementModeFilter, setManagementModeFilter] = useState<"spacepoint" | "partner" | "all">("spacepoint")
@@ -143,12 +145,14 @@ export default function Cohorts() {
       <PageHeader
         title="Cohorts"
         action={
-          <button
-            onClick={() => navigate({ to: "/operations/cohorts/new" })}
-            className="flex items-center gap-1.5 h-9 px-4 bg-primary text-primary-foreground text-sm font-medium rounded-xl hover:opacity-90 transition-colors"
-          >
-            <Plus size={14} /> New cohort
-          </button>
+          hasOpsGrant ? (
+            <button
+              onClick={() => navigate({ to: "/operations/cohorts/new" })}
+              className="flex items-center gap-1.5 h-9 px-4 bg-primary text-primary-foreground text-sm font-medium rounded-xl hover:opacity-90 transition-colors"
+            >
+              <Plus size={14} /> New cohort
+            </button>
+          ) : undefined
         }
       />
 
@@ -224,6 +228,7 @@ export default function Cohorts() {
                   <CohortRow
                     key={c.id}
                     cohort={c}
+                    canManage={isPlatformOps || cohortMode(c.id) === "operations"}
                     onEdit={() => setEditCohort(c)}
                     onDelete={() => { setDeleteError(null); setDeleteTarget(c) }}
                     deleting={deleteCohortMutation.isPending}
@@ -261,8 +266,8 @@ export default function Cohorts() {
 /* ================================================================== */
 /* One worklist row — the operational numbers, not just the label      */
 /* ================================================================== */
-function CohortRow({ cohort: c, onEdit, onDelete, deleting }: {
-  cohort: Cohort; onEdit: () => void; onDelete: () => void; deleting: boolean
+function CohortRow({ cohort: c, canManage, onEdit, onDelete, deleting }: {
+  cohort: Cohort; canManage: boolean; onEdit: () => void; onDelete: () => void; deleting: boolean
 }) {
   const registered = c.registrations_count ?? 0
   const fillPct = c.capacity ? Math.min(100, Math.round((registered / c.capacity) * 100)) : null
@@ -348,25 +353,27 @@ function CohortRow({ cohort: c, onEdit, onDelete, deleting }: {
           )}
         </div>
       </Link>
-      <div className="flex items-center gap-1 flex-shrink-0">
-        <button
-          onClick={onEdit}
-          className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-          title="Edit cohort"
-          aria-label={`Edit ${c.name}`}
-        >
-          <Pencil size={14} />
-        </button>
-        <button
-          onClick={onDelete}
-          disabled={deleting}
-          className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 hover:bg-red-500/10 transition-colors disabled:opacity-50"
-          title="Delete cohort"
-          aria-label={`Delete ${c.name}`}
-        >
-          <Trash2 size={14} />
-        </button>
-      </div>
+      {canManage && (
+        <div className="flex items-center gap-1 flex-shrink-0">
+          <button
+            onClick={onEdit}
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
+            title="Edit cohort"
+            aria-label={`Edit ${c.name}`}
+          >
+            <Pencil size={14} />
+          </button>
+          <button
+            onClick={onDelete}
+            disabled={deleting}
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 hover:bg-red-500/10 transition-colors disabled:opacity-50"
+            title="Delete cohort"
+            aria-label={`Delete ${c.name}`}
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

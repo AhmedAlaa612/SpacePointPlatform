@@ -30,9 +30,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useToast } from "@/components/ui/toast"
-import { getProgramsApi } from "@/api/sessions/programs"
-import { getCohortsApi } from "@/api/sessions/cohorts"
 import {
+  getImportSourcesApi,
   getLmsProgramApi,
   getCohortProgramOverrideApi,
   listLmsProgramsApi,
@@ -41,7 +40,6 @@ import {
   type LmsProgramItemType,
 } from "@/api/lms_admin"
 import { errorDetail } from "./LmsChecklistShared"
-import type { Cohort, Program } from "@/types/sessions"
 
 const TYPE_ICONS: Record<LmsProgramItemType, typeof BookOpen> = {
   course: BookOpen,
@@ -95,12 +93,13 @@ export function ImportChecklistModal({
   const toast = useToast()
   const queryClient = useQueryClient()
 
-  // ── Programs Query ────────────────────────────────────────────────────────
-  const { data: programs = [], isLoading: loadingPrograms } = useQuery<Program[]>({
-    queryKey: ["sessions-programs"],
-    queryFn: getProgramsApi,
+  // ── Platform Import Sources (all programs + non-draft cohorts) ──────────
+  const { data: importSources, isLoading: loadingPrograms } = useQuery({
+    queryKey: ["lms-import-sources"],
+    queryFn: getImportSourcesApi,
     enabled: open,
   })
+  const programs = importSources?.programs ?? []
 
   const [selectedProgramId, setSelectedProgramId] = useState<string>(targetProgramId || "")
   const [source, setSource] = useState<SourceSelection | null>(null)
@@ -121,22 +120,22 @@ export function ImportChecklistModal({
       setReplaceExisting(false)
       setSearchItemFilter("")
     }
-  }, [open, targetProgramId])
+  }, [open, targetProgramId, programs.length])
 
   // ── Program LMS Template Query ─────────────────────────────────────────────
   const { data: lmsPrograms = [], isLoading: loadingLmsTemplate } = useQuery({
-    queryKey: ["lms-programs-for-prog", selectedProgramId],
-    queryFn: () => listLmsProgramsApi(selectedProgramId),
+    queryKey: ["lms-programs-for-prog", selectedProgramId, "for_import"],
+    queryFn: () => listLmsProgramsApi(selectedProgramId, undefined, { for_import: true }),
     enabled: open && !!selectedProgramId,
   })
   const defaultTemplate = lmsPrograms[0] || null
 
   // ── Program Cohorts Query ──────────────────────────────────────────────────
-  const { data: cohorts = [], isLoading: loadingCohorts } = useQuery<Cohort[]>({
-    queryKey: ["sessions-cohorts-for-prog", selectedProgramId],
-    queryFn: () => getCohortsApi(selectedProgramId),
-    enabled: open && !!selectedProgramId,
-  })
+  const loadingCohorts = loadingPrograms
+  const cohorts = useMemo(
+    () => (importSources?.cohorts ?? []).filter((c) => c.program_id === selectedProgramId),
+    [importSources?.cohorts, selectedProgramId],
+  )
 
   // When program changes, reset source and selection
   const handleProgramChange = (progId: string) => {
@@ -150,14 +149,14 @@ export function ImportChecklistModal({
   const isCohortSource = source?.type === "cohort"
 
   const { data: templateData, isLoading: loadingTemplateItems } = useQuery({
-    queryKey: ["lms-program-detail", source?.id],
-    queryFn: () => getLmsProgramApi(source!.id),
+    queryKey: ["lms-program-detail", source?.id, "for_import"],
+    queryFn: () => getLmsProgramApi(source!.id, undefined, { for_import: true }),
     enabled: open && isProgramSource && !!source?.id,
   })
 
   const { data: cohortOverride, isLoading: loadingCohortItems } = useQuery({
-    queryKey: ["lms-cohort-override-preview", source?.id],
-    queryFn: () => getCohortProgramOverrideApi(source!.id),
+    queryKey: ["lms-cohort-override-preview", source?.id, "for_import"],
+    queryFn: () => getCohortProgramOverrideApi(source!.id, { for_import: true }),
     enabled: open && isCohortSource && !!source?.id,
   })
 

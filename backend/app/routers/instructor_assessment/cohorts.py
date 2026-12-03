@@ -13,17 +13,18 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import require_operations
+from app.core.dependencies import require_operations, require_session_delivery
 from app.db.session import get_db
 from app.models.instructor_assessment.assignment import AssessmentCohortAssignment
 from app.models.instructor_assessment.config import AssessmentConfig
 from app.models.sessions.cohort import Cohort
 from app.models.user import User
 from app.schemas.instructor_assessment import AssessmentCohortAssignmentIn, AssessmentCohortAssignmentOut
+from app.services.scoped_access import enforce_cohort_ops_access
 
 router = APIRouter(
     prefix="/instructor-assessment/cohorts", tags=["instructor-assessment-cohorts"],
-    dependencies=[Depends(require_operations)],
+    dependencies=[Depends(require_session_delivery)],
 )
 
 
@@ -37,7 +38,12 @@ async def _assignment_out(db: AsyncSession, assignment: AssessmentCohortAssignme
 
 
 @router.get("/{cohort_id}/config", response_model=Optional[AssessmentCohortAssignmentOut])
-async def get_cohort_assignment(cohort_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def get_cohort_assignment(
+    cohort_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_session_delivery),
+):
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current)
     assignment = (await db.execute(
         select(AssessmentCohortAssignment).where(AssessmentCohortAssignment.cohort_id == cohort_id)
     )).scalars().first()
@@ -49,10 +55,9 @@ async def get_cohort_assignment(cohort_id: uuid.UUID, db: AsyncSession = Depends
 @router.put("/{cohort_id}/config", response_model=AssessmentCohortAssignmentOut)
 async def set_cohort_assignment(
     cohort_id: uuid.UUID, body: AssessmentCohortAssignmentIn, db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_operations),
+    current: User = Depends(require_session_delivery),
 ):
-    if await db.get(Cohort, cohort_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current)
     if await db.get(AssessmentConfig, body.config_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Assessment config not found")
 
@@ -73,7 +78,12 @@ async def set_cohort_assignment(
 
 
 @router.delete("/{cohort_id}/config", status_code=status.HTTP_204_NO_CONTENT)
-async def clear_cohort_assignment(cohort_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def clear_cohort_assignment(
+    cohort_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_session_delivery),
+):
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current)
     """Turns the gate back off. Instructors who already registered interest
     while it was on keep whatever attempt they made — this only stops the
     requirement from applying to *new* registrations."""

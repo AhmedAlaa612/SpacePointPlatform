@@ -21,7 +21,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import require_operations
+from app.core.dependencies import require_session_delivery
+from app.models.sessions.cohort_call import CohortCall
+from app.models.user import User
+from app.services.org_access import require_session_delivery_manager_or_ops
+from app.services.scoped_access import enforce_cohort_ops_access
 from app.db.session import get_db
 from app.models.instructor_assessment.attempt import AssessmentAttempt
 from app.schemas.instructor_assessment import AttemptQuestionReviewOut, AttemptResultOut
@@ -30,7 +34,7 @@ from app.services.instructor_assessment.gate import resolve_cohort_call_id_for_s
 
 router = APIRouter(
     prefix="/instructor-assessment/attempts", tags=["instructor-assessment-attempt-review"],
-    dependencies=[Depends(require_operations)],
+    dependencies=[Depends(require_session_delivery)],
 )
 
 
@@ -55,12 +59,21 @@ async def _review_for(db: AsyncSession, cohort_call_id: uuid.UUID, user_id: uuid
 @router.get("/cohort-calls/{cohort_call_id}/instructors/{user_id}/review", response_model=AttemptResultOut)
 async def get_review_for_cohort_call(
     cohort_call_id: uuid.UUID, user_id: uuid.UUID, db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_session_delivery),
 ):
+    call = await db.get(CohortCall, cohort_call_id)
+    if call is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort call not found")
+    await enforce_cohort_ops_access(db, cohort_id=call.cohort_id, user=current)
     return await _review_for(db, cohort_call_id, user_id)
 
 
 @router.get("/sessions/{session_id}/instructors/{user_id}/review", response_model=AttemptResultOut)
-async def get_review_for_session(session_id: uuid.UUID, user_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def get_review_for_session(
+    session_id: uuid.UUID, user_id: uuid.UUID, db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_session_delivery),
+):
+    await require_session_delivery_manager_or_ops(db, session_id, current)
     cohort_call_id = await resolve_cohort_call_id_for_session(db, session_id)
     if cohort_call_id is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="No open call on this session")
@@ -68,10 +81,17 @@ async def get_review_for_session(session_id: uuid.UUID, user_id: uuid.UUID, db: 
 
 
 @router.get("/{attempt_id}/review", response_model=AttemptResultOut)
-async def get_review_by_attempt_id(attempt_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def get_review_by_attempt_id(
+    attempt_id: uuid.UUID, db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_session_delivery),
+):
     attempt = await db.get(AssessmentAttempt, attempt_id)
     if attempt is None or attempt.status != "submitted":
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="No submitted assessment attempt found")
+    call = await db.get(CohortCall, attempt.cohort_call_id)
+    if call is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort call not found")
+    await enforce_cohort_ops_access(db, cohort_id=call.cohort_id, user=current)
     review = await get_attempt_review(db, attempt)
     return AttemptResultOut(
         id=attempt.id, status=attempt.status, score=attempt.score, total=attempt.total,

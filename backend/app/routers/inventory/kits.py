@@ -34,7 +34,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import require_inventory_manage, require_session_delivery, require_storekeeper
+from app.core.dependencies import get_current_active_user, require_inventory_manage, require_session_delivery, require_storekeeper
 from app.db.session import get_db
 from app.models.inventory.item import Item
 from app.models.inventory.kit import Kit, KitItem
@@ -106,8 +106,13 @@ async def list_kits(
     kit_status: str | None = Query(default=None, alias="status"),
     available_only: bool = False,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_storekeeper),
+    current_user: User = Depends(get_current_active_user),
 ):
+    from app.services.scoped_access import user_has_any_ops_grant
+
+    if not any(r in ("storekeeper", "operations", "coo", "admin") for r in current_user.role_values):
+        if not await user_has_any_ops_grant(db, current_user):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
     """`available_only` is "could be handed out right now" — on the shelf
     (nobody holding it) and in working order. Damaged/retired/lost kits on a
     shelf aren't available even though nobody has them."""
@@ -297,8 +302,13 @@ async def bulk_create_kits(
 async def get_kit(
     kit_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_storekeeper),
+    current_user: User = Depends(get_current_active_user),
 ):
+    from app.services.scoped_access import user_has_any_ops_grant
+
+    if not any(r in ("storekeeper", "operations", "coo", "admin") for r in current_user.role_values):
+        if not await user_has_any_ops_grant(db, current_user):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
     kit = await db.get(Kit, kit_id)
     if kit is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Kit not found")
@@ -422,8 +432,13 @@ async def count_kit_route(
 async def kit_history(
     kit_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_storekeeper),
+    current_user: User = Depends(get_current_active_user),
 ):
+    from app.services.scoped_access import user_has_any_ops_grant
+
+    if not any(r in ("storekeeper", "operations", "coo", "admin") for r in current_user.role_values):
+        if not await user_has_any_ops_grant(db, current_user):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
     """Everything that ever happened to this kit — where it went, and what
     went into or out of it."""
     if await db.get(Kit, kit_id) is None:
@@ -465,8 +480,13 @@ async def kit_history(
 async def kit_sessions_route(
     kit_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_storekeeper),
+    current_user: User = Depends(get_current_active_user),
 ):
+    from app.services.scoped_access import user_has_any_ops_grant
+
+    if not any(r in ("storekeeper", "operations", "coo", "admin") for r in current_user.role_values):
+        if not await user_has_any_ops_grant(db, current_user):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
     """Every session this kit has been earmarked for — past and future, for
     the kit's own calendar view."""
     if await db.get(Kit, kit_id) is None:
@@ -478,8 +498,13 @@ async def kit_sessions_route(
 @router.get("/holders", response_model=list[HolderOut])
 async def list_holders(
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_storekeeper),
+    current_user: User = Depends(get_current_active_user),
 ):
+    from app.services.scoped_access import user_has_any_ops_grant
+
+    if not any(r in ("storekeeper", "operations", "coo", "admin") for r in current_user.role_values):
+        if not await user_has_any_ops_grant(db, current_user):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
     """People a kit can be handed to.
 
     Its own endpoint rather than reusing `/admin/users`, which is

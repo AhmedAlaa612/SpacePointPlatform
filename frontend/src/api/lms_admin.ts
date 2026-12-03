@@ -659,18 +659,38 @@ export const revokeCohortLmsEditorApi = (cohortId: string, userId: string) =>
   api.delete<void>(`/lms/admin/cohorts/${cohortId}/editors/${userId}`).then((r) => r.data);
 
 
-export const listLmsProgramsApi = (programId?: string, variationId?: string | null) =>
+export interface ImportSourcesResponse {
+  programs: { id: string; name: string; code?: string | null; is_competition?: boolean }[];
+  cohorts: { id: string; name: string; program_id: string; status?: string | null; starts_on?: string | null }[];
+}
+
+export const getImportSourcesApi = () =>
+  api.get<ImportSourcesResponse>("/lms/admin/import-sources").then((r) => r.data);
+
+export const listLmsProgramsApi = (
+  programId?: string,
+  variationId?: string | null,
+  options?: { for_import?: boolean },
+) =>
   api.get<LmsProgram[]>("/lms/admin/programs", {
     params: {
       ...(programId ? { program_id: programId } : {}),
       ...(variationId ? { variation_id: variationId } : {}),
+      ...(options?.for_import ? { for_import: true } : {}),
     },
   }).then((r) => r.data);
 export const createLmsProgramApi = (data: { program_id?: string | null; name: string; description?: string | null; certificate_required?: boolean; poster_template_url?: string | null }) =>
   api.post<LmsProgram>("/lms/admin/programs", data).then((r) => r.data);
-export const getLmsProgramApi = (id: string, variationId?: string | null) =>
+export const getLmsProgramApi = (
+  id: string,
+  variationId?: string | null,
+  options?: { for_import?: boolean },
+) =>
   api.get<LmsProgram>(`/lms/admin/programs/${id}`, {
-    params: variationId ? { variation_id: variationId } : undefined,
+    params: {
+      ...(variationId ? { variation_id: variationId } : {}),
+      ...(options?.for_import ? { for_import: true } : {}),
+    },
   }).then((r) => r.data);
 export const forkLmsProgramToVariationApi = (lmsProgramId: string, variationId: string) =>
   api.post<LmsProgram>(`/lms/admin/programs/${lmsProgramId}/variations/${variationId}/fork`).then((r) => r.data);
@@ -729,8 +749,10 @@ export const getLmsProgramItemGuidelineVideoUrlApi = (itemId: string) =>
   api.get<{ url: string; video_info: VideoPlaybackInfo }>(`/lms/admin/items/${itemId}/guideline/video/url`)
     .then((r) => r.data);
 
-export const getCohortProgramOverrideApi = (cohortId: string) =>
-  api.get<LmsProgramCohortEffective>(`/lms/admin/cohorts/${cohortId}/program-override`).then((r) => r.data);
+export const getCohortProgramOverrideApi = (cohortId: string, options?: { for_import?: boolean }) =>
+  api.get<LmsProgramCohortEffective>(`/lms/admin/cohorts/${cohortId}/program-override`, {
+    params: options?.for_import ? { for_import: true } : undefined,
+  }).then((r) => r.data);
 export const addCohortOverrideItemApi = (cohortId: string, data: LmsProgramItemInput) =>
   api.post<LmsProgramItem>(`/lms/admin/cohorts/${cohortId}/program-override/items`, data).then((r) => r.data);
 export const updateCohortOverrideItemApi = (cohortId: string, itemId: string, data: LmsProgramItemInput) =>

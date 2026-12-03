@@ -132,6 +132,12 @@ from app.services.sessions import delivery
 from app.services.sessions import materials as materials_service
 from app.services.sessions import staffing as staffing_service
 from app.services.sessions import reports as reports_service
+from app.services.scoped_access import (
+    enforce_cohort_ops_access,
+    enforce_program_ops_access,
+    has_cohort_ops_access,
+    scoped_cohort_access_map,
+)
 from app.services.lms.ops_integration import (
     build_set_password_link, deactivate_registration_enrollments, resolve_user_for_contact,
     restore_completed_cohort_course_access, revoke_completed_cohort_course_access,
@@ -261,17 +267,21 @@ async def list_cohorts(
 ):
     is_ops = is_ops_or_admin(current_user)
     caller_org: Organization | None = None
+    scoped_map: dict[uuid.UUID, str] = {}
     if not is_ops:
-        if "organization" not in current_user.role_values:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Forbidden")
-        caller_org = await resolve_user_organization(db, current_user)
-        if caller_org is None:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Organization account required")
-        roles = effective_org_roles(current_user, is_owner=(caller_org.owner_user_id == current_user.id))
-        if not any(r in ("owner", "coordinator", "observer") for r in roles):
-            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Forbidden")
-        if organization_id is not None and organization_id != caller_org.id:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Forbidden")
+        if "organization" in current_user.role_values:
+            caller_org = await resolve_user_organization(db, current_user)
+            if caller_org is None:
+                raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Organization account required")
+            roles = effective_org_roles(current_user, is_owner=(caller_org.owner_user_id == current_user.id))
+            if not any(r in ("owner", "coordinator", "observer") for r in roles):
+                raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Forbidden")
+            if organization_id is not None and organization_id != caller_org.id:
+                raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Forbidden")
+        else:
+            scoped_map = await scoped_cohort_access_map(db, current_user)
+            if not scoped_map:
+                raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
     # Correlated scalar subqueries rather than GROUP BY joins: counting
     # sessions and registrations in the same join would multiply the rows
@@ -314,9 +324,12 @@ async def list_cohorts(
             stmt = stmt.where(Cohort.management_mode == management_mode)
         if organization_id is not None:
             stmt = stmt.where(Cohort.organization_id == organization_id)
-    else:
-        assert caller_org is not None
+    elif caller_org is not None:
         stmt = stmt.where(or_(Cohort.organization_id == caller_org.id, Program.organization_id == caller_org.id))
+    else:
+        stmt = stmt.where(Cohort.id.in_(list(scoped_map.keys())))
+        if management_mode != "all":
+            stmt = stmt.where(Cohort.management_mode == management_mode)
     if program_id is not None:
         stmt = stmt.where(Cohort.program_id == program_id)
     stmt = stmt.order_by(Cohort.created_at.desc())
@@ -336,6 +349,8 @@ async def list_cohorts(
     ]
     if not is_ops:
         for out in results:
+            if caller_org is None and scoped_map.get(out.id) == "operations":
+                continue
             out.warehouse_id = None
             out.effective_warehouse_id = None
             out.effective_warehouse_name = None
@@ -348,11 +363,9 @@ async def list_cohorts(
 async def create_cohort(
     body: CohortCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
-    program = await db.get(Program, body.program_id)
-    if program is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Program not found")
+    program = await enforce_program_ops_access(db, program_id=body.program_id, user=current_user)
     if body.organization_id is not None and await db.get(Organization, body.organization_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Organization not found")
     location = await db.get(Location, body.location_id) if body.location_id else None
@@ -451,7 +464,9 @@ async def get_cohort(
     if cohort is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
 
-    is_ops = bool({"operations", "admin", "coo"} & set(current_user.role_values))
+    is_ops = bool({"operations", "admin", "coo"} & set(current_user.role_values)) or await has_cohort_ops_access(
+        db, cohort_id=cohort_id, user=current_user, cohort=cohort
+    )
     if not is_ops:
         if await can_read_cohort(db, cohort, current_user):
             pass
@@ -507,7 +522,9 @@ async def update_cohort(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
 
     changes = body.model_dump(exclude_unset=True)
-    is_ops = bool({"operations", "admin", "coo"} & set(current_user.role_values))
+    is_ops = bool({"operations", "admin", "coo"} & set(current_user.role_values)) or await has_cohort_ops_access(
+        db, cohort_id=cohort_id, user=current_user, cohort=cohort
+    )
     if not is_ops:
         if await is_cohort_org_manager(db, cohort, current_user):
             allowed_org_fields = {
@@ -605,22 +622,10 @@ async def update_cohort(
 async def delete_cohort(
     cohort_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
-    """Only ever deletes a cohort nobody has signed up for.
-
-    registrations.cohort_id cascades, and attendance cascades from there, so
-    an unguarded delete would erase real people's sign-up and attendance
-    history without warning. Cancelled registrations count too — a cancellation
-    is a record of something that happened, not an empty slot. A cohort that
-    ran should be set to `cancelled` or `completed`, not deleted.
-
-    Its sessions (and their instructor assignments) do cascade away, which is
-    correct: with no registrations there can be no attendance hanging off them.
-    """
-    cohort = await db.get(Cohort, cohort_id)
-    if cohort is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
+    """Only ever deletes a cohort nobody has signed up for."""
+    cohort = await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
 
     normalized_name = (cohort.name or "").strip().lower()
     if (
@@ -657,14 +662,10 @@ async def clone_cohort(
     cohort_id: uuid.UUID,
     body: CohortCloneRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
-    source = await db.get(Cohort, cohort_id)
-    if source is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
-    target_program = await db.get(Program, body.program_id)
-    if target_program is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Program not found")
+    source = await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
+    target_program = await enforce_program_ops_access(db, program_id=body.program_id, user=current_user)
     source_program = await db.get(Program, source.program_id)
 
     is_source_comp = source_program is not None and source_program.is_competition
@@ -1453,8 +1454,9 @@ async def bulk_open_call(
     cohort_id: uuid.UUID,
     body: BulkOpenCallRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
     """Same targeting/role-scoping a single "Target Instructors…" call takes,
     applied to every listed session — the ask that "Open Call (All
     Instructors)" and the per-session targeted modal don't cover: a chosen
@@ -2110,7 +2112,7 @@ async def confirm_payment(
     registration_id: uuid.UUID,
     body: ConfirmPaymentRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
     registration, _cohort = await require_registration_manager_or_ops(db, registration_id, current_user)
     if not is_ops_or_admin(current_user):
@@ -2313,12 +2315,10 @@ async def media_consent_webhook(
 async def list_cohort_media_consents(
     cohort_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
     """Returns summary stats and all media consent records for the cohort."""
-    cohort = await db.get(Cohort, cohort_id)
-    if cohort is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
     return await get_cohort_consents_summary(db, cohort_id)
 
 
@@ -2327,9 +2327,10 @@ async def manual_override_consent(
     cohort_id: uuid.UUID,
     body: MediaConsentManualOverrideRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
     """Manually update or set a student's media consent state (e.g. paper form, verbal, WhatsApp)."""
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
     try:
         consent = await manual_override_media_consent(db, cohort_id=cohort_id, req=body)
     except ValueError as e:
@@ -2350,9 +2351,10 @@ async def manual_match_consent(
     consent_id: uuid.UUID,
     body: MediaConsentManualMatchRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
     """Manually link an unmatched consent form submission to a student registration."""
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
     try:
         consent = await manual_link_media_consent(
             db, cohort_id=cohort_id, consent_id=consent_id, registration_id=body.registration_id

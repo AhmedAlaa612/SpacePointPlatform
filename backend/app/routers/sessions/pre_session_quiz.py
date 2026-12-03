@@ -347,7 +347,10 @@ async def list_pre_quiz_presets(
 ):
     allowed_ids = None
     if not _is_prequiz_staff(current_user):
-        allowed_ids = await _org_visible_preset_ids(db, current_user, include_assigned=True)
+        from app.services.scoped_access import user_has_any_ops_grant
+
+        if not await user_has_any_ops_grant(db, current_user):
+            allowed_ids = await _org_visible_preset_ids(db, current_user, include_assigned=True)
     return await svc.list_presets(db, active_only=active_only, allowed_preset_ids=allowed_ids)
 
 

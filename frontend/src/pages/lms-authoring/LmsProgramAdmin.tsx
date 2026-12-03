@@ -21,6 +21,7 @@ import { LmsHintStationAuthoring } from "./components/LmsHintStationAuthoring"
 import { ObserverTeamModal } from "@/components/lms/ObserverTeamModal"
 import { SubmissionWindowsModal } from "@/components/competitions/SubmissionWindowsModal"
 import { CohortLmsEditorsModal } from "./components/CohortLmsEditorsModal"
+import { useMyAccessGrants } from "@/hooks/useMyAccessGrants"
 
 type Scope = "program" | { cohortId: string; cohortName: string }
 type SubTab = "checklist" | "missions" | "components" | "hints" | "windows" | "progress" | "analysis"
@@ -63,20 +64,23 @@ export default function LmsProgramAdmin() {
     tab?: SubTab
   }
 
+  const { isLoading: anyGrantCheckLoading, hasAnyGrant } = useMyAccessGrants()
+  const useScopedProgramsList = isStaff || hasAnyGrant
+
   const { data: staffPrograms = [], isLoading: staffProgramsLoading } = useQuery<Program[]>({
-    queryKey: ["sessions-programs"], queryFn: getProgramsApi, enabled: isStaff,
+    queryKey: ["sessions-programs"], queryFn: getProgramsApi, enabled: useScopedProgramsList,
   })
   const { data: myPrograms = [], isLoading: myProgramsLoading } = useQuery<LmsProgram[]>({
-    queryKey: ["my-reachable-lms-programs"], queryFn: getMyReachableProgramsApi, enabled: !isStaff,
+    queryKey: ["my-reachable-lms-programs"], queryFn: getMyReachableProgramsApi, enabled: !useScopedProgramsList,
   })
 
   const programId = search.programId ?? ""
-  const programsLoading = isStaff ? staffProgramsLoading : myProgramsLoading
-  const preloadedProgram = !isStaff ? myPrograms.find((p) => p.program_id === programId) : undefined
+  const programsLoading = anyGrantCheckLoading || (useScopedProgramsList ? staffProgramsLoading : myProgramsLoading)
+  const preloadedProgram = !useScopedProgramsList ? myPrograms.find((p) => p.program_id === programId) : undefined
 
   // Auto-select if instructor only has one reachable program
   useEffect(() => {
-    if (!isStaff && !programId && myPrograms.length === 1 && myPrograms[0]?.program_id) {
+    if (!isStaff && !programId && !useScopedProgramsList && myPrograms.length === 1 && myPrograms[0]?.program_id) {
       void navigate({
         to: "/lms-authoring/curriculum",
         search: {
@@ -86,7 +90,7 @@ export default function LmsProgramAdmin() {
         replace: true,
       })
     }
-  }, [isStaff, programId, myPrograms, search, navigate])
+  }, [isStaff, useScopedProgramsList, programId, myPrograms, search, navigate])
 
   const handleProgramChange = (newProgramId: string) => {
     void navigate({
@@ -111,7 +115,7 @@ export default function LmsProgramAdmin() {
           className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
         >
           <option value="">Select a program…</option>
-          {isStaff
+          {useScopedProgramsList
             ? staffPrograms.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)
             : myPrograms.map((p) => <option key={p.id} value={p.program_id ?? ""}>{p.name}</option>)}
         </select>
@@ -158,20 +162,24 @@ function ProgramWorkspace({
     })
   }
 
+  const { isPlatformOps, hasProgramLms, hasCohortLms } = useMyAccessGrants()
+  const hasProgGrant = hasProgramLms(programId)
+  const canSeeProgramTab = isStaff || hasProgGrant
+
   const { data: found = [], isLoading } = useQuery<LmsProgram[]>({
     queryKey: ["lms-program-for-program", programId], queryFn: () => listLmsProgramsApi(programId),
-    enabled: isStaff,
+    enabled: canSeeProgramTab,
   })
   const [created, setCreated] = useState<LmsProgram | null>(null)
-  const effective = created ?? (isStaff ? found[0] : preloadedProgram) ?? null
+  const effective = created ?? (canSeeProgramTab ? found[0] : preloadedProgram) ?? null
 
   const { data: staffCohorts = [] } = useQuery({
-    queryKey: ["sessions-cohorts", programId], queryFn: () => getCohortsApi(programId), enabled: isStaff,
+    queryKey: ["sessions-cohorts", programId], queryFn: () => getCohortsApi(programId), enabled: canSeeProgramTab,
   })
   const { data: instructorCohorts = [] } = useQuery<InstructorCohort[]>({
-    queryKey: ["instructor-cohorts"], queryFn: myInstructorCohortsApi, enabled: !isStaff,
+    queryKey: ["instructor-cohorts"], queryFn: myInstructorCohortsApi, enabled: !canSeeProgramTab,
   })
-  const cohorts = isStaff
+  const cohorts = canSeeProgramTab
     ? staffCohorts.map((c) => ({ id: c.id, name: c.name }))
     : instructorCohorts.filter((c) => c.program_id === programId).map((c) => ({ id: c.id, name: c.name }))
 
@@ -184,16 +192,16 @@ function ProgramWorkspace({
     if (search.cohortId) {
       return { cohortId: search.cohortId, cohortName: "Cohort" }
     }
-    if (!isStaff && cohorts.length > 0) {
+    if (!canSeeProgramTab && cohorts.length > 0) {
       return { cohortId: cohorts[0].id, cohortName: cohorts[0].name }
     }
     return "program"
-  }, [matchingCohort, search.cohortId, isStaff, cohorts])
+  }, [matchingCohort, search.cohortId, canSeeProgramTab, cohorts])
 
-  // Instructors don't get a "Program" scope at all — they land straight on
-  // their own cohort (operator ask, 2026-08-23), never the master template.
+  // Plain instructors (without a Program-level grant) land straight on
+  // their own cohort, never the master template.
   useEffect(() => {
-    if (!isStaff && !search.cohortId && cohorts.length > 0) {
+    if (!canSeeProgramTab && !search.cohortId && cohorts.length > 0) {
       void navigate({
         to: "/lms-authoring/curriculum",
         search: {
@@ -204,7 +212,7 @@ function ProgramWorkspace({
         replace: true,
       })
     }
-  }, [isStaff, search.cohortId, cohorts, programId, search, navigate])
+  }, [canSeeProgramTab, search.cohortId, cohorts, programId, search, navigate])
 
   const createMutation = useMutation({
     mutationFn: (name: string) => createLmsProgramApi({ program_id: programId, name }),
@@ -228,15 +236,15 @@ function ProgramWorkspace({
   const { data: editorsData } = useQuery({
     queryKey: ["cohort-lms-editors", activeCohortId],
     queryFn: () => getCohortLmsEditorsApi(activeCohortId!),
-    enabled: isStaff && !!activeCohortId,
+    enabled: isPlatformOps && !!activeCohortId,
   })
 
-  const canEdit = isStaff || Boolean(cohortOverride?.can_edit)
+  const canEdit = isStaff || hasCohortLms(activeCohortId) || Boolean(cohortOverride?.can_edit)
   const editorCount = editorsData?.editors?.length ?? 0
 
 
   const refresh = async () => {
-    if (isStaff && effective) {
+    if (canSeeProgramTab && effective) {
       const fresh = await getLmsProgramApi(effective.id)
       setCreated(fresh)
       void queryClient.invalidateQueries({ queryKey: ["lms-program-for-program", programId] })
@@ -245,10 +253,10 @@ function ProgramWorkspace({
     }
   }
 
-  if (isStaff && isLoading) return <Spinner />
+  if (canSeeProgramTab && isLoading) return <Spinner />
 
   if (!effective) {
-    if (!isStaff) {
+    if (!canSeeProgramTab) {
       return <EmptyState title="This program has no LMS checklist yet" hint="Ask ops to create one — instructors can't start a program's checklist from scratch." />
     }
     return <CreateChecklistPrompt onCreate={(name) => createMutation.mutate(name)} pending={createMutation.isPending} />
@@ -257,7 +265,7 @@ function ProgramWorkspace({
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center gap-1 border-b border-border overflow-x-auto scrollbar-none no-scrollbar">
-        {isStaff && (
+        {canSeeProgramTab && (
           <button
             onClick={() => void navigate({
               to: "/lms-authoring/curriculum",
@@ -301,7 +309,7 @@ function ProgramWorkspace({
             <span className="text-xs text-muted-foreground whitespace-nowrap">• Cohort LMS Workspace</span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {isStaff && (
+            {isPlatformOps && (
               <button
                 type="button"
                 onClick={() => setShowEditorsModal(true)}
@@ -341,17 +349,17 @@ function ProgramWorkspace({
 
       {subtab === "checklist" && (
         scope === "program"
-          ? <ProgramTemplateEditor program={effective} onChanged={refresh} readOnly={!isStaff} />
-          : <CohortOverrideEditor cohortId={scope.cohortId} isStaff={isStaff} readOnly={!canEdit} />
+          ? <ProgramTemplateEditor program={effective} onChanged={refresh} readOnly={!canSeeProgramTab} />
+          : <CohortOverrideEditor cohortId={scope.cohortId} isStaff={canEdit} readOnly={!canEdit} />
       )}
       {subtab === "missions" && (
         scope === "program"
-          ? <ProgramMissionsPanel program={effective} onChanged={refresh} readOnly={!isStaff} />
+          ? <ProgramMissionsPanel program={effective} onChanged={refresh} readOnly={!canSeeProgramTab} />
           : <CohortMissionsPanel cohortId={scope.cohortId} isStaff={canEdit} />
       )}
       {subtab === "components" && (
         scope === "program"
-          ? <LmsComponentConfigPanel ownerType="program" ownerId={effective.id} isStaff={isStaff} />
+          ? <LmsComponentConfigPanel ownerType="program" ownerId={effective.id} isStaff={canSeeProgramTab} />
           : <LmsComponentConfigPanel ownerType="cohort" ownerId={scope.cohortId} isStaff={canEdit} />
       )}
       {subtab === "hints" && (
@@ -379,7 +387,7 @@ function ProgramWorkspace({
             open={showObserverModal}
             onClose={() => setShowObserverModal(false)}
           />
-          {isStaff && (
+          {isPlatformOps && (
             <CohortLmsEditorsModal
               cohortId={scope.cohortId}
               cohortName={scope.cohortName}

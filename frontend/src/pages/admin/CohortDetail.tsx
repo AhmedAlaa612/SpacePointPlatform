@@ -61,6 +61,8 @@ import { ContactDetailModal } from "@/pages/admin/Contacts"
 import { useAuth } from "@/context/AuthContext"
 import { useToast } from "@/components/ui/toast"
 import { CohortHeader, CohortBackButton } from "@/components/cohort/CohortHeader"
+import { ScopedAccessModal } from "@/components/ScopedAccessModal"
+import { useMyAccessGrants } from "@/hooks/useMyAccessGrants"
 import { Card } from "@/components/ui/card"
 import { ExcuseLetterModal } from "@/components/competitions/ExcuseLetterModal"
 import { getErrorMessage } from "@/lib/utils"
@@ -232,15 +234,19 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
   const queryClient = useQueryClient()
   const toast = useToast()
   const { activeRole, activeOrgRole } = useAuth()
+  const { isPlatformOps, cohortMode } = useMyAccessGrants()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const isOrgRoute = pathname.startsWith("/organization")
   const isPartnerUser = isOrgRoute || activeRole === "organization"
   const isOrgObserver = isPartnerUser && activeOrgRole === "observer"
   const isPartnerMode = cohort.management_mode === "partner"
   const isSpacePointManagedForOrg = isPartnerUser && cohort.management_mode === "spacepoint"
-  const canEditCohort = !isOrgObserver
-  const canManageDelivery = !isOrgObserver && (isPartnerMode || !isPartnerUser)
-  const showFinancialsAndLogistics = !isPartnerUser
+  const scopedCohortMode = isPartnerUser ? null : cohortMode(cohort.id)
+  const isOpsGranted = !isPartnerUser && (isPlatformOps || scopedCohortMode === "operations")
+  const isLmsOnlyGranted = !isPartnerUser && !isPlatformOps && scopedCohortMode === "lms"
+  const canEditCohort = isPartnerUser ? !isOrgObserver : isOpsGranted
+  const canManageDelivery = !isOrgObserver && (isPartnerUser ? isPartnerMode : isOpsGranted)
+  const showFinancialsAndLogistics = isOpsGranted
   const useOrgStaffing = isPartnerMode || isPartnerUser
   const hasOrgScope = isPartnerUser || Boolean(cohort.organization_id)
   const judgingTo = isOrgRoute ? "/organization/programs/$cohortId/judging" : "/operations/cohorts/$cohortId/judging"
@@ -249,8 +255,13 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
     : "/operations/cohorts/$cohortId/sessions/$sessionId"
   const visibleTabs = isPartnerUser
     ? TABS.filter((t) => t.key !== "judging" || Boolean(cohort.program_is_competition))
-    : TABS
+    : isLmsOnlyGranted
+      ? TABS.filter((t) => t.key === "lms" || t.key === "progress" || t.key === "analysis")
+      : isOpsGranted
+        ? TABS
+        : TABS.filter((t) => t.key === "lms")
 
+  const [accessModalOpen, setAccessModalOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [coordOpen, setCoordOpen] = useState(false)
   const [excuseModalOpen, setExcuseModalOpen] = useState(false)
@@ -561,7 +572,27 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
                     <UserCog size={13} /> Coordinators
                   </button>
                 )}
+                {isPlatformOps && (
+                  <button
+                    type="button"
+                    onClick={() => setAccessModalOpen(true)}
+                    title="Assign LMS or Operations access for instructors"
+                    className="flex items-center justify-center gap-1.5 h-9 px-3 bg-transparent border-2 border-solid border-[#D7D2CB] rounded-[10px] text-xs font-medium text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    <UserCog size={13} /> Access
+                  </button>
+                )}
               </div>
+            )}
+            {!canEditCohort && isPlatformOps && (
+              <button
+                type="button"
+                onClick={() => setAccessModalOpen(true)}
+                title="Assign LMS or Operations access for instructors"
+                className="flex items-center justify-center gap-1.5 h-9 px-3 bg-transparent border-2 border-solid border-[#D7D2CB] rounded-[10px] text-xs font-medium text-white hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <UserCog size={13} /> Instructor Access
+              </button>
             )}
 
             <div className="grid grid-cols-2 gap-2">
@@ -590,7 +621,7 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
                 </select>
               )}
 
-              {(!isPartnerUser || Boolean(cohort.program_is_competition)) && (
+              {canManageDelivery && (!isPartnerUser || Boolean(cohort.program_is_competition)) && (
                 <Link
                   to={judgingTo}
                   params={{ cohortId: cohort.id }}
@@ -638,9 +669,19 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
           },
         ]}
         tabs={visibleTabs}
-        activeTab={tab}
+        activeTab={visibleTabs.some((t) => t.key === tab) ? tab : (visibleTabs[0]?.key ?? "lms")}
         onTabChange={(key) => setTab(key as CohortTab)}
       />
+
+      {isPlatformOps && (
+        <ScopedAccessModal
+          open={accessModalOpen}
+          onClose={() => setAccessModalOpen(false)}
+          targetType="cohort"
+          targetId={cohort.id}
+          targetName={cohort.name}
+        />
+      )}
 
       {tab === "sessions" && (
         <div className="space-y-6">

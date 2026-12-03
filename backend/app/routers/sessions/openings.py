@@ -156,6 +156,10 @@ async def get_openings(
     """Slots, offer and how many are left. Visible to instructors, org managers/observers, and Ops."""
     session = await _get_deliverable_session(db, session_id, current_user, read_only=True)
     is_ops = is_ops_or_admin(current_user)
+    if not is_ops:
+        from app.services.scoped_access import has_cohort_ops_access
+        if await has_cohort_ops_access(db, cohort_id=session.cohort_id, user=current_user):
+            is_ops = True
     is_org_reader = False
     if not is_ops and "organization" in current_user.role_values:
         cohort = await db.get(Cohort, session.cohort_id)
@@ -308,9 +312,12 @@ async def create_addon(
     another user, or leave it on the role, would be raising a request on
     somebody else's behalf. Ops can do both.
     """
-    await _get_deliverable_session(db, session_id, current_user)
+    session = await _get_deliverable_session(db, session_id, current_user)
 
-    is_ops = {"operations", "admin"} & set(current_user.role_values)
+    from app.services.scoped_access import has_cohort_ops_access
+    is_ops = bool({"operations", "admin"} & set(current_user.role_values)) or await has_cohort_ops_access(
+        db, cohort_id=session.cohort_id, user=current_user
+    )
     source = body.source
     user_id, role_id = body.user_id, body.role_id
     if not is_ops:
@@ -344,13 +351,13 @@ async def decide_addon(
     addon_id: uuid.UUID,
     body: AddonDecisionIn,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
-    """Ops answers a request. `require_operations`, because the whole point of
-    proposed-vs-agreed is that the person asking isn't the person approving."""
+    """Ops (or cohort Operations grantee) answers a request."""
     addon = await db.get(SessionAddon, addon_id)
     if addon is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Add-on not found")
+    await require_session_delivery_manager_or_ops(db, addon.session_id, current_user)
 
     await svc.decide_addon(db, addon=addon, status=body.status, actor_user_id=current_user.id)
     await db.commit()
@@ -366,14 +373,13 @@ async def update_addon(
     addon_id: uuid.UUID,
     body: AddonUpdateIn,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
-    """Correct a mistyped description or amount. Ops-only — an instructor who
-    wants a change asks for a new add-on (§G-addons's `proposed` path) rather
-    than editing what's already on record."""
+    """Correct a mistyped description or amount."""
     addon = await db.get(SessionAddon, addon_id)
     if addon is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Add-on not found")
+    await require_session_delivery_manager_or_ops(db, addon.session_id, current_user)
 
     await svc.update_addon(db, addon=addon, description=body.description, amount_aed=body.amount_aed)
     await db.commit()
@@ -388,10 +394,11 @@ async def update_addon(
 async def remove_addon(
     addon_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
     addon = await db.get(SessionAddon, addon_id)
     if addon is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Add-on not found")
+    await require_session_delivery_manager_or_ops(db, addon.session_id, current_user)
     await svc.delete_addon(db, addon=addon)
     await db.commit()

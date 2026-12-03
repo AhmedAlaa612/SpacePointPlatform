@@ -27,6 +27,7 @@ import { getCohortsApi, deleteCohortApi } from "@/api/sessions/cohorts"
 import { Spinner } from "@/pages/admin/components/common"
 import { CohortModal } from "@/pages/admin/Cohorts"
 import { useToast } from "@/components/ui/toast"
+import { useMyAccessGrants } from "@/hooks/useMyAccessGrants"
 import { getErrorMessage } from "@/lib/utils"
 
 const PROGRAM_TYPES: ProgramType[] = ["workshop", "course", "info_session", "competition"]
@@ -41,6 +42,7 @@ const PROGRAM_TYPE_LABEL: Record<ProgramType, string> = {
 export default function Programs() {
   const toast = useToast()
   const queryClient = useQueryClient()
+  const { isPlatformOps, programMode, cohortMode } = useMyAccessGrants()
 
   const [viewMode, setViewMode] = useState<"program" | "worklist">("program")
   const [search, setSearch] = useState("")
@@ -78,7 +80,7 @@ export default function Programs() {
       toast.success("Cohort deleted")
       queryClient.invalidateQueries({ queryKey: ["sessions-cohorts"] })
     },
-    onError: (e: any) => toast.error(getErrorMessage(e, "Failed to delete cohort")),
+    onError: (e: unknown) => toast.error(getErrorMessage(e, "Failed to delete cohort")),
   })
 
   // Group cohorts by parent program ID
@@ -148,14 +150,16 @@ export default function Programs() {
           </h1>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Link
-            to="/operations/programs/new"
-            className="inline-flex items-center gap-2 h-10 px-4 rounded-[10px] bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 transition-colors cursor-pointer"
-          >
-            <Plus size={16} /> New Program
-          </Link>
-        </div>
+        {isPlatformOps && (
+          <div className="flex items-center gap-2">
+            <Link
+              to="/operations/programs/new"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-[10px] bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 transition-colors cursor-pointer"
+            >
+              <Plus size={16} /> New Program
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* ── Filter & View Mode Controls ───────────────────────────── */}
@@ -258,6 +262,10 @@ export default function Programs() {
                 (c) => c.status === "completed" || c.status === "cancelled"
               )
               const pastExpanded = !!expandedPastMap[program.id]
+              const canManageProgramCohorts = isPlatformOps || programMode(program.id) === "operations"
+              // Cohort-only grantees see the parent program so their cohorts are
+              // grouped, but they can't open/edit the program blueprint itself.
+              const hasProgramAccess = isPlatformOps || programMode(program.id) !== null
 
               return (
                 <div
@@ -268,13 +276,19 @@ export default function Programs() {
                   <div className="p-5 sm:p-6 border-b border-border bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2.5 flex-wrap">
-                        <Link
-                          to="/operations/programs/$programId"
-                          params={{ programId: program.id }}
-                          className="text-xl font-extrabold text-foreground tracking-tight hover:text-primary transition-colors"
-                        >
-                          {program.name}
-                        </Link>
+                        {hasProgramAccess ? (
+                          <Link
+                            to="/operations/programs/$programId"
+                            params={{ programId: program.id }}
+                            className="text-xl font-extrabold text-foreground tracking-tight hover:text-primary transition-colors"
+                          >
+                            {program.name}
+                          </Link>
+                        ) : (
+                          <span className="text-xl font-extrabold text-foreground tracking-tight">
+                            {program.name}
+                          </span>
+                        )}
                         <span className="text-xs font-bold px-2.5 py-0.5 rounded-[10px] bg-primary/10 text-primary border border-primary/20 capitalize">
                           {program.program_type}
                         </span>
@@ -289,26 +303,30 @@ export default function Programs() {
 
                     {/* Master Action & Navigatable Arrow */}
                     <div className="flex items-center gap-2 shrink-0">
-                      <Link
-                        to="/operations/cohorts/new"
-                        search={{ programId: program.id }}
-                        className="inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] bg-primary text-primary-foreground text-sm font-bold hover:opacity-90 transition-colors cursor-pointer"
-                      >
-                        <Plus size={15} /> Add Cohort
-                      </Link>
+                      {canManageProgramCohorts && (
+                        <Link
+                          to="/operations/cohorts/new"
+                          search={{ programId: program.id }}
+                          className="inline-flex items-center gap-1.5 h-10 px-4 rounded-[10px] bg-primary text-primary-foreground text-sm font-bold hover:opacity-90 transition-colors cursor-pointer"
+                        >
+                          <Plus size={15} /> Add Cohort
+                        </Link>
+                      )}
 
-                      <Link
-                        to="/operations/programs/$programId"
-                        params={{ programId: program.id }}
-                        className="inline-flex items-center justify-center h-10 w-10 rounded-[10px] border border-border bg-background text-foreground hover:bg-muted hover:border-primary/40 transition-colors group cursor-pointer"
-                        title="Manage Program"
-                        aria-label={`Manage ${program.name}`}
-                      >
-                        <ChevronRight
-                          size={18}
-                          className="group-hover:translate-x-0.5 transition-transform"
-                        />
-                      </Link>
+                      {hasProgramAccess && (
+                        <Link
+                          to="/operations/programs/$programId"
+                          params={{ programId: program.id }}
+                          className="inline-flex items-center justify-center h-10 w-10 rounded-[10px] border border-border bg-background text-foreground hover:bg-muted hover:border-primary/40 transition-colors group cursor-pointer"
+                          title="Manage Program"
+                          aria-label={`Manage ${program.name}`}
+                        >
+                          <ChevronRight
+                            size={18}
+                            className="group-hover:translate-x-0.5 transition-transform"
+                          />
+                        </Link>
+                      )}
                     </div>
                   </div>
 
@@ -319,13 +337,15 @@ export default function Programs() {
                         <p className="text-sm font-semibold text-muted-foreground">
                           No cohorts scheduled under this program yet.
                         </p>
-                        <Link
-                          to="/operations/cohorts/new"
-                          search={{ programId: program.id }}
-                          className="mt-3 inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition-colors cursor-pointer"
-                        >
-                          <Plus size={13} /> Launch First Cohort
-                        </Link>
+                        {canManageProgramCohorts && (
+                          <Link
+                            to="/operations/cohorts/new"
+                            search={{ programId: program.id }}
+                            className="mt-3 inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 transition-colors cursor-pointer"
+                          >
+                            <Plus size={13} /> Launch First Cohort
+                          </Link>
+                        )}
                       </div>
                     ) : (
                       <>
@@ -343,6 +363,7 @@ export default function Programs() {
                                 <CohortCard
                                   key={c.id}
                                   cohort={c}
+                                  canManage={isPlatformOps || cohortMode(c.id) === "operations"}
                                   onEdit={() => setEditingCohort(c)}
                                   onDelete={() => {
                                     if (confirm(`Delete cohort "${c.name}"?`)) {
@@ -369,6 +390,7 @@ export default function Programs() {
                                 <CohortCard
                                   key={c.id}
                                   cohort={c}
+                                  canManage={isPlatformOps || cohortMode(c.id) === "operations"}
                                   onEdit={() => setEditingCohort(c)}
                                   onDelete={() => {
                                     if (confirm(`Delete cohort "${c.name}"?`)) {
@@ -399,6 +421,7 @@ export default function Programs() {
                                   <CohortCard
                                     key={c.id}
                                     cohort={c}
+                                    canManage={isPlatformOps || cohortMode(c.id) === "operations"}
                                     onEdit={() => setEditingCohort(c)}
                                     onDelete={() => {
                                       if (confirm(`Delete cohort "${c.name}"?`)) {
@@ -492,13 +515,15 @@ export default function Programs() {
                     </div>
 
                     <div className="md:col-span-2 flex items-center justify-end gap-1.5 pt-2 md:pt-0 border-t border-border/50 md:border-t-0">
-                      <button
-                        onClick={() => setEditingCohort(c)}
-                        className="p-1.5 rounded-[10px] text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                        title="Edit Cohort"
-                      >
-                        <Pencil size={14} />
-                      </button>
+                      {(isPlatformOps || cohortMode(c.id) === "operations") && (
+                        <button
+                          onClick={() => setEditingCohort(c)}
+                          className="p-1.5 rounded-[10px] text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                          title="Edit Cohort"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      )}
                       <Link
                         to="/operations/cohorts/$cohortId"
                         params={{ cohortId: c.id }}
@@ -535,10 +560,12 @@ export default function Programs() {
 /* ── COHORT CARD (Inside Program Blueprint) ─────────────────────── */
 function CohortCard({
   cohort: c,
+  canManage,
   onEdit,
   onDelete,
 }: {
   cohort: Cohort
+  canManage: boolean
   onEdit: () => void
   onDelete: () => void
 }) {
@@ -617,22 +644,26 @@ function CohortCard({
       </div>
 
       <div className="pt-3 border-t border-border flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
-          <button
-            onClick={onEdit}
-            className="p-1 rounded-[10px] text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-            title="Edit Cohort"
-          >
-            <Pencil size={13} />
-          </button>
-          <button
-            onClick={onDelete}
-            className="p-1 rounded-[10px] text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 transition-colors"
-            title="Delete Cohort"
-          >
-            <Trash2 size={13} />
-          </button>
-        </div>
+        {canManage ? (
+          <div className="flex items-center gap-1">
+            <button
+              onClick={onEdit}
+              className="p-1 rounded-[10px] text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              title="Edit Cohort"
+            >
+              <Pencil size={13} />
+            </button>
+            <button
+              onClick={onDelete}
+              className="p-1 rounded-[10px] text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 transition-colors"
+              title="Delete Cohort"
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+        ) : (
+          <span />
+        )}
 
         <Link
           to="/operations/cohorts/$cohortId"

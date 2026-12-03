@@ -21,6 +21,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_instructor_or_facilitator, require_operations, require_session_delivery
+from app.services.org_access import require_session_delivery_manager_or_ops
+from app.services.scoped_access import enforce_cohort_ops_access
 from app.db.session import get_db
 from app.models.instructors.applicant_profile import ApplicantProfile
 from app.models.sessions.delivery_role import DeliveryRole
@@ -126,9 +128,10 @@ async def open_call(
     session_id: uuid.UUID,
     body: OpenCallRequest | None = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
     arq_redis: ArqRedis | None = Depends(get_arq_redis),
 ):
+    await require_session_delivery_manager_or_ops(db, session_id, current_user)
     """Opens a new call on this session (2026-08-01: a session can run
     several calls at once — call this again while already open_call to add
     another, e.g. a targeted call for one missing role alongside a public
@@ -184,9 +187,10 @@ async def open_cohort_call(
     cohort_id: uuid.UUID,
     body: OpenCohortCallRequest | None = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
     arq_redis: ArqRedis | None = Depends(get_arq_redis),
 ):
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
     """Opens one standing call across a chosen subset of this cohort's
     sessions (omit `session_ids` for every currently-unstaffed session in
     the cohort — the same default `open_call_for_cohort` already uses).
@@ -248,11 +252,12 @@ async def open_cohort_call(
 async def list_cohort_calls(
     cohort_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
     """Every standing cohort call, most recent first, each with its target
     users and the grouped sessions' own call/staffing status — the "manage
     it as one cohesive thing" view."""
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
     return [CohortCallOut(**row) for row in await staffing.list_cohort_calls(db, cohort_id)]
 
 
@@ -262,8 +267,9 @@ async def close_cohort_call(
     cohort_call_id: uuid.UUID,
     body: CloseCohortCallRequest | None = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
     """Closes this cohort call for a chosen subset of its grouped sessions
     (omit `session_ids` to close all of them still open) — the rest, if
     any, keep running. Delegates per-session to the existing single-call
@@ -285,9 +291,10 @@ async def delete_cohort_call(
     cohort_id: uuid.UUID,
     cohort_call_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
     """Tidy up a closed cohort call — refused (409) while it's still open."""
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
     await staffing.delete_cohort_call(db, cohort_id, cohort_call_id)
     await db.commit()
 
@@ -297,8 +304,9 @@ async def reopen(
     session_id: uuid.UUID,
     body: OpenCallRequest | None = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
+    await require_session_delivery_manager_or_ops(db, session_id, current_user)
     """Targeting carries over — reopening a call aimed at three instructors
     keeps it aimed at them rather than quietly going public. Send user_ids to
     change the audience, or an empty list to open it to everyone. Same for
@@ -324,8 +332,9 @@ async def close_call(
     session_id: uuid.UUID,
     body: CloseCallRequest | None = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
+    await require_session_delivery_manager_or_ops(db, session_id, current_user)
     """Closes every call currently open on this session at once — the
     original one-button behaviour, kept for the common case. To close just
     one call while leaving others running, use the per-call endpoint below."""
@@ -342,11 +351,9 @@ async def close_call(
 async def list_calls(
     session_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
-    """Every call on this session, open or closed, most recent first — "view
-    open calls public or targeted, edit them or close them" (operator,
-    2026-08-01). A session can have several open at once."""
+    await require_session_delivery_manager_or_ops(db, session_id, current_user)
     return [SessionCallOut(**row) for row in await staffing.list_calls(db, session_id)]
 
 
@@ -356,8 +363,9 @@ async def close_one_call(
     call_id: uuid.UUID,
     body: CloseCallRequest | None = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
+    await require_session_delivery_manager_or_ops(db, session_id, current_user)
     """Closes just this one call, leaving any other open calls on the same
     session running. `clear_interest` only actually clears interest once
     this was the last open call — interest gathered under a call still open
@@ -518,10 +526,11 @@ async def list_cohort_call_interest(
     cohort_id: uuid.UUID,
     cohort_call_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
     """The ops applicant table — one row per instructor, with the days they
     ticked and their support requirements."""
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
     rows = await cohort_staffing.list_cohort_call_interest(
         db, cohort_id=cohort_id, cohort_call_id=cohort_call_id
     )
@@ -540,9 +549,10 @@ async def select_for_cohort(
     cohort_id: uuid.UUID,
     body: SelectForCohortRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
     arq_redis: ArqRedis | None = Depends(get_arq_redis),
 ):
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
     """Assign people to a cohort in one action — each gets the days they
     ticked, in one role, with the agreed rate snapshotted.
 
@@ -578,8 +588,9 @@ async def select_for_cohort(
 async def list_cohort_assignments(
     cohort_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
     rows = await cohort_staffing.list_cohort_assignments(db, cohort_id)
     return [CohortAssignmentOut(**r) for r in rows]
 
@@ -592,8 +603,9 @@ async def remove_cohort_assignment(
     user_id: uuid.UUID,
     drop_sessions: bool = True,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
+    await enforce_cohort_ops_access(db, cohort_id=cohort_id, user=current_user)
     """Withdraws somebody from a cohort. The assignment row is marked
     `withdrawn`, not deleted — that they were once staffed is part of the
     record."""
@@ -739,8 +751,9 @@ async def withdraw_interest(
 async def list_interest(
     session_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
+    await require_session_delivery_manager_or_ops(db, session_id, current_user)
     rows = await staffing.list_interest(db, session_id)
     role_names = dict((await db.execute(select(DeliveryRole.id, DeliveryRole.name))).all())
     return [
@@ -803,9 +816,10 @@ async def select_instructors(
     session_id: uuid.UUID,
     body: SelectInstructorsRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
     arq_redis: ArqRedis | None = Depends(get_arq_redis),
 ):
+    await require_session_delivery_manager_or_ops(db, session_id, current_user)
     assignments, without_interest = await staffing.select_instructors(
         db, session_id, body.user_ids, body.role_id, close_call=body.close_call,
         actor_user_id=current_user.id,

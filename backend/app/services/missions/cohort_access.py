@@ -50,7 +50,10 @@ async def instructor_cohort_ids(db: AsyncSession, *, user: User) -> set[uuid.UUI
         .where(CohortLmsEditor.user_id == user.id)
         .distinct()
     )).scalars().all()
-    allowed = set(session_cohorts) | set(editor_cohorts)
+    from app.services.scoped_access import scoped_cohort_access_map
+
+    scoped_map = await scoped_cohort_access_map(db, user)
+    allowed = set(session_cohorts) | set(editor_cohorts) | set(scoped_map.keys())
 
     if "organization" in user.role_values:
         from app.services.org_access import accessible_org_cohort_ids, cohort_organization_id
@@ -72,15 +75,14 @@ async def instructor_cohort_ids(db: AsyncSession, *, user: User) -> set[uuid.UUI
 
 
 async def is_cohort_lms_editor(db: AsyncSession, *, cohort_id: uuid.UUID, user: User) -> bool:
-    """Return True if user is staff (admin, operations, facilitator) OR an explicitly
-    granted LMS editor on this specific cohort OR an org manager permitted on this cohort."""
+    """Return True if user is staff (admin, operations, facilitator) OR has a scoped
+    LMS/Operations grant (cohort-level or inherited from program) OR legacy
+    CohortLmsEditor OR an org manager permitted on this cohort."""
     if is_staff(user):
         return True
-    row = (await db.execute(
-        select(CohortLmsEditor.id)
-        .where(CohortLmsEditor.cohort_id == cohort_id, CohortLmsEditor.user_id == user.id)
-    )).scalar_one_or_none()
-    if row is not None:
+    from app.services.scoped_access import has_cohort_lms_access
+
+    if await has_cohort_lms_access(db, cohort_id=cohort_id, user=user):
         return True
     if "organization" in user.role_values:
         from app.services.org_access import is_cohort_org_manager

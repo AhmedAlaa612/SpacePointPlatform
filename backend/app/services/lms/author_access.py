@@ -53,6 +53,10 @@ async def is_course_author_or_staff(db: AsyncSession, user: User, course: Course
     if "lms_author" in user.role_values:
         _, scope_all = await get_author_permissions(db, user)
         return scope_all or course.created_by == user.id
+    from app.services.scoped_access import user_can_author_master_lms
+
+    if await user_can_author_master_lms(db, user) and course.created_by == user.id:
+        return True
     return False
 
 
@@ -67,9 +71,16 @@ async def check_course_access(db: AsyncSession, user: User, course: Course) -> N
             if course.organization_id == org.id or course.created_by == user.id:
                 return
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Course not found")
-    _, scope_all = await get_author_permissions(db, user)
-    if not scope_all and course.created_by != user.id:
+    if "lms_author" in user.role_values:
+        _, scope_all = await get_author_permissions(db, user)
+        if scope_all or course.created_by == user.id:
+            return
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Course not found")
+    from app.services.scoped_access import user_can_author_master_lms
+
+    if await user_can_author_master_lms(db, user) and course.created_by == user.id:
+        return
+    raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Course not found")
 
 
 async def _is_course_used_by_org_cohort(db: AsyncSession, org_id, course_id) -> bool:
@@ -130,7 +141,7 @@ async def can_preview_course(db: AsyncSession, user: User, course: Course) -> bo
 
 
 async def check_course_read_access(db: AsyncSession, user: User, course: Course) -> None:
-    """Allows org users read-only access to SpacePoint courses shared with their organization."""
+    """Allows org users and scoped LMS/Ops grantees read-only access to catalog courses."""
     if "organization" in user.role_values and not any(
         r in user.role_values for r in ("admin", "operations", "facilitator")
     ):
@@ -148,6 +159,10 @@ async def check_course_read_access(db: AsyncSession, user: User, course: Course)
             if await _is_course_used_by_org_cohort(db, org.id, course.id):
                 return
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Course not found")
+    from app.services.scoped_access import user_has_any_scoped_grant
+
+    if await user_has_any_scoped_grant(db, user):
+        return
     await check_course_access(db, user, course)
 
 

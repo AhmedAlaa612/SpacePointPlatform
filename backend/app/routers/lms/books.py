@@ -89,6 +89,12 @@ from app.services.lms.books import (
     visible_editions_for_book,
 )
 from app.services.lms.books_storage import BOOK_BUNDLE_PREFIX, BOOK_COVER_PREFIX, sanitize_relative_path
+from app.services.scoped_access import (
+    require_lms_catalog_read,
+    require_lms_master_write,
+    user_can_author_master_lms,
+    user_has_any_scoped_grant,
+)
 
 router = APIRouter(tags=["lms-books"])
 
@@ -791,7 +797,7 @@ def _require_master_book_writer(current: User) -> None:
 
 
 async def _assert_admin_book_read(db: AsyncSession, current: User, book: LmsBook) -> Organization | None:
-    if can_manage_master_books(current):
+    if can_manage_master_books(current) or await user_has_any_scoped_grant(db, current):
         return None
     org = await resolve_book_user_org(db, current)
     if org is None or not await is_book_allowed_for_org(db, org, book):
@@ -883,9 +889,9 @@ async def _book_admin_out(
 @router.get("/lms/admin/books", response_model=list[BookAdminOut])
 async def admin_list_books(
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_catalog_read),
 ):
-    if can_manage_master_books(current):
+    if can_manage_master_books(current) or await user_has_any_scoped_grant(db, current):
         rows = (await db.execute(select(LmsBook).order_by(LmsBook.created_at.desc()))).scalars().all()
         return [await _book_admin_out(db, b, current_user=current) for b in rows]
 
@@ -946,7 +952,7 @@ async def admin_create_book(
 async def admin_get_book(
     book_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: User = Depends(require_lms_content),
+    current: User = Depends(require_lms_catalog_read),
 ):
     book = await db.get(LmsBook, book_id)
     if book is None:

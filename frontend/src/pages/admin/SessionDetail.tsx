@@ -31,6 +31,7 @@ import { UserProfileModal } from "@/components/UserProfileModal"
 import { AssessmentReviewModal } from "@/components/AssessmentReview"
 import { useToast } from "@/components/ui/toast"
 import { useAuth } from "@/context/AuthContext"
+import { useMyAccessGrants } from "@/hooks/useMyAccessGrants"
 import { Card } from "@/components/ui/card"
 import { cn, getErrorMessage } from "@/lib/utils"
 
@@ -135,13 +136,15 @@ function SessionDetailView({ cohort, session, isOrgRoute, cohortBaseTo, onChange
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { activeRole, activeOrgRole } = useAuth()
+  const { isPlatformOps, cohortMode } = useMyAccessGrants()
   const isPartnerUser = isOrgRoute || activeRole === "organization"
   const isOrgObserver = isPartnerUser && activeOrgRole === "observer"
   const isPartnerMode = cohort.management_mode === "partner"
   const isSpacePointManagedForOrg = isPartnerUser && cohort.management_mode === "spacepoint"
-  const canEditSession = !isOrgObserver
-  const canManageDelivery = !isOrgObserver && (isPartnerMode || !isPartnerUser)
-  const showFinancialsAndLogistics = !isPartnerUser
+  const isOpsGranted = isPlatformOps || cohortMode(cohort.id) === "operations"
+  const canEditSession = isPartnerUser ? !isOrgObserver : isOpsGranted
+  const canManageDelivery = isPartnerUser ? (!isOrgObserver && isPartnerMode) : isOpsGranted
+  const showFinancialsAndLogistics = !isPartnerUser && isOpsGranted
 
   const [activeTab, setActiveTab] = useState<SessionTab>("setup")
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)

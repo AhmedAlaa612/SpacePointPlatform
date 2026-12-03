@@ -111,7 +111,21 @@ async def _require_program_cert_access(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Program not found")
     if is_ops_or_admin(current_user) or "coo" in current_user.role_values:
         return program
+    from app.services.scoped_access import has_program_ops_access, scoped_cohort_access_map
+
+    if await has_program_ops_access(db, program_id=program_id, user=current_user):
+        return program
     if read_only:
+        cohort_map = await scoped_cohort_access_map(db, current_user)
+        if cohort_map:
+            from app.models.sessions.cohort import Cohort
+            child = await db.scalar(
+                select(Cohort.id)
+                .where(Cohort.program_id == program_id, Cohort.id.in_(list(cohort_map.keys())))
+                .limit(1)
+            )
+            if child is not None:
+                return program
         if await can_org_read_program_template(db, program_id, current_user):
             return program
     elif await is_program_org_manager(db, program_id, current_user):

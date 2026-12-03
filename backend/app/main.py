@@ -17,7 +17,7 @@ from app.core.log_context import RequestContextMiddleware, configure_logging
 # redeclares the uvicorn.* logger names below.
 configure_logging(level=settings.LOG_LEVEL)
 
-from app.routers import admin, auth, documents, notifications
+from app.routers import admin, auth, documents, notifications, scoped_access
 from app.routers.public_website import router as public_website_router
 from app.routers.public_sponsors import router as public_sponsors_router
 from app.routers.public_content import router as public_content_router
@@ -108,6 +108,7 @@ async def lifespan(app: FastAPI):
         from app.models.website_policy import WebsitePolicy
         from app.models.competitions.hint_station import CohortHintChallenge, CohortHintCard, CohortTeamHintReveal
         from app.models.lms.book import LmsBook, LmsBookEdition, LmsBookEnrollment, LmsBookExerciseResponse, LmsBookProgress
+        from app.models.scoped_access import ScopedAccessGrant
         from app.models.sessions.cohort import CohortCoordinator
         from app.services.website_events import ensure_default_events_seeded
         from app.services.website_case_studies import get_or_seed_case_studies_header, seed_default_case_studies
@@ -139,7 +140,7 @@ async def lifespan(app: FastAPI):
             await conn.run_sync(
                 lambda sync_conn: CohortTeamHintReveal.__table__.create(sync_conn, checkfirst=True)
             )
-            for _tbl in (LmsBook, LmsBookEdition, LmsBookEnrollment, LmsBookProgress, LmsBookExerciseResponse, CohortCoordinator):
+            for _tbl in (LmsBook, LmsBookEdition, LmsBookEnrollment, LmsBookProgress, LmsBookExerciseResponse, CohortCoordinator, ScopedAccessGrant):
                 await conn.run_sync(
                     lambda sync_conn, t=_tbl: t.__table__.create(sync_conn, checkfirst=True)
                 )
@@ -302,6 +303,7 @@ app.include_router(organization_events_router)  # organization self-service: /or
 app.include_router(organization_programs_router)  # organization self-service: /organization/programs, /organization/cohorts/*
 app.include_router(contributor_articles_router)  # contributor: /articles/me, /articles (Step 5)
 app.include_router(notifications.router)  # shared: /notifications/*
+app.include_router(scoped_access.router)  # scoped Program/Cohort LMS & Operations access grants
 app.include_router(documents.router)  # shared: /documents/*  (Phase 4)
 app.include_router(admin.router, prefix="/admin")  # shared: /admin/users/*  (generic user management)
 app.include_router(birthdays_router, prefix="/api/v1/admin/birthdays")

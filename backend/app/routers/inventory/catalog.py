@@ -369,8 +369,13 @@ async def list_warehouses(
     location_id: uuid.UUID | None = None,
     include_inactive: bool = False,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_storekeeper),
+    current_user: User = Depends(get_current_active_user),
 ):
+    from app.services.scoped_access import user_has_any_ops_grant
+
+    if not any(r in ("storekeeper", "operations", "coo", "admin") for r in current_user.role_values):
+        if not await user_has_any_ops_grant(db, current_user):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
     stmt = (
         select(Warehouse, Location.name.label("location_name"))
         .join(Location, Warehouse.location_id == Location.id)

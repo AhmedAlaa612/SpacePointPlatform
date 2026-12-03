@@ -863,15 +863,19 @@ const sessionsCalendarRoute = createRoute({
  *  only reach the inventory pages inside it — the rest 403 at the API, so the
  *  sidebar doesn't offer them (see Sidebar.tsx::getNavItems). */
 const OPERATIONS_DOMAIN_ROLES = new Set(["operations", "admin", "coo", "storekeeper"]);
+const OPERATIONS_INSTRUCTOR_PATH_RE =
+  /^\/operations\/(programs(\/(?!new\/?$)[^/]+)?|cohorts(\/[^/]+(\/(judging|sessions\/[^/]+))?)?)\/?$/;
 
 const operationsLayoutRoute = createRoute({
   getParentRoute: () => authLayoutRoute,
   path: "/operations",
-  beforeLoad: () => {
+  beforeLoad: ({ location }) => {
     const role = localStorage.getItem("active_role");
-    if (!role || !OPERATIONS_DOMAIN_ROLES.has(role)) {
-      throw redirect({ to: "/" });
+    if (role && OPERATIONS_DOMAIN_ROLES.has(role)) return;
+    if (role === "instructor" && OPERATIONS_INSTRUCTOR_PATH_RE.test(location.pathname)) {
+      return;
     }
+    throw redirect({ to: "/" });
   },
   component: () => <Outlet />,
 });

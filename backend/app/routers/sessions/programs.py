@@ -50,6 +50,11 @@ from app.services.org_access import (
     require_program_read_or_ops,
 )
 from app.services.sessions import variations as var_svc
+from app.services.scoped_access import (
+    has_program_ops_access,
+    scoped_cohort_access_map,
+    scoped_program_access_map,
+)
 
 class TemplateDayOut(BaseModel):
     id: uuid.UUID
@@ -84,15 +89,39 @@ async def list_programs(
     organization_id: uuid.UUID | None = Query(None),
     include_org_programs: bool = Query(False),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_operations),
+    current_user: User = Depends(require_session_delivery),
 ):
     stmt = select(Program)
-    if organization_id is not None:
-        stmt = stmt.where(Program.organization_id == organization_id)
-    elif not include_org_programs:
-        stmt = stmt.where(Program.organization_id.is_(None))
+    if is_ops_or_admin(current_user):
+        if organization_id is not None:
+            stmt = stmt.where(Program.organization_id == organization_id)
+        elif not include_org_programs:
+            stmt = stmt.where(Program.organization_id.is_(None))
+        rows = (await db.execute(stmt.order_by(Program.created_at.desc()))).scalars().all()
+        return rows
+
+    prog_map = await scoped_program_access_map(db, current_user)
+    cohort_map = await scoped_cohort_access_map(db, current_user)
+    accessible_ids = set(prog_map.keys())
+    if cohort_map:
+        child_prog_ids = (
+            await db.execute(
+                select(Cohort.program_id).where(Cohort.id.in_(list(cohort_map.keys()))).distinct()
+            )
+        ).scalars().all()
+        accessible_ids.update(pid for pid in child_prog_ids if pid is not None)
+    if not accessible_ids:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Operations permission or scoped grant required")
+    stmt = stmt.where(Program.id.in_(list(accessible_ids)))
     rows = (await db.execute(stmt.order_by(Program.created_at.desc()))).scalars().all()
-    return rows
+    return [
+        _program_out_for_user(
+            p,
+            current_user,
+            allow_assessment_config=(prog_map.get(p.id) == "operations"),
+        )
+        for p in rows
+    ]
 
 
 @router.post("/programs", response_model=ProgramOut, status_code=status.HTTP_201_CREATED)
@@ -123,13 +152,18 @@ async def create_program(
         ))
     await db.commit()
     await db.refresh(program)
-    return _program_out_for_user(program, current_user)
+    return _program_out_for_user(program, current_user, allow_assessment_config=True)
 
 
-def _program_out_for_user(program: Program, current_user: User) -> ProgramOut:
+def _program_out_for_user(
+    program: Program,
+    current_user: User,
+    *,
+    allow_assessment_config: bool = False,
+) -> ProgramOut:
     """Serialize a program while stripping ops-only fields for non-ops callers."""
     out = ProgramOut.model_validate(program)
-    if not is_ops_or_admin(current_user):
+    if not allow_assessment_config and not is_ops_or_admin(current_user):
         out.default_assessment_config_id = None
     return out
 
@@ -141,7 +175,8 @@ async def get_program(
     current_user: User = Depends(require_session_delivery),
 ):
     program = await require_program_read_or_ops(db, program_id, current_user)
-    return _program_out_for_user(program, current_user)
+    allow_ops = await has_program_ops_access(db, program_id=program_id, user=current_user)
+    return _program_out_for_user(program, current_user, allow_assessment_config=allow_ops)
 
 
 def _template_cohort_match():
@@ -169,8 +204,9 @@ async def update_program(
 ):
     program = await require_program_manager_or_ops(db, program_id, current_user)
 
+    allow_ops = await has_program_ops_access(db, program_id=program_id, user=current_user)
     changes = body.model_dump(exclude_unset=True)
-    if not is_ops_or_admin(current_user):
+    if not allow_ops and not is_ops_or_admin(current_user):
         changes.pop("default_assessment_config_id", None)
     if "code" in changes and changes["code"] != program.code:
         existing = (await db.execute(select(Program.id).where(Program.code == changes["code"]))).first()
@@ -193,7 +229,7 @@ async def update_program(
             template_cohort.visibility = "private"
     await db.commit()
     await db.refresh(program)
-    return _program_out_for_user(program, current_user)
+    return _program_out_for_user(program, current_user, allow_assessment_config=allow_ops)
 
 
 @router.delete("/programs/{program_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -551,7 +587,9 @@ async def create_program_variation(
 ):
     await require_program_manager_or_ops(db, program_id, current_user)
     payload = body.model_dump()
-    include_rates = is_ops_or_admin(current_user)
+    include_rates = is_ops_or_admin(current_user) or await has_program_ops_access(
+        db, program_id=program_id, user=current_user
+    )
     if not include_rates:
         payload["default_assessment_config_id"] = None
         payload["carry"] = [c for c in payload.get("carry", []) if c != "assessment"]
@@ -582,7 +620,9 @@ async def update_program_variation(
 ):
     await require_program_manager_or_ops(db, program_id, current_user)
     payload = body.model_dump(exclude_unset=True)
-    if not is_ops_or_admin(current_user):
+    if not is_ops_or_admin(current_user) and not await has_program_ops_access(
+        db, program_id=program_id, user=current_user
+    ):
         payload.pop("default_assessment_config_id", None)
     out = await var_svc.update_variation(
         db, program_id=program_id, variation_id=variation_id, payload=payload,

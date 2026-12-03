@@ -62,7 +62,9 @@ export default function Users() {
   const [search, setSearch] = useState("")
   const [roleFilter, setRoleFilter] = useState<Role | "all">(searchRole ?? "all")
   const [view, setView] = useState<"staff" | "students" | "organizations">(
-    searchView === "students" || searchView === "organizations" ? searchView : "staff"
+    searchView === "students" || searchView === "organizations"
+      ? searchView
+      : "staff"
   )
 
   useEffect(() => {
@@ -157,58 +159,62 @@ export default function Users() {
 
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div data-tour="admin-users-toolbar" className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={organizationsOnly ? "Search by organization, contact, or email…" : "Search by name, email, or ID…"}
-              className="h-9 px-3 w-full sm:w-64 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors"
-            />
-            <select
-              value={organizationsOnly ? "organization" : roleFilter}
-              onChange={(e) => {
-                const val = e.target.value as Role | "all"
-                if (val === "organization") {
-                  setView("organizations")
-                  setRoleFilter("all")
-                } else {
-                  if (organizationsOnly) setView("staff")
-                  setRoleFilter(val)
-                }
-              }}
-              disabled={studentsOnly}
-              className="h-9 px-3 w-full sm:w-44 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            <div data-tour="admin-users-toolbar" className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={organizationsOnly ? "Search by organization, contact, or email…" : "Search by name, email, or ID…"}
+                className="h-9 px-3 w-full sm:w-64 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors"
+              />
+              <select
+                value={organizationsOnly ? "organization" : roleFilter}
+                onChange={(e) => {
+                  const val = e.target.value as Role | "all"
+                  if (val === "organization") {
+                    setView("organizations")
+                    setRoleFilter("all")
+                  } else {
+                    if (organizationsOnly) setView("staff")
+                    setRoleFilter(val)
+                  }
+                }}
+                disabled={studentsOnly}
+                className="h-9 px-3 w-full sm:w-44 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <option value="all">All roles</option>
+                {ALL_ROLES.map((r) => (
+                  <option key={r} value={r}>{ROLE_LABEL[r]}</option>
+                ))}
+              </select>
+            </div>
+            <button
+              data-tour="admin-new-user-btn"
+              onClick={() => setCreateOpen(true)}
+              className="flex items-center gap-1.5 h-9 px-4 bg-primary text-primary-foreground text-sm font-medium rounded-xl hover:opacity-90 transition-colors shrink-0"
             >
-              <option value="all">All roles</option>
-              {ALL_ROLES.map((r) => (
-                <option key={r} value={r}>{ROLE_LABEL[r]}</option>
-              ))}
-            </select>
+              <UserPlus size={14} /> {organizationsOnly ? "New organization" : "New user"}
+            </button>
           </div>
-          <button
-            data-tour="admin-new-user-btn"
-            onClick={() => setCreateOpen(true)}
-            className="flex items-center gap-1.5 h-9 px-4 bg-primary text-primary-foreground text-sm font-medium rounded-xl hover:opacity-90 transition-colors shrink-0"
-          >
-            <UserPlus size={14} /> {organizationsOnly ? "New organization" : "New user"}
-          </button>
-        </div>
 
         <div className="flex justify-center">
           <div className="flex items-center h-9 p-1 border border-border bg-card rounded-xl text-sm">
-            {(["staff", "students", "organizations"] as const).map((v) => (
+            {([
+              { key: "staff", label: "Staff" },
+              { key: "students", label: "Students" },
+              { key: "organizations", label: "Organizations" },
+            ] as const).map((v) => (
               <button
-                key={v}
+                key={v.key}
                 onClick={() => {
-                  setView(v)
+                  setView(v.key)
                   setRoleFilter("all")
                 }}
                 className={cn(
-                  "h-7 px-3 rounded-lg capitalize transition-colors cursor-pointer",
-                  view === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                  "h-7 px-3 rounded-lg transition-colors cursor-pointer",
+                  view === v.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {v}
+                {v.label}
               </button>
             ))}
           </div>
