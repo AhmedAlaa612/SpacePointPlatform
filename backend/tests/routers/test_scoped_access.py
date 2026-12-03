@@ -556,3 +556,64 @@ async def test_legacy_cohort_editors_endpoint_syncs_and_revokes_cleanly(db, clie
         )
     ) is None
     assert (await client.get("/access-grants/me", headers=inst_h)).json()["has_any_grant"] is False
+
+
+@pytest.mark.asyncio
+async def test_granted_instructor_can_author_shared_quiz_bank(db, client):
+    """A scoped LMS grant is enough to build a quiz (the shared Quiz Bank),
+    even with `can_author_courses=False` — the checklist item form opens the
+    bank inline so the instructor can create the quiz they're attaching.
+    Ungranted instructors still get 403, and no platform role is required."""
+    w = await _seed_world(db)
+    ops_h = _headers(w["ops"])
+    inst_h = _headers(w["inst"])
+    other_h = _headers(w["other_inst"])
+
+    grant_resp = await client.put(
+        f"/access-grants/cohorts/{w['cohort_a'].id}",
+        json={"user_id": str(w["inst"].id), "mode": "lms", "can_author_courses": False},
+        headers=ops_h,
+    )
+    assert grant_resp.status_code == 200, grant_resp.text
+
+    question_payload = {
+        "topic": "Orbits",
+        "difficulty": "Easy",
+        "time_limit_seconds": 30,
+        "prompt": "What keeps a satellite in orbit?",
+        "options": [
+            {"text": "Gravity", "is_correct": True},
+            {"text": "Magnetism", "is_correct": False},
+        ],
+    }
+
+    # Ungranted instructor: still locked out of both read and write.
+    denied = await client.post("/lms/admin/cohort-quiz/questions", json=question_payload, headers=other_h)
+    assert denied.status_code == 403, denied.text
+    assert (await client.get("/lms/admin/cohort-quiz/templates", headers=other_h)).status_code == 403
+
+    # Granted instructor: create a question, a template, and pin the question.
+    q_resp = await client.post("/lms/admin/cohort-quiz/questions", json=question_payload, headers=inst_h)
+    assert q_resp.status_code == 201, q_resp.text
+    question_id = q_resp.json()["id"]
+
+    t_resp = await client.post(
+        "/lms/admin/cohort-quiz/templates",
+        json={"name": "Cohort A check-in", "description": None},
+        headers=inst_h,
+    )
+    assert t_resp.status_code == 201, t_resp.text
+    template_id = t_resp.json()["id"]
+
+    add_resp = await client.post(
+        f"/lms/admin/cohort-quiz/templates/{template_id}/questions",
+        json={"question_id": question_id},
+        headers=inst_h,
+    )
+    assert add_resp.status_code == 201, add_resp.text
+    assert add_resp.json()["question_count"] == 1
+
+    # And the new shared template is selectable on their cohort's checklist.
+    detail = await client.get(f"/lms/admin/cohort-quiz/templates/{template_id}", headers=inst_h)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["questions"][0]["question"]["id"] == question_id

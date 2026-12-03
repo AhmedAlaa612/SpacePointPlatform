@@ -36,8 +36,16 @@ const DIFFICULTIES: CohortQuizDifficulty[] = ["Easy", "Medium", "Hard"]
  * the exact same template, hand-picked here — not a random draw, unlike
  * the sibling instructor-assessment authoring screen this page's shape
  * otherwise borrows from. */
-export default function LmsCohortQuizAdmin({ embedded = false }: { embedded?: boolean } = {}) {
-  const [tab, setTab] = useState<"bank" | "templates">("bank")
+export default function LmsCohortQuizAdmin({
+  embedded = false, onUseTemplate,
+}: {
+  embedded?: boolean
+  /** When set, template detail shows a "Use this quiz" action — lets the
+   *  checklist item form (program or cohort, ops or scoped instructor)
+   *  pick the quiz it just built without hunting for it in this list. */
+  onUseTemplate?: (templateId: string) => void
+} = {}) {
+  const [tab, setTab] = useState<"bank" | "templates">(onUseTemplate ? "templates" : "bank")
   return (
     <div className="flex flex-col gap-6">
       {!embedded && (
@@ -57,7 +65,7 @@ export default function LmsCohortQuizAdmin({ embedded = false }: { embedded?: bo
           </button>
         ))}
       </div>
-      {tab === "bank" ? <QuestionBankTab /> : <TemplatesTab />}
+      {tab === "bank" ? <QuestionBankTab /> : <TemplatesTab onUseTemplate={onUseTemplate} />}
     </div>
   )
 }
@@ -602,7 +610,7 @@ function QuestionForm({
   )
 }
 
-function TemplatesTab() {
+function TemplatesTab({ onUseTemplate }: { onUseTemplate?: (templateId: string) => void }) {
   const queryClient = useQueryClient()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -770,7 +778,7 @@ function TemplatesTab() {
         )}
       </div>
       <div className="flex-1 min-w-0">
-        {selectedId ? <TemplateDetail templateId={selectedId} /> : <EmptyState title="Pick a template" hint="Or create a new one to start adding questions." />}
+        {selectedId ? <TemplateDetail templateId={selectedId} onUse={onUseTemplate} /> : <EmptyState title="Pick a template" hint="Or create a new one to start adding questions." />}
       </div>
 
       {editingTemplate && (
@@ -861,7 +869,7 @@ function OrderNumberInput({
   )
 }
 
-function TemplateDetail({ templateId }: { templateId: string }) {
+function TemplateDetail({ templateId, onUse }: { templateId: string; onUse?: (templateId: string) => void }) {
   const queryClient = useQueryClient()
   const [topicFilter, setTopicFilter] = useState("")
   const [pickerQuestionId, setPickerQuestionId] = useState("")
@@ -951,9 +959,21 @@ function TemplateDetail({ templateId }: { templateId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h3 className="text-base font-bold text-foreground">{template.name}</h3>
-        {template.description && <p className="text-xs text-muted-foreground mt-0.5">{template.description}</p>}
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h3 className="text-base font-bold text-foreground">{template.name}</h3>
+          {template.description && <p className="text-xs text-muted-foreground mt-0.5">{template.description}</p>}
+        </div>
+        {onUse && (
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            <Button onClick={() => onUse(templateId)} disabled={activeQuestions.length === 0}>
+              <CheckCircle2 size={14} className="mr-1.5" /> Use this quiz
+            </Button>
+            {activeQuestions.length === 0 && (
+              <span className="text-[11px] text-amber-600 text-right">Add at least one question first.</span>
+            )}
+          </div>
+        )}
       </div>
 
       {editingQuestion && (

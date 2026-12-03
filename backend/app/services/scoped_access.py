@@ -266,6 +266,28 @@ async def require_lms_master_write(
     )
 
 
+async def require_quiz_bank_write(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Allow authoring the shared Cohort Quiz Bank (questions + templates).
+
+    Quizzes are a low-risk, deliberately shared surface, so this is the same
+    population as `require_lms_catalog_read`: normal LMS content roles plus
+    ANY active Program/Cohort grant. Unlike `require_lms_master_write`, it
+    does not require the `can_author_courses` flag — a scoped instructor
+    needs to be able to build the quiz they just attached to their cohort's
+    checklist. `organization` role users stay org-scoped via
+    `cohort_quiz_admin._resolve_quiz_org_scope`.
+    """
+    if is_lms_content_role(current_user) or await user_has_any_scoped_grant(db, current_user):
+        return current_user
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Quiz authoring requires LMS access",
+    )
+
+
 async def require_scoped_ops_role_or_ops(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),

@@ -18,6 +18,8 @@ import { fetchArcadeGamesApi } from "@/api/arcade"
 import { adminCreateBookEditionApi, adminListBooksApi } from "@/api/lms_books"
 import type { LmsTableColumn } from "@/api/lms"
 import { MediaPreviewModal } from "@/components/media/MediaPreviewModal"
+import { Modal } from "@/pages/admin/components/common"
+import LmsCohortQuizAdmin from "@/pages/lms-authoring/LmsCohortQuizAdmin"
 import {
   updateLmsProgramApi, uploadLmsProgramImageApi,
   addLmsProgramItemApi, updateLmsProgramItemApi, deleteLmsProgramItemApi, reorderLmsProgramItemsApi,
@@ -1088,6 +1090,7 @@ export function ItemForm({
   )
   const [checkpointLabel, setCheckpointLabel] = useState(initial?.checkpoint_label ?? "")
   const [cohortQuizTemplateId, setCohortQuizTemplateId] = useState(initial?.cohort_quiz_template_id ?? "")
+  const [quizCreatorOpen, setQuizCreatorOpen] = useState(false)
   const [arcadeGameId, setArcadeGameId] = useState(initial?.arcade_game_id ?? "")
   const [arcadeGameMode, setArcadeGameMode] = useState<"explorer" | "engineer" | "either">(
     (initial?.arcade_game_mode as "explorer" | "engineer" | "either") ?? "explorer"
@@ -1918,28 +1921,53 @@ export function ItemForm({
 
       {itemType === "quiz" && (
         <div className="flex flex-col gap-1">
-          <select
-            value={cohortQuizTemplateId} onChange={(e) => setCohortQuizTemplateId(e.target.value)}
-            className={`${inputCls} cursor-pointer`}
-          >
-            <option value="">Select a quiz template…</option>
-            {quizTemplates
-              // Hide retired templates from new picks — except whichever
-              // one this item already points at, so an existing (now
-              // stale) selection stays visible and clearly labeled rather
-              // than silently vanishing from the list.
-              .filter((t) => t.is_active || t.id === cohortQuizTemplateId)
-              .map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.question_count} question{t.question_count === 1 ? "" : "s"}){!t.is_active ? " — retired" : ""}
-                </option>
-              ))}
-          </select>
+          <div className="flex items-center gap-2">
+            <select
+              value={cohortQuizTemplateId} onChange={(e) => setCohortQuizTemplateId(e.target.value)}
+              className={`${inputCls} cursor-pointer flex-1 min-w-0`}
+            >
+              <option value="">Select a quiz template…</option>
+              {quizTemplates
+                // Hide retired templates from new picks — except whichever
+                // one this item already points at, so an existing (now
+                // stale) selection stays visible and clearly labeled rather
+                // than silently vanishing from the list.
+                .filter((t) => t.is_active || t.id === cohortQuizTemplateId)
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.question_count} question{t.question_count === 1 ? "" : "s"}){!t.is_active ? " — retired" : ""}
+                  </option>
+                ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setQuizCreatorOpen(true)}
+              className="h-9 px-3 shrink-0 border border-border rounded-lg text-xs font-medium text-foreground hover:border-primary/40 hover:bg-muted transition-colors cursor-pointer whitespace-nowrap"
+            >
+              New quiz
+            </button>
+          </div>
           <span className="text-[11px] text-muted-foreground">
-            Every student on this checklist gets the exact same, fixed question set — build/edit templates on the
-            Quiz Bank page.
+            Every student on this checklist gets the exact same, fixed question set — build or edit templates
+            right here without leaving this checklist.
           </span>
         </div>
+      )}
+
+      {quizCreatorOpen && (
+        <Modal
+          title="Quiz Bank"
+          onClose={() => setQuizCreatorOpen(false)}
+          maxWidth="sm:max-w-6xl max-w-[calc(100vw-2rem)]"
+        >
+          <LmsCohortQuizAdmin
+            embedded
+            onUseTemplate={(templateId) => {
+              setCohortQuizTemplateId(templateId)
+              setQuizCreatorOpen(false)
+            }}
+          />
+        </Modal>
       )}
 
       {itemType !== "session" && !isCheckpoint && (

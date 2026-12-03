@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_lms_content
-from app.services.scoped_access import require_lms_catalog_read, require_lms_master_write
+from app.services.scoped_access import require_lms_catalog_read, require_quiz_bank_write
 from app.db.session import get_db
 from app.models.lms.cohort_quiz import CohortQuizAttempt, CohortQuizQuestion, CohortQuizTemplate
 from app.models.lms.program import LmsProgramItem
@@ -83,7 +83,7 @@ async def list_questions(
 
 @router.post("/questions", response_model=CohortQuizQuestionOut, status_code=status.HTTP_201_CREATED)
 async def create_question(
-    body: CohortQuizQuestionIn, db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_master_write),
+    body: CohortQuizQuestionIn, db: AsyncSession = Depends(get_db), current: User = Depends(require_quiz_bank_write),
 ):
     org, _, _ = await _resolve_quiz_org_scope(db, current)
     org_id = org.id if org else None
@@ -98,7 +98,7 @@ async def create_question(
 @router.patch("/questions/{question_id}", response_model=CohortQuizQuestionOut)
 async def update_question(
     question_id: uuid.UUID, body: CohortQuizQuestionUpdate,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_master_write),
+    db: AsyncSession = Depends(get_db), current: User = Depends(require_quiz_bank_write),
 ):
     question = await db.get(CohortQuizQuestion, question_id)
     if question is None:
@@ -114,7 +114,7 @@ async def update_question(
 
 @router.delete("/questions/{question_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def retire_question(
-    question_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_master_write),
+    question_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(require_quiz_bank_write),
 ):
     """Retire, never delete (F1) — a question already drawn into a
     submitted attempt must stay readable in that attempt's review."""
@@ -129,7 +129,7 @@ async def retire_question(
 
 
 @router.get("/questions/import/template")
-async def download_question_import_template(_: User = Depends(require_lms_master_write)):
+async def download_question_import_template(_: User = Depends(require_quiz_bank_write)):
     data = generate_cohort_quiz_question_template_xlsx()
     return StreamingResponse(
         io.BytesIO(data),
@@ -140,7 +140,7 @@ async def download_question_import_template(_: User = Depends(require_lms_master
 
 @router.post("/questions/import", response_model=CohortQuizQuestionImportOut)
 async def import_questions(
-    file: UploadFile, db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_master_write),
+    file: UploadFile, db: AsyncSession = Depends(get_db), current: User = Depends(require_quiz_bank_write),
 ):
     org, _, _ = await _resolve_quiz_org_scope(db, current)
     org_id = org.id if org else None
@@ -209,7 +209,7 @@ async def list_templates(db: AsyncSession = Depends(get_db), current: User = Dep
 
 @router.post("/templates", response_model=CohortQuizTemplateOut, status_code=status.HTTP_201_CREATED)
 async def create_template(
-    body: CohortQuizTemplateCreate, db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_master_write),
+    body: CohortQuizTemplateCreate, db: AsyncSession = Depends(get_db), current: User = Depends(require_quiz_bank_write),
 ):
     org, _, _ = await _resolve_quiz_org_scope(db, current)
     org_id = org.id if org else None
@@ -240,7 +240,7 @@ async def get_template(
 @router.patch("/templates/{template_id}", response_model=CohortQuizTemplateOut)
 async def update_template(
     template_id: uuid.UUID, body: CohortQuizTemplateUpdate,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_master_write),
+    db: AsyncSession = Depends(get_db), current: User = Depends(require_quiz_bank_write),
 ):
     template = await db.get(CohortQuizTemplate, template_id)
     if template is None:
@@ -256,7 +256,7 @@ async def update_template(
 
 @router.delete("/templates/{template_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_template(
-    template_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_master_write),
+    template_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(require_quiz_bank_write),
 ):
     template = await db.get(CohortQuizTemplate, template_id)
     if template is None:
@@ -312,7 +312,7 @@ async def delete_template(
 )
 async def add_template_question(
     template_id: uuid.UUID, body: CohortQuizTemplateQuestionIn,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_master_write),
+    db: AsyncSession = Depends(get_db), current: User = Depends(require_quiz_bank_write),
 ):
     template = await db.get(CohortQuizTemplate, template_id)
     if template is None:
@@ -328,7 +328,7 @@ async def add_template_question(
 @router.delete("/templates/{template_id}/questions/{template_question_id}", response_model=CohortQuizTemplateDetailOut)
 async def remove_template_question(
     template_id: uuid.UUID, template_question_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_master_write),
+    db: AsyncSession = Depends(get_db), current: User = Depends(require_quiz_bank_write),
 ):
     template = await db.get(CohortQuizTemplate, template_id)
     if template is None:
@@ -346,7 +346,7 @@ async def remove_template_question(
 @router.post("/templates/{template_id}/questions/reorder", response_model=CohortQuizTemplateDetailOut)
 async def reorder_template_questions(
     template_id: uuid.UUID, body: CohortQuizTemplateReorderIn,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_master_write),
+    db: AsyncSession = Depends(get_db), current: User = Depends(require_quiz_bank_write),
 ):
     template = await db.get(CohortQuizTemplate, template_id)
     if template is None:
@@ -369,7 +369,7 @@ async def reorder_template_questions(
 @router.post("/templates/{template_id}/generate", response_model=CohortQuizTemplateDetailOut)
 async def generate_template_questions(
     template_id: uuid.UUID, body: CohortQuizTemplateGenerateIn,
-    db: AsyncSession = Depends(get_db), current: User = Depends(require_lms_master_write),
+    db: AsyncSession = Depends(get_db), current: User = Depends(require_quiz_bank_write),
 ):
     """Auto-populate the template's fixed question set — replaces
     whatever's on it. "Regenerate" in the admin UI is the same call again
