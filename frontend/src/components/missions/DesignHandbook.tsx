@@ -13,10 +13,11 @@
  * dashboard's recommendations and this handbook can never disagree — they
  * render the same records.
  */
-import { useState } from "react";
-import { BookOpen, ChevronDown, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { DesignHandbook as Handbook, HandbookBudget, HandbookMistake } from "@/api/missionsDesign";
+import { MissionFieldGuideDrawer, type FieldGuideChapter } from "./MissionFieldGuideDrawer";
 
 /** Authored content is prose, not markdown — but a mission manager can
  * type whatever they like into it (D8), and nothing here renders
@@ -170,49 +171,95 @@ export function DesignHandbookBody({ handbook: h }: { handbook: Handbook }) {
   );
 }
 
-/** Slide-over panel for the design wizard. */
-export default function DesignHandbookDrawer({ handbook }: { handbook: Handbook | null }) {
-  const [open, setOpen] = useState(false);
+function buildMadarChapters(h: Handbook): FieldGuideChapter[] {
+  const chapters: FieldGuideChapter[] = [
+    {
+      key: "overview",
+      title: "Spacecraft Budgets Overview",
+      sections: [
+        { heading: "What Is a Budget", body: stripMarkdown(h.what_is_a_budget) },
+        ...(h.step_order.length > 0
+          ? [{
+              heading: "Recommended Sequence",
+              body: h.step_order.map((s, idx) => `${idx + 1}. ${s.label} — ${stripMarkdown(s.detail)}`).join("\n"),
+            }]
+          : []),
+      ],
+    },
+    ...h.budgets.map((b) => ({
+      key: b.key,
+      stepKey: b.key,
+      title: b.title,
+      sections: [
+        {
+          heading: b.title,
+          body: [b.checks, b.means, b.why_it_matters].filter(Boolean).map((s) => stripMarkdown(s!)).join("\n\n"),
+          equation: stripMarkdown(b.formula),
+          hazard: b.fails_when ? stripMarkdown(b.fails_when) : undefined,
+          tip: b.fix ? stripMarkdown(b.fix) : undefined,
+        },
+      ],
+    })),
+  ];
+
+  if (h.mistakes.length > 0) {
+    chapters.push({
+      key: "mistakes",
+      title: "Troubleshooting & Checks",
+      sections: h.mistakes.map((m) => ({
+        heading: m.title,
+        body: stripMarkdown(m.meaning ?? m.symptom),
+        hazard: stripMarkdown(m.symptom),
+        tip: m.fix ? stripMarkdown(m.fix) : undefined,
+      })),
+    });
+  }
+
+  if (h.assumptions.length > 0 || h.data_types.length > 0) {
+    chapters.push({
+      key: "reference",
+      title: "Constants & Assumptions",
+      sections: [
+        ...(h.data_types.length > 0
+          ? [{
+              heading: "Telemetry & Data Types",
+              body: h.data_types.map((d) => `${d.name}: ${stripMarkdown(d.detail)}`).join("\n"),
+            }]
+          : []),
+        ...(h.assumptions.length > 0
+          ? [{
+              heading: "Design Assumptions",
+              body: h.assumptions.map((a) => `- ${stripMarkdown(a)}`).join("\n"),
+            }]
+          : []),
+      ],
+    });
+  }
+
+  return chapters;
+}
+
+/** Side-edge reference book drawer for the CubeSat design wizard. */
+export default function DesignHandbookDrawer({
+  handbook,
+  activeStepKey,
+}: {
+  handbook: Handbook | null;
+  activeStepKey?: string | null;
+}) {
+  const [readChapters, setReadChapters] = useState<string[]>([]);
+  const chapters = useMemo(() => (handbook ? buildMadarChapters(handbook) : []), [handbook]);
   if (!handbook) return null;
 
   return (
-    <>
-      {/* bottom-24 on mobile clears LearnMobileTabBar's fixed bottom tab bar
-          (md:hidden, so no longer in the way from md: up) — this button
-          didn't know the nav bar existed and sat on top of it. */}
-      <button
-        onClick={() => setOpen(true)}
-        className="fixed bottom-24 md:bottom-6 right-6 z-40 flex items-center gap-2 px-4 py-2.5 rounded-full bg-primary text-primary-foreground shadow-lg hover:opacity-90 transition-opacity text-xs font-semibold"
-      >
-        <BookOpen className="size-4" />
-        Design Handbook
-      </button>
-
-      {open && (
-        <div className="fixed inset-0 z-50 flex justify-end">
-          <button
-            aria-label="Close handbook"
-            onClick={() => setOpen(false)}
-            className="absolute inset-0 bg-background/70 backdrop-blur-sm"
-          />
-          <aside className="relative w-full sm:max-w-[600px] h-full overflow-y-auto bg-card ring-1 ring-border p-5 sm:p-6 flex flex-col gap-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="font-display text-lg font-extrabold tracking-tight flex items-center gap-2">
-                  <BookOpen className="size-4 text-primary" /> Design Handbook
-                </h2>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Keep this open while you work. Engineers design with references, not from memory.
-                </p>
-              </div>
-              <button onClick={() => setOpen(false)} className="p-1 rounded hover:bg-muted">
-                <X className="size-4" />
-              </button>
-            </div>
-            <DesignHandbookBody handbook={handbook} />
-          </aside>
-        </div>
-      )}
-    </>
+    <MissionFieldGuideDrawer
+      title="Madar Field Guide"
+      chapters={chapters}
+      activeStepKey={activeStepKey}
+      readChapters={readChapters}
+      onMarkChapterRead={(k) =>
+        setReadChapters((prev) => (prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]))
+      }
+    />
   );
 }

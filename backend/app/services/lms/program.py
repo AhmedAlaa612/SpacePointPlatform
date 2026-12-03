@@ -63,6 +63,12 @@ from app.services.lms.enrollment import enroll
 from app.services.lms.progress import course_completion
 from app.services.missions import assign_mission_run
 from app.services.missions.design import service as design_service
+from app.services.missions.step_registry import (
+    ALL_ATTACHABLE_STEP_KEYS,
+    attachable_step_keys_for_kind,
+    is_multi_step_kind,
+)
+from app.services.missions.step_runtime import build_item_substeps, compute_attempt_runtime_map
 from app.services.video_service import get_video_for_owner
 
 # Same bucket routers/lms/admin.py's module-attachment upload already uses —
@@ -72,17 +78,9 @@ PROGRAM_ITEM_PDF_BUCKET = "lms-attachments"
 
 AUTO_TRACKED_TYPES = {"course", "mission_run", "quiz", "arcade_game", "book"}
 
-# Roadmap board (2026-09) — the vocabulary a `mission_run` item's
-# `mission_step_key` can name. Eight of these mirror
-# `services/lms/admin_progress.py::DESIGN_STEP_LABELS` exactly (the real
-# Madar design phases); `setup`, `report` and `poster` aren't in that vocabulary —
-# they're wizard tabs with no gate/selection row of their own, so their
-# completion is inferred (see `_mission_run_item_done`) rather than read
-# off `dashboard.steps`.
-MISSION_STEP_KEYS: frozenset[str] = frozenset({
-    "setup", "components", "conops", "power_budget",
-    "mass_budget", "data_budget", "link_budget", "cost_budget", "report", "poster",
-})
+# Roadmap board — vocabulary a `mission_run` item's `mission_step_key` can
+# name across multi-step mission kinds (design, rocketlab, drone).
+MISSION_STEP_KEYS: frozenset[str] = ALL_ATTACHABLE_STEP_KEYS
 
 GUIDELINE_KINDS: frozenset[str] = frozenset({"pdf", "link", "video"})
 
@@ -427,10 +425,18 @@ async def validate_item_refs(db: AsyncSession, body: LmsProgramItemIn, *, requir
         mission = await db.get(Mission, body.mission_id)
         if mission is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Mission not found")
-        if body.mission_step_key is not None and mission.kind != "design":
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, detail="A mission phase can only be targeted on a design mission",
-            )
+        if body.mission_step_key is not None:
+            if not is_multi_step_kind(mission.kind):
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    detail="A mission step can only be targeted on a multi-step mission",
+                )
+            valid_for_kind = attachable_step_keys_for_kind(mission.kind)
+            if body.mission_step_key not in valid_for_kind:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    detail=f"Step '{body.mission_step_key}' does not belong to mission kind '{mission.kind}'",
+                )
         # Catch this here, at authoring time, rather than only inside
         # assign_mission_run's own team_policy check — that check still
         # exists as a backstop (e.g. a mission's team_policy edited to
@@ -1373,27 +1379,29 @@ async def _mission_run_item_done(
 ) -> bool:
     if mission_attempt_id is None:
         return False
+    attempt = await db.get(MissionAttempt, mission_attempt_id)
+    if attempt is None:
+        return False
     if mission_step_key is None:
-        # Whole-mission item — unchanged behaviour: done means passed.
-        attempt = await db.get(MissionAttempt, mission_attempt_id)
-        return attempt is not None and attempt.status == "passed"
+        return attempt.status == "passed"
+
+    mission = await db.get(Mission, attempt.mission_id)
+    kind = mission.kind if mission else "design"
+    if kind in ("drone", "rocketlab"):
+        runtime_map = dashboard_cache.setdefault("_runtime", {})  # type: ignore[arg-type]
+        if mission_attempt_id not in runtime_map:
+            loaded = await compute_attempt_runtime_map(db, [mission_attempt_id])
+            runtime_map.update(loaded)
+        rt = runtime_map.get(mission_attempt_id) or {}
+        return bool((rt.get("steps") or {}).get(mission_step_key, False))
 
     dash = await _design_dashboard_for_attempt(db, mission_attempt_id=mission_attempt_id, cache=dashboard_cache)
     if dash is None:
         return False
     if mission_step_key == "report":
-        # Stays purely validity-driven — no self-check of its own, matching
-        # DesignMissionPage.tsx's exclusion of the Report tab from the
-        # Complete-button flow (it's a summary of the other steps, not a
-        # step a student "finishes" on its own terms).
         return dash["all_valid"]
     if mission_step_key == "poster":
         return dash["_poster_done"]
-    # Every other step — 'setup' included — now needs BOTH its own
-    # requirements met AND the student's explicit self-check confirmation.
-    # `is_valid` alone used to be enough, so a tile flipped to done the
-    # instant the bare-minimum requirement was met (e.g. one component
-    # added) — see confirm_design_step's docstring for the full story.
     if mission_step_key == "setup":
         ready = dash["_setup_done"]
     else:
@@ -2219,10 +2227,15 @@ async def get_student_checklist(db: AsyncSession, *, assignment_id: uuid.UUID, u
             locked_user = await db.get(User, team.final_locked_by)
             team_final_locked_by_name = locked_user.full_name if locked_user else None
 
-    # One design-dashboard read per attempt for this whole checklist load,
-    # not per item — several Madar phase tiles can share one
-    # mission_attempt_id (see refresh_item_progress's own docstring).
-    dashboard_cache: dict[uuid.UUID, dict | None] = {}
+    resolved_attempt_ids = [
+        ((team_progress_by_item.get(item.id) if item.scope == "team" else None) or progress).mission_attempt_id
+        for item, progress in pairs
+        if item.item_type == "mission_run"
+    ]
+    runtime_map = await compute_attempt_runtime_map(
+        db, [aid for aid in resolved_attempt_ids if aid is not None],
+    )
+    dashboard_cache: dict[uuid.UUID, dict | None] = {"_runtime": runtime_map}  # type: ignore[dict-item]
     statuses: dict[uuid.UUID, str] = {}
     rows: list[dict] = []
     for item, progress in pairs:
@@ -2244,10 +2257,20 @@ async def get_student_checklist(db: AsyncSession, *, assignment_id: uuid.UUID, u
         submitted_url = team_progress.submitted_url if team_progress is not None else progress.submitted_url
         submitted_text = team_progress.submitted_text if team_progress is not None else progress.submitted_text
         submitted_links = team_progress.submitted_links if team_progress is not None else progress.submitted_links
-        if item.item_type == "mission_run" and attempt_id:
+        m_kind = mission_kinds.get(item.mission_id)
+        if item.item_type == "mission_run" and attempt_id and m_kind == "design":
             dash = await _design_dashboard_for_attempt(db, mission_attempt_id=attempt_id, cache=dashboard_cache)
             if dash and dash.get("_poster_url") and (item.mission_step_key == "poster" or not submitted_url):
                 submitted_url = dash["_poster_url"]
+        item_substeps = (
+            build_item_substeps(
+                runtime_map.get(attempt_id) if attempt_id else None,
+                mission_kind=m_kind,
+                step_key=item.mission_step_key,
+            )
+            if item.item_type == "mission_run"
+            else []
+        )
         updated_at = team_progress.updated_at if team_progress is not None else progress.updated_at
         updated_by_name = (
             updater_names.get(team_progress.updated_by_user_id)
@@ -2296,7 +2319,7 @@ async def get_student_checklist(db: AsyncSession, *, assignment_id: uuid.UUID, u
             "scope": item.scope,
             "updated_by_name": updated_by_name,
             "updated_at": updated_at,
-            "mission_step_key": item.mission_step_key, "gated": item.gated,
+            "mission_step_key": item.mission_step_key, "substeps": item_substeps, "gated": item.gated,
             "guideline_kind": item.guideline_kind, "guideline_url": guideline_url,
             "guideline_video_uploaded": guideline_video_uploaded,
             "checkpoint_label": item.checkpoint_label,
@@ -2821,30 +2844,44 @@ async def assignment_item_detail(db: AsyncSession, *, assignment_id: uuid.UUID) 
         detail_editions_map = {e.id: e for e in detail_ed_rows}
 
     out = []
-    dashboard_cache: dict[uuid.UUID, dict | None] = {}
+    detail_attempt_ids = [
+        ((team_progress_by_item.get(item.id) if item.scope == "team" else None) or progress).mission_attempt_id
+        for item, progress in pairs
+        if item.item_type == "mission_run"
+    ]
+    detail_runtime_map = await compute_attempt_runtime_map(
+        db, [aid for aid in detail_attempt_ids if aid is not None],
+    )
+    dashboard_cache: dict[uuid.UUID, dict | None] = {"_runtime": detail_runtime_map}  # type: ignore[dict-item]
     team = await team_for_cohort_member(db, cohort_id=assignment.cohort_id, user_id=assignment.user_id)
     for item, progress in pairs:
         team_progress = team_progress_by_item.get(item.id) if item.scope == "team" else None
-        # Whichever row actually holds this item's state — the shared team
-        # row's mission_attempt_id for a team-scoped mission_run (never
-        # this student's own individual one, see that column's docstring).
         target = team_progress or progress
         status = await refresh_item_progress(
             db, progress=target, item=item, user_id=assignment.user_id, dashboard_cache=dashboard_cache,
         )
-        # Team formation: done = in a team (see get_student_checklist / _assignment_summary) —
-        # ops-created or roster-imported teams without a stored progress row still complete the step.
         if item.item_type == "team_setup" and team is not None and status == "pending":
             status = "done"
         submitted_url = target.submitted_url
         completed_at = target.completed_at or (team.created_at if item.item_type == "team_setup" and team is not None and status == "done" else None)
         confirmed_by_user_id = target.confirmed_by_user_id
         attempt_id = target.mission_attempt_id
+        m_kind = mission_kinds.get(item.mission_id) if item.mission_id else None
 
-        if item.item_type == "mission_run" and attempt_id:
+        if item.item_type == "mission_run" and attempt_id and m_kind == "design":
             dash = await _design_dashboard_for_attempt(db, mission_attempt_id=attempt_id, cache=dashboard_cache)
             if dash and dash.get("_poster_url") and (item.mission_step_key == "poster" or not submitted_url):
                 submitted_url = dash["_poster_url"]
+
+        item_substeps = (
+            build_item_substeps(
+                detail_runtime_map.get(attempt_id) if attempt_id else None,
+                mission_kind=m_kind,
+                step_key=item.mission_step_key,
+            )
+            if item.item_type == "mission_run"
+            else []
+        )
 
         out.append({
             "item_id": item.id, "title": item.title, "item_type": item.item_type,
@@ -2857,7 +2894,8 @@ async def assignment_item_detail(db: AsyncSession, *, assignment_id: uuid.UUID) 
             "completed_at": completed_at, "mission_attempt_id": attempt_id,
             "confirmed_by_user_id": confirmed_by_user_id,
             "mission_step_key": item.mission_step_key,
-            "mission_kind": mission_kinds.get(item.mission_id) if item.mission_id else None,
+            "mission_kind": m_kind,
+            "substeps": item_substeps,
             "arcade_game_id": item.arcade_game_id,
             "arcade_game_key": arcade_games[item.arcade_game_id].game_key if item.arcade_game_id and item.arcade_game_id in arcade_games else None,
             "arcade_game_mode": item.arcade_game_mode,

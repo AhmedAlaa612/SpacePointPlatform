@@ -239,6 +239,42 @@ async def get_my_team_mission_run_design_detail(
     return await design_state_out(db, attempt=attempt, design=design)
 
 
+@router.get("/teams/{team_id}/mission-runs/{attempt_id}/drone-detail", response_model=None)
+async def get_my_team_mission_run_drone_detail(
+    team_id: uuid.UUID, attempt_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
+):
+    from app.models.missions.drone import DroneBenchRun
+    from app.routers.missions.drone import build_drone_state_out
+
+    team = await _team_or_404(db, team_id, current=current)
+    attempt = await db.get(MissionAttempt, attempt_id)
+    if attempt is None or attempt.team_id != team.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Mission run not found")
+    run = (await db.execute(select(DroneBenchRun).where(DroneBenchRun.attempt_id == attempt.id))).scalars().first()
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="This team hasn't started their drone bench yet")
+    return await build_drone_state_out(db, attempt=attempt, run=run)
+
+
+@router.get("/teams/{team_id}/mission-runs/{attempt_id}/rocketlab-detail", response_model=None)
+async def get_my_team_mission_run_rocketlab_detail(
+    team_id: uuid.UUID, attempt_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
+):
+    from app.models.missions.rocketlab import RocketLabRun
+    from app.routers.missions.rocketlab import build_rocketlab_state_out
+
+    team = await _team_or_404(db, team_id, current=current)
+    attempt = await db.get(MissionAttempt, attempt_id)
+    if attempt is None or attempt.team_id != team.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Mission run not found")
+    run = (await db.execute(select(RocketLabRun).where(RocketLabRun.attempt_id == attempt.id))).scalars().first()
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="This team hasn't started their RocketLab mission yet")
+    return await build_rocketlab_state_out(db, attempt=attempt, run=run)
+
+
 @router.put("/teams/{team_id}/score", response_model=CompetitionScoreOut)
 async def put_my_team_score(
     team_id: uuid.UUID, body: CompetitionScoreIn, db: AsyncSession = Depends(get_db),

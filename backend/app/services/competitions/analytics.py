@@ -68,6 +68,8 @@ from app.models.team import Team, TeamMember
 from app.models.user import User
 from app.services.lms.program import effective_cohort_program_items
 from app.services.lms.progress import batch_course_completion
+from app.services.missions.step_registry import analytics_steps_for_kind
+from app.services.missions.step_runtime import compute_attempt_runtime_map, step_counts_for_runtime
 from app.services.sessions.registration import ACTIVE_REGISTRATION_STATUSES
 
 # How far back the activity sparkline looks. 30 days covers a competition
@@ -287,14 +289,13 @@ def _mission_attempt_lookup(
 async def _mission_blocks(
     db: AsyncSession, *, items: list[LmsProgramItem], team_progress: list[LmsProgramTeamItemProgress],
     team_count: int, assigned_user_count: int, assigned_assignment_ids: set[uuid.UUID] | None = None,
-) -> tuple[list[dict], dict[uuid.UUID, str], dict[uuid.UUID, str]]:
+) -> tuple[list[dict], dict[uuid.UUID, str], dict[uuid.UUID, str], dict[uuid.UUID, str], dict[uuid.UUID, dict]]:
     """One row per (mission_id, scope) mission_run — team-scoped and
     individual-scoped runs are kept strictly separate even if both reference
-    the same Mission. Team-scoped runs read `team_progress`; individual-scoped
-    runs read `LmsProgramItemProgress` filtered to `assigned_assignment_ids`."""
+    the same Mission."""
     mission_items = [i for i in items if i.item_type == "mission_run" and i.mission_id]
     if not mission_items:
-        return [], {}, {}
+        return [], {}, {}, {}, {}
 
     item_scope_mission: dict[uuid.UUID, tuple[uuid.UUID, str]] = {
         i.id: (i.mission_id, "team" if i.scope == "team" else "individual")
@@ -309,7 +310,10 @@ async def _mission_blocks(
 
     individual_item_ids = [i.id for i in mission_items if i.scope != "team"]
     if individual_item_ids and (assigned_assignment_ids is None or len(assigned_assignment_ids) > 0):
-        stmt = select(LmsProgramItemProgress.item_id, LmsProgramItemProgress.mission_attempt_id).where(
+        stmt = select(
+            LmsProgramItemProgress.item_id,
+            LmsProgramItemProgress.mission_attempt_id,
+        ).where(
             LmsProgramItemProgress.item_id.in_(individual_item_ids),
             LmsProgramItemProgress.mission_attempt_id.isnot(None),
         )
@@ -327,28 +331,12 @@ async def _mission_blocks(
         if all_attempt_ids else []
     )
     attempt_status = {a.id: a.status for a in attempts}
-
-    designs = (
-        (await db.execute(select(Design).where(Design.attempt_id.in_(all_attempt_ids)))).scalars().all()
-        if all_attempt_ids else []
-    )
-    design_by_attempt = {d.attempt_id: d for d in designs}
+    runtime_map = await compute_attempt_runtime_map(db, list(all_attempt_ids)) if all_attempt_ids else {}
 
     mission_ids = sorted({i.mission_id for i in mission_items}, key=str)
     missions = (await db.execute(select(Mission).where(Mission.id.in_(mission_ids)))).scalars().all()
     title_by_id = {m.id: m.title for m in missions}
-
-    MADAR_STEP_LABELS = [
-        ("setup", "Setup"),
-        ("orbit", "Orbit"),
-        ("components", "Components"),
-        ("power", "Power"),
-        ("thermal", "Thermal"),
-        ("comms", "Comms"),
-        ("mass", "Mass"),
-        ("simulation", "Simulation"),
-        ("downlink", "Downlink"),
-    ]
+    kind_by_id = {m.id: m.kind for m in missions}
 
     scope_mission_keys = sorted(
         {(i.mission_id, "team" if i.scope == "team" else "individual") for i in mission_items},
@@ -358,18 +346,34 @@ async def _mission_blocks(
     out = []
     for mission_id, scope_str in scope_mission_keys:
         is_team = scope_str == "team"
+        m_kind = kind_by_id.get(mission_id)
         total = team_count if is_team else assigned_user_count
         m_attempt_ids = attempt_ids_by_scope_mission.get((mission_id, scope_str), set())
         statuses = [attempt_status.get(aid) for aid in m_attempt_ids]
         passed = sum(1 for s in statuses if s == "passed")
         started = sum(1 for s in statuses if s is not None and s != "passed")
 
-        m_designs = [design_by_attempt[aid] for aid in m_attempt_ids if aid in design_by_attempt]
+        steps_def = analytics_steps_for_kind(m_kind)
         step_funnel = []
-        if m_designs:
+        if steps_def and m_attempt_ids:
             prev_count: int | None = None
-            for step_key, label in MADAR_STEP_LABELS:
-                confirmed_count = sum(1 for d in m_designs if step_key in (d.confirmed_steps or []))
+            for sdef in steps_def:
+                step_key = sdef.key
+                if m_kind == "design":
+                    confirmed_count = sum(
+                        1
+                        for aid in m_attempt_ids
+                        if (
+                            (runtime_map.get(aid, {}).get("steps") or {}).get(step_key)
+                            or step_key in (runtime_map.get(aid, {}).get("confirmed") or ())
+                        )
+                    )
+                else:
+                    confirmed_count = sum(
+                        1
+                        for aid in m_attempt_ids
+                        if (runtime_map.get(aid, {}).get("steps") or {}).get(step_key)
+                    )
                 pct_val = _pct(confirmed_count, total)
                 dropoff = (
                     max(0, round(100 * (prev_count - confirmed_count) / prev_count))
@@ -377,17 +381,33 @@ async def _mission_blocks(
                     else 0
                 )
                 prev_count = confirmed_count
+                substeps_out = []
+                for sub in sdef.substeps:
+                    sub_done = sum(
+                        1
+                        for aid in m_attempt_ids
+                        if ((runtime_map.get(aid, {}).get("substeps") or {}).get(step_key) or {}).get(sub.key)
+                    )
+                    substeps_out.append({
+                        "substep_key": sub.key,
+                        "label": sub.label,
+                        "completed_count": sub_done,
+                        "pct": _pct(sub_done, total),
+                        "optional": sub.optional,
+                    })
                 step_funnel.append({
                     "step_key": step_key,
-                    "label": label,
+                    "label": sdef.label,
                     "confirmed_count": confirmed_count,
                     "pct": pct_val,
                     "dropoff_from_prev_pct": dropoff,
+                    "substeps": substeps_out,
                 })
 
         out.append({
             "mission_id": mission_id,
             "title": title_by_id.get(mission_id, "Mission"),
+            "mission_kind": m_kind,
             "scope": scope_str,
             "total": total,
             "passed": passed,
@@ -395,35 +415,23 @@ async def _mission_blocks(
             "not_started": max(total - passed - started, 0),
             "step_funnel": step_funnel,
         })
-    return out, attempt_status, title_by_id
+    return out, attempt_status, title_by_id, kind_by_id, runtime_map
 
 
 def _team_mission_runs(
     *, items: list[LmsProgramItem], progress_by_team_item: dict[tuple[uuid.UUID, uuid.UUID], LmsProgramTeamItemProgress],
     team_ids: list[uuid.UUID],
     attempt_status: dict[uuid.UUID, str], title_by_id: dict[uuid.UUID, str],
+    kind_by_id: dict[uuid.UUID, str] | None = None,
+    runtime_map: dict[uuid.UUID, dict] | None = None,
 ) -> dict[uuid.UUID, list[dict]]:
-    """Per-team breakdown of the same team-scoped mission runs
-    `_mission_blocks` already aggregates cohort-wide — costs no new
-    queries, since `progress_by_team_item` already carries every
-    team-scoped item's row (mission_run included) and `attempt_status`/
-    `title_by_id` are handed down from `_mission_blocks`.
-
-    Grouped by mission_id, same as `_mission_blocks`/`team_mission_run_items`
-    — several checklist items can split one run into steps via
-    `mission_step_key` and all share one MissionAttempt. Returns `{}`
-    outright when the cohort's checklist has no team-scoped mission_run
-    items at all (most cohorts today); once it has even one, every team
-    gets an entry, with a "not_started"/no-attempt placeholder row for any
-    mission it hasn't been assigned yet — never a team selectively missing
-    from the dict."""
+    """Per-team breakdown of the same team-scoped mission runs."""
     team_scoped_mission_items = [
         i for i in items if i.item_type == "mission_run" and i.scope == "team" and i.mission_id
     ]
     if not team_scoped_mission_items:
         return {}
 
-    # Preserve first-seen order, same as _mission_blocks's grouping.
     mission_ids: list[uuid.UUID] = []
     items_by_mission: dict[uuid.UUID, list[LmsProgramItem]] = {}
     for item in team_scoped_mission_items:
@@ -436,17 +444,25 @@ def _team_mission_runs(
     for team_id in team_ids:
         runs = []
         for mission_id in mission_ids:
+            m_kind = (kind_by_id or {}).get(mission_id)
             attempt_id = None
             for item in items_by_mission[mission_id]:
                 progress = progress_by_team_item.get((team_id, item.id))
                 if progress is not None and progress.mission_attempt_id is not None:
                     attempt_id = progress.mission_attempt_id
                     break
+            rt = (runtime_map or {}).get(attempt_id) if attempt_id else None
+            s_done, s_total, sub_done, sub_total = step_counts_for_runtime(rt, mission_kind=m_kind)
             runs.append({
                 "mission_id": mission_id,
                 "title": title_by_id.get(mission_id, "Mission"),
+                "mission_kind": m_kind,
                 "attempt_id": attempt_id,
                 "status": attempt_status.get(attempt_id, "not_started") if attempt_id else "not_started",
+                "steps_done": s_done,
+                "steps_total": s_total,
+                "substeps_done": sub_done,
+                "substeps_total": sub_total,
             })
         out[team_id] = runs
     return out
@@ -758,7 +774,7 @@ async def cohort_team_analytics(db: AsyncSession, *, cohort_id: uuid.UUID, mode:
         })
     team_rows.sort(key=lambda r: (-r["pct"], r["team_name"].lower()))
 
-    missions, attempt_status, title_by_id = await _mission_blocks(
+    missions, attempt_status, title_by_id, kind_by_id, runtime_map = await _mission_blocks(
         db, items=items, team_progress=team_progress,
         team_count=len(teams), assigned_user_count=len(assigned_user_ids),
         assigned_assignment_ids=set(assignment_by_user.values()),
@@ -766,6 +782,7 @@ async def cohort_team_analytics(db: AsyncSession, *, cohort_id: uuid.UUID, mode:
     team_mission_runs = _team_mission_runs(
         items=items, progress_by_team_item=progress_by_team_item, team_ids=team_ids,
         attempt_status=attempt_status, title_by_id=title_by_id,
+        kind_by_id=kind_by_id, runtime_map=runtime_map,
     )
     for row in team_rows:
         row["mission_runs"] = team_mission_runs.get(row["team_id"], [])

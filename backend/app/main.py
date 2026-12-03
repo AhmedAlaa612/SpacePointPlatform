@@ -50,6 +50,7 @@ from app.services.games.realtime import get_realtime_redis
 from app.routers.competitions import router as competitions_router
 from app.routers.lms import router as lms_router
 from app.routers.missions import router as missions_router
+from app.routers.missions.drone_ws import router as drone_ws_router
 from app.routers.sessions import router as sessions_router
 from app.routers.spine import router as spine_router
 from app.routers.teams import router as teams_router
@@ -341,6 +342,7 @@ app.include_router(lms_router)
 
 # Missions domain (Phase 2 Stage 5): /missions/*
 app.include_router(missions_router)
+app.include_router(drone_ws_router)
 
 # Team membership (2026-08-17, generalized out of missions): /teams/*
 app.include_router(teams_router)

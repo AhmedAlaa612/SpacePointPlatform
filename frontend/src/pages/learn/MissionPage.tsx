@@ -102,6 +102,12 @@ export default function MissionPage() {
     if (mission.kind === "ground_station") {
       navigate({ to: "/learn/missions/ground-station/$attemptId", params: { attemptId: activeAttempt.id }, replace: true });
     }
+    if (mission.kind === "drone" && !decided) {
+      navigate({ to: "/learn/missions/drone/$attemptId", params: { attemptId: activeAttempt.id }, replace: true });
+    }
+    if (mission.kind === "rocketlab" && !decided) {
+      navigate({ to: "/learn/missions/rocketlab/$attemptId", params: { attemptId: activeAttempt.id }, replace: true });
+    }
   }, [mission, activeAttempt, decided, navigate]);
 
   const handleStart = async () => {
@@ -132,7 +138,15 @@ export default function MissionPage() {
     setStartError("");
     setQuizReview(null);
     try {
-      await startMissionAttempt(mission.id, selectedVariantId, asTeam ? selectedTeamId! : undefined);
+      const attempt = await startMissionAttempt(mission.id, selectedVariantId, asTeam ? selectedTeamId! : undefined);
+      if (mission.kind === "drone") {
+        navigate({ to: "/learn/missions/drone/$attemptId", params: { attemptId: attempt.id } });
+        return;
+      }
+      if (mission.kind === "rocketlab") {
+        navigate({ to: "/learn/missions/rocketlab/$attemptId", params: { attemptId: attempt.id } });
+        return;
+      }
       load();
     } catch (err) {
       setStartError(errorDetail(err, "Couldn't start this mission right now."));
@@ -304,6 +318,24 @@ export default function MissionPage() {
               className="ml-auto shrink-0 text-xs text-primary hover:opacity-80"
             >
               View debrief
+            </Link>
+          )}
+          {mission.kind === "drone" && (
+            <Link
+              to="/learn/missions/drone/$attemptId"
+              params={{ attemptId: activeAttempt.id }}
+              className="ml-auto shrink-0 text-xs text-primary hover:opacity-80"
+            >
+              Open Drone Bench
+            </Link>
+          )}
+          {mission.kind === "rocketlab" && (
+            <Link
+              to="/learn/missions/rocketlab/$attemptId"
+              params={{ attemptId: activeAttempt.id }}
+              className="ml-auto shrink-0 text-xs text-primary hover:opacity-80"
+            >
+              Open RocketLab
             </Link>
           )}
         </Card>

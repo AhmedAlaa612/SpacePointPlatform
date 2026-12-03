@@ -1,0 +1,194 @@
+"""End-to-end API tests for Kahoot-style live Drone Soccer cohort matches."""
+
+import uuid
+from datetime import date
+
+import pytest
+
+from app.core.security import create_access_token
+from app.models.missions.mission import Mission, MissionAttempt, MissionVariant
+from app.models.sessions.cohort import Cohort
+from app.models.sessions.program import Program
+from app.models.sessions.registration import Registration
+from app.models.spine.contact import Contact
+from app.models.user import User
+
+
+def _headers(user: User) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(user.id, user.role_values)}"}
+
+
+async def _staff(db) -> User:
+    u = User(
+        id=uuid.uuid4(),
+        full_name="Ops Host",
+        email=f"ops-{uuid.uuid4().hex[:8]}@example.com",
+        password_hash="x",
+        roles=["operations"],
+        status="active",
+    )
+    db.add(u)
+    await db.flush()
+    return u
+
+
+async def _student(db, *, cohort_id: uuid.UUID | None = None, name: str = "Pilot") -> User:
+    contact = Contact(id=uuid.uuid4(), full_name=name, contact_roles=["student"])
+    db.add(contact)
+    await db.flush()
+    u = User(
+        id=uuid.uuid4(),
+        full_name=name,
+        email=f"pilot-{uuid.uuid4().hex[:8]}@example.com",
+        password_hash="x",
+        roles=["student"],
+        status="active",
+        contact_id=contact.id,
+    )
+    db.add(u)
+    await db.flush()
+    if cohort_id is not None:
+        db.add(
+            Registration(
+                id=uuid.uuid4(),
+                contact_id=contact.id,
+                cohort_id=cohort_id,
+                status="registered",
+                ticket_token=uuid.uuid4().hex,
+                registered_via="desk",
+                payment_status="waived",
+            )
+        )
+        await db.flush()
+    return u
+
+
+async def _cohort(db) -> Cohort:
+    program = Program(
+        id=uuid.uuid4(),
+        code=f"DSM-{uuid.uuid4().hex[:6]}",
+        name="Drone Soccer Program",
+        program_type="workshop",
+        pricing_model="free",
+        active=True,
+    )
+    db.add(program)
+    await db.flush()
+    cohort = Cohort(
+        id=uuid.uuid4(),
+        program_id=program.id,
+        name="Soccer Cohort",
+        status="running",
+        starts_on=date(2026, 9, 1),
+        ends_on=date(2026, 9, 5),
+    )
+    db.add(cohort)
+    await db.flush()
+    return cohort
+
+
+@pytest.mark.asyncio
+async def test_drone_soccer_match_lifecycle_and_flight_log(db, client):
+    staff = await _staff(db)
+    cohort = await _cohort(db)
+    s1 = await _student(db, cohort_id=cohort.id, name="Striker A")
+    s2 = await _student(db, cohort_id=cohort.id, name="Keeper B")
+    outsider = await _student(db, cohort_id=None, name="Outsider")
+
+    # Student 1 opens a Drone Bench attempt so ending the live match logs soccer_mp on it
+    mission = Mission(
+        id=uuid.uuid4(),
+        title="Drone Bench Live",
+        slug=f"db-live-{uuid.uuid4().hex[:6]}",
+        summary="Live soccer test",
+        description="Live match test mission.",
+        kind="drone",
+        track="embedded",
+        status="published",
+        access_mode="open",
+        team_policy="either",
+        authored_by=staff.id,
+    )
+    db.add(mission)
+    await db.flush()
+    variant = MissionVariant(
+        id=uuid.uuid4(),
+        mission_id=mission.id,
+        label="Standard",
+        points=300,
+        position=1,
+        config={},
+    )
+    db.add(variant)
+    await db.flush()
+    attempt = MissionAttempt(
+        id=uuid.uuid4(),
+        mission_id=mission.id,
+        variant_id=variant.id,
+        user_id=s1.id,
+        cohort_id=cohort.id,
+        status="in_progress",
+    )
+    db.add(attempt)
+    await db.commit()
+    attempt_id = str(attempt.id)
+
+    # 1. Instructor opens cohort live match
+    create_res = await client.post(
+        "/missions/drone/matches",
+        headers=_headers(staff),
+        json={"cohort_id": str(cohort.id), "mode": "individual_pickup", "duration_s": 120},
+    )
+    assert create_res.status_code == 201, create_res.text
+    match = create_res.json()
+    join_code = match["join_code"]
+    match_id = match["id"]
+    assert len(join_code) == 6
+    assert match["status"] == "lobby"
+
+    # 2. Outsider cannot lookup/join
+    out_res = await client.get(f"/missions/drone/matches/code/{join_code}", headers=_headers(outsider))
+    assert out_res.status_code == 403
+
+    # 3. Students join by code
+    lookup = await client.get(f"/missions/drone/matches/code/{join_code}", headers=_headers(s1))
+    assert lookup.status_code == 200
+    j1 = await client.post(
+        f"/missions/drone/matches/{match_id}/join",
+        headers=_headers(s1),
+        json={"side": "A", "role": "S", "callsign": "Falcon-1"},
+    )
+    assert j1.status_code == 200
+    j2 = await client.post(
+        f"/missions/drone/matches/{match_id}/join",
+        headers=_headers(s2),
+        json={"side": "B", "role": "D", "callsign": "Shield-2"},
+    )
+    assert j2.status_code == 200
+    assert len(j2.json()["players"]) == 2
+
+    # 4. Instructor starts match -> live
+    start_res = await client.post(f"/missions/drone/matches/{match_id}/start", headers=_headers(staff))
+    assert start_res.status_code == 200
+    assert start_res.json()["status"] == "live"
+
+    # 5. Scoring updates scoreboard + player goals
+    g1 = await client.post(
+        f"/missions/drone/matches/{match_id}/goal",
+        headers=_headers(s1),
+        json={"side": "A"},
+    )
+    assert g1.status_code == 200
+    assert g1.json()["score_a"] == 1
+    assert g1.json()["score_b"] == 0
+
+    # 6. Ending match persists soccer_mp flight log and marks flight_lab.soccer_mp True
+    end_res = await client.post(f"/missions/drone/matches/{match_id}/end", headers=_headers(staff))
+    assert end_res.status_code == 200
+    assert end_res.json()["status"] == "over"
+
+    run_state = await client.get(f"/missions/drone/attempts/{attempt_id}", headers=_headers(s1))
+    assert run_state.status_code == 200
+    body = run_state.json()
+    assert body["substeps_done"]["flight_lab"]["soccer_mp"] is True
+    assert any(log["mission_id_key"] == "soccer_mp" and log["score"] == 1 for log in body["flight_logs"])

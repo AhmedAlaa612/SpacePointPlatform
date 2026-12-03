@@ -13,18 +13,47 @@ export interface MissionVariantSummary {
 
 export type MissionTeamPolicy = "solo" | "team" | "either";
 
+export type MultiStepMissionKind = "design" | "rocketlab" | "drone";
+
 export interface MissionCatalogItem {
   id: string;
   title: string;
   slug: string;
   summary: string | null;
-  kind: "design" | "submission" | "quiz" | "checklist" | "operate" | "external" | "ground_station";
+  kind:
+    | "design"
+    | "rocketlab"
+    | "drone"
+    | "submission"
+    | "quiz"
+    | "checklist"
+    | "operate"
+    | "external"
+    | "ground_station";
   track: string | null;
   image_url: string | null;
   variants: MissionVariantSummary[];
   locked: boolean;
   team_policy: MissionTeamPolicy;
 }
+
+export interface MissionSubStepMeta {
+  key: string;
+  label: string;
+  optional: boolean;
+}
+
+export interface MissionStepMeta {
+  key: string;
+  label: string;
+  attachable: boolean;
+  selectable: boolean;
+  gateable: boolean;
+  prereqs: string[];
+  substeps: MissionSubStepMeta[];
+}
+
+export type MissionStepsCatalog = Record<string, MissionStepMeta[]>;
 
 export interface MissionPrerequisite {
   item_type: "course" | "mission";
@@ -130,6 +159,11 @@ export interface MissionAttemptSubmitResult {
 
 export async function fetchMissionCatalog(): Promise<MissionCatalogItem[]> {
   const { data } = await api.get<MissionCatalogItem[]>("/missions");
+  return data;
+}
+
+export async function fetchMissionStepsCatalog(): Promise<MissionStepsCatalog> {
+  const { data } = await api.get<MissionStepsCatalog>("/missions/steps-catalog");
   return data;
 }
 

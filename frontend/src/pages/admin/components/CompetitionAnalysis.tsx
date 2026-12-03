@@ -25,7 +25,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { useToast } from "@/components/ui/toast"
 import { useAuth } from "@/context/AuthContext"
 import { ensureAbsoluteUrl, getErrorMessage } from "@/lib/utils"
-import { DesignRunDetail } from "@/pages/lms-authoring/components/DesignRunDetail"
+import { MissionRunInspector } from "@/pages/lms-authoring/components/MissionRunInspector"
 import { QuizAnswersReview, AssignmentItemRow, ExportSubmissionsMenu } from "@/pages/lms-authoring/components/LmsProgressAndMissions"
 
 /* ================================================================== */
@@ -488,38 +488,35 @@ function MissionRunRow({ run }: { run: CompetitionMissionRun }) {
   const isInProgress = run.status === "in_progress"
 
   return (
-    <div className="rounded-xl border border-border/60 bg-card/60 overflow-hidden shadow-2xs">
-      <div className="p-2.5 sm:p-3 flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+    <div className="rounded-[10px] border border-border bg-card overflow-hidden">
+      <div className="p-3 flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-3 min-w-0 flex-1 flex-wrap">
           {isPassed ? (
-            <div className="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-500/30 shrink-0">
+            <div className="w-7 h-7 rounded-[10px] bg-[#DCFCE7] dark:bg-[#15803D]/20 text-[#16A34A] flex items-center justify-center border border-[#16A34A]/30 shrink-0">
               <CheckCircle2 size={15} />
             </div>
           ) : isInProgress ? (
-            <div className="w-7 h-7 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-500/30 shrink-0">
+            <div className="w-7 h-7 rounded-[10px] bg-[#F5F3FF] dark:bg-[#2E1065] text-[#7C3AED] flex items-center justify-center border border-[#7C3AED]/30 shrink-0">
               <Clock size={15} />
             </div>
           ) : (
-            <div className="w-7 h-7 rounded-lg bg-muted text-muted-foreground flex items-center justify-center border border-border/50 shrink-0">
+            <div className="w-7 h-7 rounded-[10px] bg-muted text-muted-foreground flex items-center justify-center border border-border shrink-0">
               <Circle size={15} />
             </div>
           )}
 
-          <span className="text-xs sm:text-sm font-semibold text-foreground flex-1 min-w-0 truncate">
-            {run.title}
-          </span>
+          <span className="text-sm font-semibold text-foreground">{run.title}</span>
 
-          <span
-            className={`text-[10px] sm:hidden font-bold uppercase tracking-wider px-2 py-0.5 rounded-md shrink-0 ${
-              isPassed
-                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                : isInProgress
-                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-                  : "bg-muted text-muted-foreground border border-border/40"
-            }`}
-          >
-            {MISSION_RUN_STATUS_LABEL[run.status] ?? run.status}
-          </span>
+          {(run.steps_total ?? 0) > 0 && (
+            <span className="text-xs font-medium px-2 py-0.5 rounded-[10px] border border-border bg-muted text-foreground">
+              Steps {run.steps_done ?? 0}/{run.steps_total}
+            </span>
+          )}
+          {(run.substeps_total ?? 0) > 0 && (
+            <span className="text-xs font-medium px-2 py-0.5 rounded-[10px] border border-border bg-muted text-muted-foreground">
+              Sub-steps {run.substeps_done ?? 0}/{run.substeps_total}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -528,24 +525,22 @@ function MissionRunRow({ run }: { run: CompetitionMissionRun }) {
               size="sm"
               variant="outline"
               onClick={() => setExpanded((v) => !v)}
-              className="h-7 text-xs font-semibold gap-1.5 shrink-0"
+              className="h-7 text-xs font-semibold gap-1.5 rounded-[10px] shrink-0"
             >
-              <Eye size={12} className="text-primary" />
+              <Eye size={12} className="text-[#7C3AED]" />
               {expanded ? "Hide run" : "View run"}
             </Button>
           ) : (
-            <span className="text-xs text-muted-foreground italic px-1">
-              Not started
-            </span>
+            <span className="text-xs text-muted-foreground px-1">Not started</span>
           )}
 
           <span
-            className={`hidden sm:inline-block text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md shrink-0 ${
+            className={`text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-[10px] shrink-0 border ${
               isPassed
-                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                ? "bg-[#DCFCE7] dark:bg-[#15803D]/20 text-[#15803D] dark:text-[#16A34A] border-[#16A34A]/30"
                 : isInProgress
-                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-                  : "bg-muted text-muted-foreground border border-border/40"
+                  ? "bg-[#F5F3FF] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#C4B5FD] border-[#7C3AED]/30"
+                  : "bg-muted text-muted-foreground border-border"
             }`}
           >
             {MISSION_RUN_STATUS_LABEL[run.status] ?? run.status}
@@ -554,8 +549,12 @@ function MissionRunRow({ run }: { run: CompetitionMissionRun }) {
       </div>
 
       {expanded && run.attempt_id && (
-        <div className="p-3 border-t border-border/60 bg-muted/20">
-          <DesignRunDetail attemptId={run.attempt_id} queryKeySuffix="analysis" />
+        <div className="p-3 border-t border-border bg-muted/20">
+          <MissionRunInspector
+            attemptId={run.attempt_id}
+            missionKind={run.mission_kind}
+            queryKeySuffix="analysis"
+          />
         </div>
       )}
     </div>
@@ -1670,63 +1669,121 @@ function TeamTable({
 export function MissionsBlock({ missions, isDark }: { missions: CompetitionAnalytics["missions"]; isDark: boolean }) {
   const c = isDark ? CHART.dark : CHART.light
   const isMobile = useIsMobile()
-  const maxChars = isMobile ? 16 : 28
-  const rows = missions.map((m) => ({
-    ...m,
-    shortTitle: m.title.length > maxChars ? `${m.title.slice(0, maxChars - 1)}…` : m.title,
-  }))
-  const missionsWithFunnel = missions.filter((m) => m.step_funnel && m.step_funnel.length > 0)
+  const [expandedStepKey, setExpandedStepKey] = useState<string | null>(null)
+
+  const passedColor = "#16A34A"
+  const startedColor = "#7C3AED"
+
   return (
     <SectionCard title="Mission runs">
       <div className="flex items-center gap-4 flex-wrap">
-        <LegendSwatch color={c.done} label="Passed" />
-        <LegendSwatch color={c.awaiting} label="Started" />
+        <LegendSwatch color={passedColor} label="Passed" />
+        <LegendSwatch color={startedColor} label="Started" />
         <LegendSwatch color={c.track} label="Not started" />
       </div>
-      <ResponsiveContainer width="100%" height={Math.max(120, rows.length * 46)}>
+      <ResponsiveContainer width="100%" height={Math.max(120, missions.length * 48)}>
         <BarChart
-          data={rows} layout="vertical"
-          margin={{ top: 4, right: isMobile ? 24 : 40, bottom: 4, left: 8 }} barCategoryGap="28%"
+          data={missions}
+          layout="vertical"
+          margin={{ top: 4, right: isMobile ? 24 : 40, bottom: 4, left: 8 }}
+          barCategoryGap="28%"
         >
           <CartesianGrid horizontal={false} stroke={c.grid} />
           <XAxis type="number" tick={{ fontSize: 11, fill: c.ink }} stroke={c.grid} allowDecimals={false} />
           <YAxis
-            type="category" dataKey="shortTitle" width={isMobile ? 100 : 160}
-            tick={{ fontSize: 11, fill: c.ink }} stroke={c.grid} interval={0}
+            type="category"
+            dataKey="title"
+            width={isMobile ? 120 : 185}
+            tick={{ fontSize: 11, fill: c.ink }}
+            stroke={c.grid}
+            interval={0}
           />
           <Tooltip cursor={{ fill: c.track, opacity: 0.35 }} content={<ChartTooltip />} />
-          <Bar dataKey="passed" stackId="m" name="Passed" fill={c.done} stroke="transparent" strokeWidth={2} />
-          <Bar dataKey="in_progress" stackId="m" name="Started" fill={c.awaiting} stroke="transparent" strokeWidth={2} />
+          <Bar dataKey="passed" stackId="m" name="Passed" fill={passedColor} stroke="transparent" strokeWidth={2} />
+          <Bar dataKey="in_progress" stackId="m" name="Started" fill={startedColor} stroke="transparent" strokeWidth={2} />
           <Bar dataKey="not_started" stackId="m" name="Not started" fill={c.track} stroke="transparent" strokeWidth={2} radius={[0, 4, 4, 0]} />
         </BarChart>
       </ResponsiveContainer>
 
-      {missionsWithFunnel.map((m) => (
-        <div key={m.mission_id} className="pt-3 border-t border-border/60 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-foreground">{m.title} — Phase Step Funnel</span>
-            <span className="text-muted-foreground">{m.total} {m.scope === "team" ? "teams" : "students"}</span>
+      {missions.map((m) => (
+        <div key={`${m.mission_id}-${m.scope}`} className="pt-4 border-t border-border flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-bold text-foreground">{m.title}</span>
+              {m.mission_kind && (
+                <span className="px-2 py-0.5 rounded-[10px] bg-[#F5F3FF] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#C4B5FD] text-xs font-semibold uppercase">
+                  {m.mission_kind}
+                </span>
+              )}
+            </div>
+            <span className="text-xs font-medium text-muted-foreground">
+              {m.total} {m.scope === "team" ? "teams" : "students"}
+            </span>
           </div>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {m.step_funnel!.map((step, sIdx) => (
-              <div key={step.step_key} className="p-2.5 rounded-xl border border-border bg-muted/20 flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-foreground truncate">
-                    {sIdx + 1}. {step.label}
-                  </span>
-                  <span className="font-mono text-[11px] font-semibold text-foreground shrink-0">
-                    {step.confirmed_count} ({step.pct}%)
-                  </span>
-                </div>
-                <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: c.track }}>
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{ width: `${step.pct}%`, backgroundColor: step.pct >= 70 ? c.done : c.accent }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+
+          {m.step_funnel && m.step_funnel.length > 0 && (
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {m.step_funnel.map((step, sIdx) => {
+                const subList = step.substeps ?? []
+                const composite = `${m.mission_id}:${m.scope}:${step.step_key}`
+                const isOpen = expandedStepKey === composite
+                const hasSubs = subList.length > 0
+                return (
+                  <div key={step.step_key} className="rounded-[10px] border border-border bg-muted/20 flex flex-col">
+                    <button
+                      type="button"
+                      onClick={() => hasSubs && setExpandedStepKey(isOpen ? null : composite)}
+                      className={`p-3 flex flex-col gap-2 text-left rounded-[10px] ${hasSubs ? "cursor-pointer hover:bg-muted/40" : "cursor-default"}`}
+                    >
+                      <div className="flex items-start justify-between gap-2 text-xs">
+                        <span className="font-semibold text-foreground leading-snug">
+                          {sIdx + 1}. {step.label}
+                        </span>
+                        <span className="font-mono text-xs font-semibold text-foreground shrink-0">
+                          {step.confirmed_count} ({step.pct}%)
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-[10px] overflow-hidden" style={{ backgroundColor: c.track }}>
+                        <div
+                          className="h-full rounded-[10px] transition-all"
+                          style={{ width: `${step.pct}%`, backgroundColor: step.pct >= 70 ? passedColor : startedColor }}
+                        />
+                      </div>
+                      {hasSubs && (
+                        <div className="flex items-center justify-between text-xs text-[#7C3AED]">
+                          <span>{subList.length} sub-steps</span>
+                          <ChevronDown size={14} className={`transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                        </div>
+                      )}
+                    </button>
+                    {hasSubs && isOpen && (
+                      <div className="px-3 pb-3 pt-2 border-t border-border flex flex-col gap-2 bg-background rounded-b-[10px]">
+                        {subList.map((sub) => (
+                          <div key={sub.substep_key} className="flex flex-col gap-1">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="text-foreground">
+                                {sub.label}
+                                {sub.optional ? " (Optional)" : ""}
+                              </span>
+                              <span className="font-mono text-xs text-muted-foreground shrink-0">
+                                {sub.completed_count} ({sub.pct}%)
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-[10px] overflow-hidden" style={{ backgroundColor: c.track }}>
+                              <div
+                                className="h-full rounded-[10px]"
+                                style={{ width: `${sub.pct}%`, backgroundColor: sub.pct >= 70 ? passedColor : startedColor }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
       ))}
     </SectionCard>

@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.schemas.lms import LmsSubmissionLink, LmsTableConfig
+from app.schemas.lms import LmsMissionSubStepOut, LmsSubmissionLink, LmsTableConfig
 
 
 class ModuleProgressOut(BaseModel):
@@ -91,11 +91,10 @@ class LmsAssignmentItemDetailOut(BaseModel):
     mission_attempt_id: UUID | None = None
     confirmed_by_user_id: UUID | None = None
     mission_step_key: str | None = None
-    # 2026-09-17 — which kind of mission this run belongs to (e.g. "design"
-    # vs "ground_station"), so a viewer can tell a Design run (which has a
-    # DesignRunDetail replica to show) from a Ground Station run (which
-    # doesn't — there's no Design row to read, just a live console).
+    # 2026-09-17 — which kind of mission this run belongs to (e.g. "design",
+    # "rocketlab", "drone", or "ground_station").
     mission_kind: str | None = None
+    substeps: list[LmsMissionSubStepOut] = []
     arcade_game_id: UUID | None = None
     arcade_game_key: str | None = None
     arcade_game_mode: str | None = None

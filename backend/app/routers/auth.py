@@ -823,6 +823,7 @@ async def get_user_stats(
         from app.models.spine.contact import Contact
         from app.models.spine.organization import Organization
         from app.services.lms.admin_progress import DESIGN_STEP_LABELS, design_steps_for_attempts
+        from app.services.missions.step_runtime import compute_attempt_runtime_map, phase_rows_for_runtime
         from app.services.lms.progress import batch_course_completion
         from app.services.points import lifetime_points as student_points
 
@@ -889,15 +890,25 @@ async def get_user_stats(
         steps_by_attempt = await design_steps_for_attempts(
             db, [attempt.id for attempt, _ in attempt_rows],
         )
+        non_design_ids = [attempt.id for attempt, m in attempt_rows if m.kind in ("drone", "rocketlab")]
+        runtime_by_attempt = await compute_attempt_runtime_map(db, non_design_ids) if non_design_ids else {}
         for attempt, mission in attempt_rows:
             entry = best.get(str(mission.id))
+            if entry is None:
+                continue
+            if mission.kind in ("drone", "rocketlab"):
+                rt = runtime_by_attempt.get(attempt.id)
+                phases = phase_rows_for_runtime(rt, mission_kind=mission.kind)
+                done = sum(1 for p in phases if p["done"])
+                prev_done = sum(1 for p in (entry.get("phases") or []) if p.get("done"))
+                if not entry.get("phases") or done > prev_done:
+                    entry["phases"] = phases
+                continue
             steps = steps_by_attempt.get(attempt.id)
-            if entry is None or not steps:
+            if not steps:
                 continue
             done = sum(1 for key, _ in DESIGN_STEP_LABELS if steps.get(key))
-            # Keep the furthest-along attempt's phases, which is not always
-            # the best-scoring one.
-            if done <= len(entry.get("phases") or []) and entry.get("phases"):
+            if entry.get("phases"):
                 if done <= sum(1 for p in entry["phases"] if p["done"]):
                     continue
             entry["phases"] = [

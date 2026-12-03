@@ -24,62 +24,42 @@ from app.models.missions.mission import MissionAttempt
 from app.models.missions.step_selection import MissionStepSelection
 
 
-def expand_with_prereqs(selected: set[str]) -> set[str]:
-    """Closure of `selected` over `DESIGN_STEP_PREREQS` — pulls in every
-    real prerequisite, transitively. Raises on an unknown or non-selectable
-    key (including `"downlink"`, which is a derived check, not a step)."""
-    from app.services.lms.admin_progress import DESIGN_STEP_PREREQS, SELECTABLE_STEP_KEYS
+def expand_with_prereqs(selected: set[str], *, kind: str = "design") -> set[str]:
+    """Closure of `selected` over the mission kind's prerequisite graph.
+    Raises on unknown or non-selectable step keys."""
+    from app.services.missions.step_registry import expand_prereqs
 
-    unknown = selected - SELECTABLE_STEP_KEYS
+    result, unknown = expand_prereqs(kind, selected)
     if unknown:
-        raise HTTPException(400, detail=f"Unknown step(s): {sorted(unknown)}")
-
-    result: set[str] = set()
-    stack = list(selected)
-    while stack:
-        key = stack.pop()
-        if key in result:
-            continue
-        result.add(key)
-        stack.extend(DESIGN_STEP_PREREQS[key])
+        raise HTTPException(400, detail=f"Unknown step(s): {unknown}")
     return result
 
 
 async def selected_steps_for_cohort_mission(
-    db: AsyncSession, *, cohort_id: uuid.UUID, mission_id: uuid.UUID,
+    db: AsyncSession, *, cohort_id: uuid.UUID, mission_id: uuid.UUID, kind: str = "design",
 ) -> set[str]:
-    """The resolved included-step set. No rows -> every selectable step —
-    the single place this default lives; everything else consumes it.
+    """The resolved included-step set. No rows -> every selectable step for `kind`."""
+    from app.services.missions.step_registry import selectable_step_keys_for_kind
 
-    Intersected with the *current* `SELECTABLE_STEP_KEYS` (2026-09) — a row
-    can outlive the step it names (e.g. Energy Budget's retirement), and a
-    stale key here used to reach `compute_dashboard`'s `effective_keys` and
-    crash with a `KeyError` looking up a step that no longer exists. Rows
-    for a retired step are otherwise harmless clutter, so this filters
-    rather than requiring a data migration to delete them."""
-    from app.services.lms.admin_progress import SELECTABLE_STEP_KEYS
-
+    valid_keys = selectable_step_keys_for_kind(kind)
     rows = (await db.execute(
         select(MissionStepSelection.step_key).where(
             MissionStepSelection.cohort_id == cohort_id, MissionStepSelection.mission_id == mission_id,
         )
     )).scalars().all()
     if not rows:
-        return set(SELECTABLE_STEP_KEYS)
-    return set(rows) & SELECTABLE_STEP_KEYS
+        return set(valid_keys)
+    return set(rows) & valid_keys
 
 
 async def set_selected_steps(
     db: AsyncSession, *, cohort_id: uuid.UUID, mission_id: uuid.UUID,
-    step_keys: list[str], created_by: uuid.UUID,
+    step_keys: list[str], created_by: uuid.UUID, kind: str = "design",
 ) -> set[str]:
-    """Replace-the-whole-set write. `step_keys` is the desired *direct*
-    selection — this always re-expands prerequisites server-side, so a
-    client can never persist a dependency-incomplete set regardless of
-    what it pre-computed for its own UI."""
+    """Replace-the-whole-set write with server-side prerequisite expansion."""
     if not step_keys:
         raise HTTPException(400, detail="Select at least one step")
-    expanded = expand_with_prereqs(set(step_keys))
+    expanded = expand_with_prereqs(set(step_keys), kind=kind)
 
     await db.execute(
         delete(MissionStepSelection).where(
@@ -106,12 +86,20 @@ async def clear_selected_steps(db: AsyncSession, *, cohort_id: uuid.UUID, missio
     await db.flush()
 
 
-async def selected_steps_for_attempt(db: AsyncSession, *, attempt: MissionAttempt) -> set[str]:
-    """The included-step set for one attempt's wizard/completion check. An
-    attempt with no cohort (self-service, outside any workshop) is never
-    scoped — every step is included, mirroring `gate_map_for_attempt`."""
-    from app.services.lms.admin_progress import SELECTABLE_STEP_KEYS
+async def selected_steps_for_attempt(
+    db: AsyncSession, *, attempt: MissionAttempt, kind: str | None = None,
+) -> set[str]:
+    """The included-step set for one attempt's wizard/completion check."""
+    from app.models.missions.mission import Mission
+    from app.services.missions.step_registry import selectable_step_keys_for_kind
+
+    resolved_kind = kind
+    if resolved_kind is None:
+        mission = await db.get(Mission, attempt.mission_id)
+        resolved_kind = mission.kind if mission else "design"
 
     if attempt.cohort_id is None:
-        return set(SELECTABLE_STEP_KEYS)
-    return await selected_steps_for_cohort_mission(db, cohort_id=attempt.cohort_id, mission_id=attempt.mission_id)
+        return set(selectable_step_keys_for_kind(resolved_kind))
+    return await selected_steps_for_cohort_mission(
+        db, cohort_id=attempt.cohort_id, mission_id=attempt.mission_id, kind=resolved_kind,
+    )

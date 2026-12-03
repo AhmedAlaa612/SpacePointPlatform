@@ -180,6 +180,8 @@ import HintStationPage from "@/pages/learn/hints/HintStationPage";
 import MissionCatalog from "@/pages/learn/MissionCatalog";
 import MissionPage from "@/pages/learn/MissionPage";
 import DesignMissionPage from "@/pages/learn/DesignMissionPage";
+import DroneMissionPage from "@/pages/learn/DroneMissionPage";
+import RocketLabMissionPage from "@/pages/learn/RocketLabMissionPage";
 import OperateMissionPage from "@/pages/learn/OperateMissionPage";
 import OperateBriefingPage from "@/pages/learn/OperateBriefingPage";
 import DesignBriefingPage from "@/pages/learn/DesignBriefingPage";
@@ -1435,6 +1437,26 @@ const learnDesignMissionRoute = createRoute({
   }),
 });
 
+const learnDroneMissionRoute = createRoute({
+  getParentRoute: () => learnLayoutRoute,
+  path: "/missions/drone/$attemptId",
+  component: DroneMissionPage,
+  validateSearch: (search: Record<string, unknown>): { step?: string; program?: string } => ({
+    step: typeof search.step === "string" ? search.step : undefined,
+    program: typeof search.program === "string" ? search.program : undefined,
+  }),
+});
+
+const learnRocketLabMissionRoute = createRoute({
+  getParentRoute: () => learnLayoutRoute,
+  path: "/missions/rocketlab/$attemptId",
+  component: RocketLabMissionPage,
+  validateSearch: (search: Record<string, unknown>): { step?: string; program?: string } => ({
+    step: typeof search.step === "string" ? search.step : undefined,
+    program: typeof search.program === "string" ? search.program : undefined,
+  }),
+});
+
 // The operate-mission console (Stage 7B-4) — same reasoning as design
 // above: a bounded live session, not a single quiz/submission-shaped
 // attempt form. Keyed on attempt_id.
@@ -1585,7 +1607,7 @@ const routeTree = rootRoute.addChildren([
     learnArcadeRoute, learnArcadeGameRoute,
     learnRocketLabRoute,
     learnBooksRoute, learnBookDetailRoute, learnBookReaderRoute,
-    learnMissionsRoute, learnDesignBriefingRoute, learnDesignMissionRoute, learnOperateBriefingRoute,
+    learnMissionsRoute, learnDesignBriefingRoute, learnDesignMissionRoute, learnDroneMissionRoute, learnRocketLabMissionRoute, learnOperateBriefingRoute,
     learnOperateMissionRoute, learnMissionRoute, learnGroundStationAttemptRoute,
   ]),
   applyAmbassadorRoute,

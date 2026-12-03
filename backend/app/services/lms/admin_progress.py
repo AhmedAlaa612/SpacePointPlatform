@@ -301,10 +301,16 @@ async def mission_progress_all(db: AsyncSession, *, mission_id: uuid.UUID) -> di
         )
     }
 
-    # Per-step completion for every attempt on this mission, so the row can
-    # show where each student actually is rather than only that they haven't
-    # finished. Empty for mission kinds with no step model.
-    steps_by_attempt = await design_steps_for_attempts(db, [a.id for a in attempts])
+    from app.services.missions.step_registry import analytics_steps_for_kind
+    from app.services.missions.step_runtime import compute_attempt_runtime_map
+
+    if mission.kind in ("drone", "rocketlab"):
+        runtime_map = await compute_attempt_runtime_map(db, [a.id for a in attempts])
+        steps_by_attempt = {aid: (rt.get("steps") or {}) for aid, rt in runtime_map.items()}
+        labels_for_mission = [(s.key, s.label) for s in analytics_steps_for_kind(mission.kind)]
+    else:
+        steps_by_attempt = await design_steps_for_attempts(db, [a.id for a in attempts])
+        labels_for_mission = DESIGN_STEP_LABELS
 
     rows = []
     for uid, group in by_user.items():
@@ -314,13 +320,10 @@ async def mission_progress_all(db: AsyncSession, *, mission_id: uuid.UUID) -> di
         attempt = best_attempt(group)
         contact = contacts_by_id.get(user.contact_id) if user.contact_id else None
         org = orgs_by_id.get(contact.organization_id) if contact and contact.organization_id else None
-        # The furthest-along attempt's steps, which is not always the
-        # best-scoring one — for a student still working, "how far did they
-        # ever get" is the question the table is being asked.
         step_sets = [steps_by_attempt[a.id] for a in group if a.id in steps_by_attempt]
         steps = max(
             step_sets,
-            key=lambda st: sum(1 for key, _ in DESIGN_STEP_LABELS if st.get(key)),
+            key=lambda st: sum(1 for key, _ in labels_for_mission if st.get(key)),
             default=None,
         )
         rows.append({
@@ -339,7 +342,7 @@ async def mission_progress_all(db: AsyncSession, *, mission_id: uuid.UUID) -> di
     return {
         "mission_id": mission_id,
         "mission_title": mission.title,
-        "step_labels": [{"key": key, "label": label} for key, label in DESIGN_STEP_LABELS],
+        "step_labels": [{"key": key, "label": label} for key, label in labels_for_mission],
         "has_steps": any(r["steps"] for r in rows),
         "rows": rows,
     }

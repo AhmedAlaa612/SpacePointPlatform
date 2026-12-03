@@ -11,7 +11,7 @@ import { ConfirmDialog } from "@/pages/admin/components/common"
 import { observerResetProgressApi, observerResetTeamApi, observerUnassignApi } from "@/api/lms"
 import { getStudentArcadeBestAttemptApi } from "@/api/arcade"
 import { ensureAbsoluteUrl } from "@/lib/utils"
-import { DesignRunDetail } from "./DesignRunDetail"
+import { MissionRunInspector } from "./MissionRunInspector"
 import { fetchMissionCatalog } from "@/api/missions"
 import type { ManagedAttempt } from "@/api/missions_manager"
 import {
@@ -29,11 +29,13 @@ import {
   getProgramProgressApi, getCohortProgramProgressApi, confirmChecklistItemApi, getAssignmentItemsApi,
   getMyReachableProgramsApi,
   downloadCohortItemsSubmissionsWorkbookApi, downloadProgramItemsSubmissionsWorkbookApi,
-  MISSION_STEP_KEYS,
+  stepLabelForAnyKind,
+  MULTI_STEP_MISSION_KINDS,
   type LmsProgram, type LmsProgramItem, type LmsProgramItemInput, type LmsProgramRosterRow, type LmsAssignmentItemDetail,
   type RosterMode,
 } from "@/api/lms_admin"
 import { ItemForm, ItemRow } from "./LmsChecklistAuthoring"
+import { CohortDroneMatchPanel } from "./CohortDroneMatchPanel"
 import { errorDetail } from "./LmsChecklistShared"
 
 interface MissionGroup {
@@ -207,7 +209,8 @@ export function CohortMissionsPanel({ cohortId, isStaff }: { cohortId: string; i
   const groups = groupByMission(missionItems)
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-3">
+      <CohortDroneMatchPanel cohortId={cohortId} readOnly={!isStaff} />
       {missionItems.length === 0 && <EmptyState title="No mission runs on this cohort's checklist" />}
       {groups.map((group) => {
         const isSingle = group.items.length === 1 && !group.items[0].mission_step_key
@@ -246,7 +249,7 @@ export function CohortMissionsPanel({ cohortId, isStaff }: { cohortId: string; i
                 <button onClick={() => setEditingId(item.id)} className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0">Edit</button>
                 <button onClick={() => void deleteItem(cohortId, item.id).then(invalidate)} className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 hover:bg-red-500/10 transition-colors shrink-0 cursor-pointer"><X size={14} /></button>
               </div>
-              {isExpanded && missionId && missionKind === "design" && (
+              {isExpanded && missionId && MULTI_STEP_MISSION_KINDS.has(missionKind ?? "") && (
                 <div className="p-3 border-t border-border flex flex-col gap-4 bg-background">
                   <div>
                     <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Steps included</div>
@@ -258,9 +261,9 @@ export function CohortMissionsPanel({ cohortId, isStaff }: { cohortId: string; i
                   </div>
                 </div>
               )}
-              {isExpanded && missionId && missionKind !== "design" && (
+              {isExpanded && missionId && !MULTI_STEP_MISSION_KINDS.has(missionKind ?? "") && (
                 <div className="p-3 border-t border-border text-xs text-muted-foreground bg-background">
-                  This is a {missionKind ?? "non-design"} mission — it has no build steps or gates to configure, those only apply to Design missions.
+                  No step gates configured for this mission kind.
                 </div>
               )}
               {isExpanded && !missionId && (
@@ -304,19 +307,19 @@ export function CohortMissionsPanel({ cohortId, isStaff }: { cohortId: string; i
                   ) : (
                     <div key={item.id} className="flex items-center gap-1 pr-2 border-b border-border/50 last:border-b-0">
                       <div className="flex-1 flex items-center gap-3 p-2.5 pl-10 text-left">
-                        <span className="text-sm text-foreground truncate">{item.title}</span>
+                        <span className="text-sm text-foreground">{item.title}</span>
                         {item.mission_step_key && (
-                          <span className="text-[10px] font-semibold uppercase text-muted-foreground border border-border rounded px-1.5 py-0.5 shrink-0">
-                            {MISSION_STEP_KEYS.find((s) => s.value === item.mission_step_key)?.label ?? item.mission_step_key}
+                          <span className="text-xs font-semibold text-muted-foreground border border-border rounded-[10px] px-2 py-0.5 shrink-0">
+                            {stepLabelForAnyKind(item.mission_step_key, item.mission_kind)}
                           </span>
                         )}
                       </div>
                       <button onClick={() => setEditingId(item.id)} className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0">Edit</button>
-                      <button onClick={() => void deleteItem(cohortId, item.id).then(invalidate)} className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 hover:bg-red-500/10 transition-colors shrink-0 cursor-pointer"><X size={14} /></button>
+                      <button onClick={() => void deleteItem(cohortId, item.id).then(invalidate)} className="p-1.5 rounded-[10px] text-muted-foreground hover:text-[#E11D48] hover:bg-[#FFE4E6] transition-colors shrink-0 cursor-pointer"><X size={14} /></button>
                     </div>
                   ),
                 )}
-                {missionId && missionKind === "design" && (
+                {missionId && MULTI_STEP_MISSION_KINDS.has(missionKind ?? "") && (
                   <div className="p-3 border-t border-border flex flex-col gap-4 bg-background">
                     <div>
                       <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Steps included</div>
@@ -328,9 +331,9 @@ export function CohortMissionsPanel({ cohortId, isStaff }: { cohortId: string; i
                     </div>
                   </div>
                 )}
-                {missionId && missionKind !== "design" && (
+                {missionId && !MULTI_STEP_MISSION_KINDS.has(missionKind ?? "") && (
                   <div className="p-3 border-t border-border text-xs text-muted-foreground bg-background">
-                    This is a {missionKind ?? "non-design"} mission — it has no build steps or gates to configure, those only apply to Design missions.
+                    No step gates configured for this mission kind.
                   </div>
                 )}
                 {!missionId && (
@@ -1208,12 +1211,7 @@ export function AssignmentItemRow({
   }, [item.submission_table_config, item.submitted_links])
 
   const isMissionRun = item.item_type === "mission_run" && !!item.mission_attempt_id
-  // DesignRunDetail replicates the Design wizard off a `Design` row that
-  // only a design-kind attempt ever has — a Ground Station (or any other
-  // non-design) run has no such row, so pointing it there just 404s
-  // ("Couldn't load this run's detail."). Those get a link to the same
-  // live console ops already can open from the Ground Station page.
-  const canViewRun = isMissionRun && item.mission_kind === "design"
+  const canViewRun = isMissionRun && MULTI_STEP_MISSION_KINDS.has(item.mission_kind ?? "")
   const canOpenConsole = isMissionRun && item.mission_kind === "ground_station"
   const isQuiz = item.item_type === "quiz"
   const isArcadeGame = item.item_type === "arcade_game"
@@ -1462,8 +1460,28 @@ export function AssignmentItemRow({
       </div>
 
       {canViewRun && showRun && (
-        <div className="mt-1 border-2 border-border rounded-xl bg-card p-2 shadow-lg">
-          <DesignRunDetail attemptId={item.mission_attempt_id as string} />
+        <div className="mt-1 border-2 border-border rounded-[10px] bg-card p-2">
+          <MissionRunInspector
+            attemptId={item.mission_attempt_id as string}
+            missionKind={item.mission_kind}
+          />
+        </div>
+      )}
+
+      {item.substeps && item.substeps.length > 0 && (
+        <div className="px-3 pb-2.5 flex flex-wrap gap-1.5">
+          {item.substeps.map((sub) => (
+            <span
+              key={sub.key}
+              className={`px-2 py-0.5 rounded-[10px] text-xs font-medium border ${
+                sub.done
+                  ? "bg-[#DCFCE7] dark:bg-[#15803D]/20 text-[#15803D] dark:text-[#16A34A] border-[#16A34A]/30"
+                  : "bg-muted text-muted-foreground border-border"
+              }`}
+            >
+              {sub.label}
+            </span>
+          ))}
         </div>
       )}
 
@@ -1853,8 +1871,8 @@ function ReviewAttemptRow({ attempt, cohortId, missionId }: { attempt: ManagedAt
         {showRun ? "Hide" : "View"} their mission run
       </button>
       {showRun && (
-        <div className="border border-border rounded-lg bg-card">
-          <DesignRunDetail attemptId={attempt.id} />
+        <div className="border border-border rounded-[10px] bg-card">
+          <MissionRunInspector attemptId={attempt.id} />
         </div>
       )}
       {/* Plain Pass/Fail hidden (2026-08-30 operator ask) — this mission

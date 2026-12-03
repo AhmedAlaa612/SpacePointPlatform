@@ -12,7 +12,16 @@ export interface MissionAdminOption {
 export const listMissionsAdminApi = () =>
   api.get<MissionAdminOption[]>("/missions/admin").then((r) => r.data);
 
-export type MissionKind = "design" | "submission" | "quiz" | "checklist" | "operate" | "external";
+export type MissionKind =
+  | "design"
+  | "rocketlab"
+  | "drone"
+  | "submission"
+  | "quiz"
+  | "checklist"
+  | "operate"
+  | "external"
+  | "ground_station";
 export type MissionStatus = "draft" | "in_review" | "published" | "archived";
 export type MissionAccessMode = "open" | "invite";
 

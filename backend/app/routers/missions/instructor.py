@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import get_current_active_user, require_instructor_missions
 from app.db.session import get_db
 from app.models.missions.design import Design
+from app.models.missions.drone import DroneBenchRun
 from app.models.missions.mission import Mission, MissionAttempt, MissionVariant
 from app.models.missions.step_selection import MissionStepSelection
 from app.models.team import Team
@@ -33,11 +34,14 @@ from app.schemas.missions_admin import MissionAttemptAdminOut, MissionAttemptOve
 from app.schemas.missions_design import DesignStateOut
 from app.schemas.missions_instructor import (
     DesignStepSelectionOut, DesignStepSelectionsOut, DesignStepSelectionUpdateIn,
-    InstructorCohortOut, MissionStepGateOut, MissionStepGateUpdateIn,
+    InstructorCohortOut, MissionStepGateOut, MissionStepGateUpdateIn, MissionSubStepMetaOut,
 )
-from app.services.lms.admin_progress import DESIGN_STEP_LABELS, DESIGN_STEP_PREREQS, DOWNLINK_STEP_DEPS, cohort_progress_grid
+from app.services.lms.admin_progress import DOWNLINK_STEP_DEPS, cohort_progress_grid
 from app.services.missions.cohort_access import instructor_cohort_ids, require_cohort_access
 from app.services.missions.gating import set_step_gate, step_gates_for_mission
+from app.services.missions.step_registry import (
+    MULTI_STEP_KINDS, gateable_steps_for_kind, selectable_prereqs_for_kind, steps_for_kind,
+)
 from app.services.missions.step_selection import clear_selected_steps, selected_steps_for_cohort_mission, set_selected_steps
 from app.routers.missions.design import design_state_out
 from app.services.missions.attempts import override_attempt_outcome
@@ -88,19 +92,15 @@ async def cohort_progress(
     return grid
 
 
-async def _require_design_mission(db: AsyncSession, mission_id: uuid.UUID) -> Mission:
-    """Steps/gates (`MissionStepSelection`/`MissionStepGate`) are Design-
-    mission machinery only — every endpoint below serves the same
-    hardcoded `DESIGN_STEP_LABELS` catalog regardless of which mission_id
-    is passed, so without this check a non-design mission (e.g. a
-    `submission`/`checklist`-kind ops mission added to a program's
-    Missions tab) would silently get served the Design mission's own
-    step list instead of a real 404/400."""
+async def _require_multi_step_mission(db: AsyncSession, mission_id: uuid.UUID) -> Mission:
+    """Steps/gates (`MissionStepSelection`/`MissionStepGate`) apply to multi-step
+    missions (`design`, `rocketlab`, `drone`) and resolve their step catalog
+    from `step_registry.py`."""
     mission = await db.get(Mission, mission_id)
     if mission is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Mission not found")
-    if mission.kind != "design":
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Step gating only applies to design missions")
+    if mission.kind not in MULTI_STEP_KINDS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Step gating only applies to multi-step missions")
     return mission
 
 
@@ -110,10 +110,10 @@ async def get_step_gates(
     db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     await require_cohort_access(db, cohort_id=cohort_id, user=current)
-    await _require_design_mission(db, mission_id)
+    mission = await _require_multi_step_mission(db, mission_id)
     gates = await step_gates_for_mission(db, cohort_id=cohort_id, mission_id=mission_id)
     out = []
-    for key, label in DESIGN_STEP_LABELS:
+    for key, label in gateable_steps_for_kind(mission.kind):
         gate = gates.get(key)
         updated_by_name = None
         if gate is not None and gate.updated_by is not None:
@@ -134,32 +134,50 @@ async def put_step_gate(
     db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     await require_cohort_access(db, cohort_id=cohort_id, user=current)
-    await _require_design_mission(db, mission_id)
-    if step_key not in dict(DESIGN_STEP_LABELS):
+    mission = await _require_multi_step_mission(db, mission_id)
+    labels_by_key = dict(gateable_steps_for_kind(mission.kind))
+    if step_key not in labels_by_key:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Unknown step")
     gate = await set_step_gate(
         db, cohort_id=cohort_id, mission_id=mission_id, step_key=step_key,
         is_unlocked=body.is_unlocked, updated_by=current.id,
     )
     await db.commit()
-    label = dict(DESIGN_STEP_LABELS)[step_key]
+    label = labels_by_key[step_key]
     return MissionStepGateOut(
         step_key=step_key, label=label, is_unlocked=gate.is_unlocked,
         updated_at=gate.updated_at, updated_by_name=current.full_name,
     )
 
 
-def _step_selections_out(included: set[str], *, is_default: bool) -> DesignStepSelectionsOut:
-    steps = [
-        DesignStepSelectionOut(
-            step_key=key, label=label, included=(key in included),
-            prereqs=list(DESIGN_STEP_PREREQS.get(key, ())),
+def _step_selections_out(kind: str, included: set[str], *, is_default: bool) -> DesignStepSelectionsOut:
+    prereqs_map = selectable_prereqs_for_kind(kind)
+    steps = []
+    for sdef in steps_for_kind(kind):
+        if kind == "design" and not sdef.gateable:
+            continue
+        if sdef.key == "downlink":
+            continue
+        steps.append(
+            DesignStepSelectionOut(
+                step_key=sdef.key,
+                label=sdef.label,
+                included=(sdef.key in included),
+                prereqs=list(prereqs_map.get(sdef.key, ())),
+                substeps=[
+                    MissionSubStepMetaOut(key=sub.key, label=sub.label, optional=sub.optional)
+                    for sub in sdef.substeps
+                ],
+            )
         )
-        for key, label in DESIGN_STEP_LABELS if key != "downlink"
-    ]
+    if kind == "design":
+        return DesignStepSelectionsOut(
+            is_default=is_default, mission_kind=kind, steps=steps,
+            downlink_deps=sorted(DOWNLINK_STEP_DEPS), downlink_included=DOWNLINK_STEP_DEPS <= included,
+        )
     return DesignStepSelectionsOut(
-        is_default=is_default, steps=steps,
-        downlink_deps=sorted(DOWNLINK_STEP_DEPS), downlink_included=DOWNLINK_STEP_DEPS <= included,
+        is_default=is_default, mission_kind=kind, steps=steps,
+        downlink_deps=[], downlink_included=False,
     )
 
 
@@ -169,14 +187,16 @@ async def get_step_selection(
     db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     await require_cohort_access(db, cohort_id=cohort_id, user=current)
-    await _require_design_mission(db, mission_id)
+    mission = await _require_multi_step_mission(db, mission_id)
     has_rows = (await db.execute(
         select(MissionStepSelection.step_key).where(
             MissionStepSelection.cohort_id == cohort_id, MissionStepSelection.mission_id == mission_id,
         ).limit(1)
     )).scalar_one_or_none() is not None
-    included = await selected_steps_for_cohort_mission(db, cohort_id=cohort_id, mission_id=mission_id)
-    return _step_selections_out(included, is_default=not has_rows)
+    included = await selected_steps_for_cohort_mission(
+        db, cohort_id=cohort_id, mission_id=mission_id, kind=mission.kind,
+    )
+    return _step_selections_out(mission.kind, included, is_default=not has_rows)
 
 
 @router.put("/cohorts/{cohort_id}/missions/{mission_id}/steps", response_model=DesignStepSelectionsOut)
@@ -185,12 +205,13 @@ async def put_step_selection(
     db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     await require_cohort_access(db, cohort_id=cohort_id, user=current)
-    await _require_design_mission(db, mission_id)
+    mission = await _require_multi_step_mission(db, mission_id)
     included = await set_selected_steps(
-        db, cohort_id=cohort_id, mission_id=mission_id, step_keys=body.step_keys, created_by=current.id,
+        db, cohort_id=cohort_id, mission_id=mission_id, step_keys=body.step_keys,
+        created_by=current.id, kind=mission.kind,
     )
     await db.commit()
-    return _step_selections_out(included, is_default=False)
+    return _step_selections_out(mission.kind, included, is_default=False)
 
 
 @router.delete("/cohorts/{cohort_id}/missions/{mission_id}/steps", response_model=DesignStepSelectionsOut)
@@ -199,11 +220,13 @@ async def delete_step_selection(
     db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
     await require_cohort_access(db, cohort_id=cohort_id, user=current)
-    await _require_design_mission(db, mission_id)
+    mission = await _require_multi_step_mission(db, mission_id)
     await clear_selected_steps(db, cohort_id=cohort_id, mission_id=mission_id)
     await db.commit()
-    included = await selected_steps_for_cohort_mission(db, cohort_id=cohort_id, mission_id=mission_id)
-    return _step_selections_out(included, is_default=True)
+    included = await selected_steps_for_cohort_mission(
+        db, cohort_id=cohort_id, mission_id=mission_id, kind=mission.kind,
+    )
+    return _step_selections_out(mission.kind, included, is_default=True)
 
 
 async def _attempt_admin_out(db: AsyncSession, attempt: MissionAttempt) -> MissionAttemptAdminOut:
@@ -310,3 +333,38 @@ async def attempt_design_detail(
     if design is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="This student hasn't started their design yet")
     return await design_state_out(db, attempt=attempt, design=design)
+
+
+@router.get("/attempts/{attempt_id}/drone-detail", response_model=None)
+async def attempt_drone_detail(
+    attempt_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
+):
+    """Read-only Drone Bench run inspector for ops/instructors."""
+    from app.routers.missions.drone import build_drone_state_out
+
+    attempt = await db.get(MissionAttempt, attempt_id)
+    if attempt is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Attempt not found")
+    await _require_attempt_access(db, attempt=attempt, current=current)
+    run = (await db.execute(select(DroneBenchRun).where(DroneBenchRun.attempt_id == attempt.id))).scalars().first()
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="This student hasn't started their drone bench yet")
+    return await build_drone_state_out(db, attempt=attempt, run=run)
+
+
+@router.get("/attempts/{attempt_id}/rocketlab-detail", response_model=None)
+async def attempt_rocketlab_detail(
+    attempt_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
+):
+    """Read-only RocketLab run inspector for ops/instructors."""
+    from app.models.missions.rocketlab import RocketLabRun
+    from app.routers.missions.rocketlab import build_rocketlab_state_out
+
+    attempt = await db.get(MissionAttempt, attempt_id)
+    if attempt is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Attempt not found")
+    await _require_attempt_access(db, attempt=attempt, current=current)
+    run = (await db.execute(select(RocketLabRun).where(RocketLabRun.attempt_id == attempt.id))).scalars().first()
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="This student hasn't started their RocketLab mission yet")
+    return await build_rocketlab_state_out(db, attempt=attempt, run=run)

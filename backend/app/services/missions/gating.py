@@ -52,21 +52,27 @@ async def set_step_gate(
     return gate
 
 
-async def gate_map_for_attempt(db: AsyncSession, *, attempt: MissionAttempt) -> dict[str, bool]:
-    """step_key -> is_unlocked, for every step, for the student-facing
-    wizard (`DesignStateOut.step_gates`). An attempt with no cohort_id
-    (self-service, outside any workshop) is never gated — everything reads
-    `True`. Otherwise a missing row also reads `True` — gating is an
-    opt-in restriction a cohort's instructor applies, not a default-locked
-    system; only an explicit `is_unlocked=False` row locks a step."""
-    from app.services.lms.admin_progress import DESIGN_STEP_LABELS
+async def gate_map_for_attempt(
+    db: AsyncSession, *, attempt: MissionAttempt, mission_kind: str | None = None,
+) -> dict[str, bool]:
+    """step_key -> is_unlocked, for every gateable step of the mission's kind."""
+    from app.models.missions.mission import Mission
+    from app.services.missions.step_registry import gateable_steps_for_kind
 
+    kind = mission_kind
+    if kind is None:
+        mission = await db.get(Mission, attempt.mission_id)
+        kind = mission.kind if mission else "design"
+
+    step_labels = gateable_steps_for_kind(kind)
+    if not step_labels:
+        return {}
     if attempt.cohort_id is None:
-        return {key: True for key, _ in DESIGN_STEP_LABELS}
+        return {key: True for key, _ in step_labels}
     gates = await step_gates_for_mission(db, cohort_id=attempt.cohort_id, mission_id=attempt.mission_id)
     return {
         key: (gates[key].is_unlocked if key in gates else True)
-        for key, _ in DESIGN_STEP_LABELS
+        for key, _ in step_labels
     }
 
 

@@ -724,9 +724,9 @@ export interface LmsProgramChecklistItem {
   updated_by_name: string | null;
   updated_at: string | null;
   // ── Roadmap board (2026-09) ────────────────────────────────────────────
-  /** Which single Madar design phase a `mission_run` tile targets — null
-   * means the whole mission. One of MISSION_STEP_KEYS (lib/roadmap.ts). */
+  /** Which phase/step a `mission_run` tile targets — null means whole mission. */
   mission_step_key: string | null;
+  substeps?: { key: string; label: string; optional: boolean; done: boolean }[];
   gated: boolean;
   guideline_kind: "pdf" | "link" | "video" | null;
   guideline_url: string | null;

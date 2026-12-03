@@ -121,6 +121,14 @@ async def mission_catalog(db: AsyncSession = Depends(get_db), current: User = De
     return out
 
 
+@router.get("/steps-catalog")
+async def mission_steps_catalog(current: User = Depends(get_current_active_user)):
+    """Canonical Step -> Sub-step catalog for design, rocketlab, and drone missions."""
+    from app.services.missions.step_registry import serialized_step_catalog
+
+    return serialized_step_catalog()
+
+
 @router.get("/graph", response_model=list[MissionGraphNodeOut])
 async def mission_graph(db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user)):
     """The constellation view's data — every open mission plus its

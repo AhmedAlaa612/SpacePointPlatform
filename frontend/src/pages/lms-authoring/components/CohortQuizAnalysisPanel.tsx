@@ -296,7 +296,7 @@ export function CohortQuizAnalysisPanel({ cohortId }: { cohortId: string }) {
           title="Individual items completion rate"
           action={
             indBottleneck ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-[10px] bg-[#FFE4E6] dark:bg-[#BE123C]/20 text-[#E11D48] border border-[#E11D48]/30">
                 <AlertTriangle size={13} />
                 Bottleneck: {indBottleneck.title} (-{indBottleneck.dropPct}%)
               </span>
@@ -311,16 +311,18 @@ export function CohortQuizAnalysisPanel({ cohortId }: { cohortId: string }) {
         <MissionsBlock missions={individualMissions} isDark={isDark} />
       )}
 
-      {!hasQuizData || !analysis ? (
-        <EmptyState
-          title={
-            rosterMode === "observer"
-              ? "No observer quiz submissions yet"
-              : rosterMode === "all"
-              ? "No quiz submissions yet"
-              : "No student quiz submissions yet"
-          }
-        />
+      {(!hasQuizData || !analysis) ? (
+        individualMissions.length === 0 ? (
+          <EmptyState
+            title={
+              rosterMode === "observer"
+                ? "No observer quiz submissions yet"
+                : rosterMode === "all"
+                ? "No quiz submissions yet"
+                : "No student quiz submissions yet"
+            }
+          />
+        ) : null
       ) : (
         <>
 

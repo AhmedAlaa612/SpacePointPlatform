@@ -463,8 +463,13 @@ function DrawerBody({
   return (
     <>
       <div className="flex items-center justify-between gap-2">
-        <div className="text-xs font-bold uppercase tracking-[0.06em] text-primary truncate">
-          {item.checkpoint_label ?? "Task"} · {item.item_type === "mission_run" && item.mission_step_key ? MISSION_STEP_LABELS[item.mission_step_key as MissionStepKey] : "Step"}
+        <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-[0.06em] text-primary">
+          <span>{item.checkpoint_label ?? "Task"}</span>
+          {item.item_type === "mission_run" && item.mission_step_key && (
+            <span className="px-2 py-0.5 rounded-[10px] bg-primary/10 text-primary">
+              {MISSION_STEP_LABELS[item.mission_step_key as MissionStepKey] ?? item.mission_step_key}
+            </span>
+          )}
         </div>
         <button
           type="button"
@@ -574,20 +579,49 @@ function DrawerBody({
 
       {/* Mission shortcut — always allows students to click and view their mission */}
       {item.item_type === "mission_run" && !isPoster && (
-        <button
-          type="button"
-          onClick={() => {
-            if (!item.mission_attempt_id && item.scope === "team" && !teamName) return;
-            doWork();
-          }}
-          disabled={item.scope === "team" && !teamName}
-          className="flex items-center justify-between gap-3 rounded-xl ring-1 ring-border p-4 text-left hover:bg-foreground/5 transition-colors cursor-pointer disabled:opacity-50"
-        >
-          <span className="text-base font-semibold text-foreground">
-            {teamFinalLocked || frozen ? "Go to Mission (View only)" : "Go to Mission"}
-          </span>
-          <ExternalLink size={17} className="text-muted-foreground shrink-0" />
-        </button>
+        <div className="flex flex-col gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              if (!item.mission_attempt_id && item.scope === "team" && !teamName) return;
+              doWork();
+            }}
+            disabled={item.scope === "team" && !teamName}
+            className="flex items-center justify-between gap-3 rounded-[10px] ring-1 ring-border p-4 text-left hover:bg-foreground/5 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <span className="text-base font-semibold text-foreground">{workLabel}</span>
+            <ExternalLink size={17} className="text-muted-foreground shrink-0" />
+          </button>
+
+          {item.substeps && item.substeps.length > 0 && (
+            <div className="rounded-[10px] border border-border bg-muted/20 p-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between text-xs font-semibold text-foreground">
+                <span>Sub-steps</span>
+                <span className="font-mono text-muted-foreground">
+                  {item.substeps.filter((s) => s.done).length}/{item.substeps.length}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {item.substeps.map((sub) => (
+                  <div
+                    key={sub.key}
+                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[10px] text-xs border ${
+                      sub.done
+                        ? "bg-[#DCFCE7] dark:bg-[#15803D]/20 text-[#15803D] dark:text-[#16A34A] border-[#16A34A]/30"
+                        : "bg-background text-foreground border-border"
+                    }`}
+                  >
+                    <span>
+                      {sub.label}
+                      {sub.optional ? " (Optional)" : ""}
+                    </span>
+                    {sub.done && <Check size={13} className="shrink-0" />}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
       {/* The item itself — what it actually is, distinct from its guide. */}
@@ -1457,6 +1491,16 @@ export function TaskDrawer({
         to: `/learn/missions/design/${target.attemptId}`,
         search: { ...(target.phase ? { phase: target.phase } : {}), program: assignmentId } as never,
       });
+    } else if (target.kind === "drone") {
+      void navigate({
+        to: `/learn/missions/drone/${target.attemptId}`,
+        search: { ...(target.step ? { step: target.step } : {}), program: assignmentId } as never,
+      });
+    } else if (target.kind === "rocketlab") {
+      void navigate({
+        to: `/learn/missions/rocketlab/${target.attemptId}`,
+        search: { ...(target.step ? { step: target.step } : {}), program: assignmentId } as never,
+      });
     } else if (target.kind === "operate") void navigate({ to: `/learn/missions/operate/${target.attemptId}` });
     else if (target.kind === "mission") void navigate({ to: `/learn/missions/${target.missionId}` });
     else if (target.kind === "quiz") void navigate({ to: `/learn/checklists/${assignmentId}/quiz/${target.itemId}` });
@@ -1525,7 +1569,9 @@ export function TaskDrawer({
 
   const workLabel =
     target.kind === "course" ? "Open the course" :
-    target.kind === "design" ? (isViewOnly ? `View Mission in Madar${item.mission_step_key ? ` · ${MISSION_STEP_LABELS[item.mission_step_key as MissionStepKey]}` : ""}` : `Open Madar${item.mission_step_key ? ` · ${MISSION_STEP_LABELS[item.mission_step_key as MissionStepKey]}` : ""}`) :
+    target.kind === "design" ? (isViewOnly ? "View Mission in Madar" : "Open Madar") :
+    target.kind === "drone" ? (isViewOnly ? "View Drone Bench" : "Open Drone Bench") :
+    target.kind === "rocketlab" ? (isViewOnly ? "View RocketLab" : "Open RocketLab") :
     target.kind === "operate" ? (isViewOnly ? "View Mission" : "Open the mission") :
     target.kind === "mission" ? (isViewOnly ? "View Mission" : "Open the mission") :
     target.kind === "quiz" ? (done ? "View results" : "Start the quiz") :

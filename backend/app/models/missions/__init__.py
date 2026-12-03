@@ -34,6 +34,13 @@ from app.models.missions.design import (
     DesignPowerBudgetEntry,
 )
 from app.models.missions.assignment import MissionAssignment
+from app.models.missions.drone import (
+    DroneBenchRun,
+    DroneFlightLog,
+    DroneSoccerMatch,
+    DroneSoccerMatchPlayer,
+)
+from app.models.missions.rocketlab import RocketLabFlightRun, RocketLabRun
 from app.models.missions.gate import MissionStepGate
 from app.models.missions.step_selection import MissionStepSelection
 from app.models.missions.manager import MissionManager
@@ -56,6 +63,12 @@ __all__ = [
     "MissionAssignment",
     "MissionStepGate",
     "MissionStepSelection",
+    "DroneBenchRun",
+    "DroneFlightLog",
+    "DroneSoccerMatch",
+    "DroneSoccerMatchPlayer",
+    "RocketLabRun",
+    "RocketLabFlightRun",
     "Design",
     "DesignComponent",
     "DesignComponentLibrary",

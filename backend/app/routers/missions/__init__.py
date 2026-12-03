@@ -18,6 +18,9 @@ from fastapi import APIRouter
 
 from app.routers.missions.admin import read_router as admin_read_router, router as admin_router
 from app.routers.missions.design import router as design_router
+from app.routers.missions.drone import router as drone_router
+from app.routers.missions.drone_matches import router as drone_matches_router
+from app.routers.missions.rocketlab import router as rocketlab_router
 from app.routers.missions.instructor import router as instructor_router
 from app.routers.missions.library import router as library_router
 from app.routers.missions.manager import router as manager_router
@@ -29,6 +32,9 @@ router = APIRouter()
 router.include_router(admin_router)
 router.include_router(admin_read_router)
 router.include_router(design_router)
+router.include_router(drone_matches_router)
+router.include_router(drone_router)
+router.include_router(rocketlab_router)
 router.include_router(library_router)
 router.include_router(operate_router)
 router.include_router(proposals_router)

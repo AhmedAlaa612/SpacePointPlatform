@@ -612,6 +612,38 @@ async def attempt_design_detail(attempt_id: uuid.UUID, db: AsyncSession = Depend
     return await design_state_out(db, attempt=attempt, design=design)
 
 
+@router.get("/attempts/{attempt_id}/drone-detail", response_model=None)
+async def admin_attempt_drone_detail(
+    attempt_id: uuid.UUID, db: AsyncSession = Depends(get_db), _: User = Depends(require_lms_content),
+):
+    from app.models.missions.drone import DroneBenchRun
+    from app.routers.missions.drone import build_drone_state_out
+
+    attempt = await db.get(MissionAttempt, attempt_id)
+    if attempt is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Attempt not found")
+    run = (await db.execute(select(DroneBenchRun).where(DroneBenchRun.attempt_id == attempt.id))).scalars().first()
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="This student hasn't started their drone bench yet")
+    return await build_drone_state_out(db, attempt=attempt, run=run)
+
+
+@router.get("/attempts/{attempt_id}/rocketlab-detail", response_model=None)
+async def admin_attempt_rocketlab_detail(
+    attempt_id: uuid.UUID, db: AsyncSession = Depends(get_db), _: User = Depends(require_lms_content),
+):
+    from app.models.missions.rocketlab import RocketLabRun
+    from app.routers.missions.rocketlab import build_rocketlab_state_out
+
+    attempt = await db.get(MissionAttempt, attempt_id)
+    if attempt is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Attempt not found")
+    run = (await db.execute(select(RocketLabRun).where(RocketLabRun.attempt_id == attempt.id))).scalars().first()
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="This student hasn't started their RocketLab mission yet")
+    return await build_rocketlab_state_out(db, attempt=attempt, run=run)
+
+
 # ── cohort-scoped run assignment (2026-08-21, LMS Program redesign) ─────────
 
 @router.post("/attempts/assign", response_model=MissionAttemptAdminOut, status_code=status.HTTP_201_CREATED)

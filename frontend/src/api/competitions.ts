@@ -253,8 +253,13 @@ export interface CompetitionSubmissionItem {
 export interface CompetitionMissionRun {
   mission_id: string
   title: string
+  mission_kind?: string | null
   attempt_id: string | null
   status: string
+  steps_done?: number
+  steps_total?: number
+  substeps_done?: number
+  substeps_total?: number
 }
 
 export interface CompetitionImportRow {
@@ -901,17 +906,27 @@ export interface CompetitionAnalyticsItem {
   pct: number
 }
 
+export interface CompetitionMissionSubStepFunnel {
+  substep_key: string
+  label: string
+  completed_count: number
+  pct: number
+  optional?: boolean
+}
+
 export interface CompetitionMissionStepFunnel {
   step_key: string
   label: string
   confirmed_count: number
   pct: number
   dropoff_from_prev_pct?: number
+  substeps?: CompetitionMissionSubStepFunnel[]
 }
 
 export interface CompetitionAnalyticsMission {
   mission_id: string
   title: string
+  mission_kind?: string | null
   scope: "team" | "individual"
   total: number
   passed: number

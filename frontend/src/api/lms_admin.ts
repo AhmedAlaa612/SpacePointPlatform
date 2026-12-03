@@ -552,18 +552,74 @@ export interface LmsProgramItem {
  * still has them) even though the client asked to hide them from this
  * competition's roadmap — that's done by simply not authoring items for
  * them, not by removing them from the vocabulary. */
-export const MISSION_STEP_KEYS: { value: string; label: string }[] = [
-  { value: "setup", label: "Name the mission" },
-  { value: "components", label: "Components" },
-  { value: "conops", label: "CONOPS" },
-  { value: "power_budget", label: "Power budget" },
-  { value: "mass_budget", label: "Mass budget" },
-  { value: "data_budget", label: "Data budget" },
-  { value: "link_budget", label: "Link budget" },
-  { value: "cost_budget", label: "Cost budget" },
-  { value: "report", label: "Report" },
-  { value: "poster", label: "Mission poster" },
+export interface MissionStepOption {
+  value: string;
+  label: string;
+}
+
+export const MULTI_STEP_MISSION_KINDS = new Set(["design", "rocketlab", "drone"]);
+
+export const MISSION_STEPS_BY_KIND: Record<string, MissionStepOption[]> = {
+  design: [
+    { value: "setup", label: "Name the mission" },
+    { value: "components", label: "Components" },
+    { value: "conops", label: "CONOPS" },
+    { value: "power_budget", label: "Power budget" },
+    { value: "mass_budget", label: "Mass budget" },
+    { value: "data_budget", label: "Data budget" },
+    { value: "link_budget", label: "Link budget" },
+    { value: "cost_budget", label: "Cost budget" },
+    { value: "report", label: "Report" },
+    { value: "poster", label: "Mission poster" },
+  ],
+  rocketlab: [
+    { value: "basics", label: "Rocketry Basics" },
+    { value: "dynamics", label: "Aircraft vs Rocket" },
+    { value: "propulsion_lab", label: "Propulsion Lab" },
+    { value: "engines_vehicles", label: "Engines & Vehicles" },
+    { value: "vehicle_design", label: "Vehicle Design & Sims" },
+    { value: "flight_campaign", label: "Flight Campaign & Analysis" },
+    { value: "r2s", label: "Race 2 Space Motor Bench" },
+  ],
+  drone: [
+    { value: "basics", label: "Drone Foundations" },
+    { value: "electrical", label: "Electrical & Wiring" },
+    { value: "pcb", label: "PCB Design" },
+    { value: "mechanical", label: "Mechanical & Frame" },
+    { value: "software", label: "Flight Software" },
+    { value: "flight_lab", label: "Flight Lab & Drone Soccer" },
+  ],
+};
+
+export const MISSION_STEP_KEYS: MissionStepOption[] = [
+  ...MISSION_STEPS_BY_KIND.design,
+  ...MISSION_STEPS_BY_KIND.rocketlab.map((s) => ({
+    value: s.value,
+    label: `RocketLab: ${s.label}`,
+  })),
+  ...MISSION_STEPS_BY_KIND.drone.map((s) => ({
+    value: s.value,
+    label: `Drone: ${s.label}`,
+  })),
 ];
+
+export function stepOptionsForMissionKind(kind: string | null | undefined): MissionStepOption[] {
+  if (!kind) return [];
+  return MISSION_STEPS_BY_KIND[kind] ?? [];
+}
+
+export function stepLabelForAnyKind(stepKey: string | null | undefined, kind?: string | null): string {
+  if (!stepKey) return "";
+  if (kind && MISSION_STEPS_BY_KIND[kind]) {
+    const found = MISSION_STEPS_BY_KIND[kind].find((s) => s.value === stepKey);
+    if (found) return found.label;
+  }
+  for (const list of Object.values(MISSION_STEPS_BY_KIND)) {
+    const found = list.find((s) => s.value === stepKey);
+    if (found) return found.label;
+  }
+  return stepKey;
+}
 
 export interface LmsProgramItemInput {
   item_type: LmsProgramItemType;
@@ -931,6 +987,7 @@ export interface LmsAssignmentItemDetail {
   confirmed_by_user_id: string | null;
   mission_step_key?: string | null;
   mission_kind: string | null;
+  substeps?: { key: string; label: string; optional: boolean; done: boolean }[];
 }
 
 export const getAssignmentItemsApi = (cohortId: string, assignmentId: string) =>

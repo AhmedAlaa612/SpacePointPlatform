@@ -532,6 +532,13 @@ class LmsSubmissionLinkLabel(BaseModel):
     field_type: Literal["text", "link"] = "link"
 
 
+class LmsMissionSubStepOut(BaseModel):
+    key: str
+    label: str
+    optional: bool = False
+    done: bool = False
+
+
 class LmsProgramChecklistItemOut(BaseModel):
     id: UUID
     position: int
@@ -611,6 +618,7 @@ class LmsProgramChecklistItemOut(BaseModel):
     # Which single Madar design phase a `mission_run` tile targets — NULL
     # means the whole mission (see LmsProgramItem.mission_step_key).
     mission_step_key: str | None = None
+    substeps: list[LmsMissionSubStepOut] = []
     gated: bool = False
     guideline_kind: str | None = None
     # A YouTube/Vimeo `video` guideline resolves straight into guideline_url

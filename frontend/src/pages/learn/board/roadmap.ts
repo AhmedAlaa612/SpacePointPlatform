@@ -70,11 +70,13 @@ export function tileState(item: LmsProgramChecklistItem): TileState {
   return "live";
 }
 
-/** Every Madar design-phase key a `mission_run` item's `mission_step_key`
- * can carry — mirrors the backend's MISSION_STEP_KEYS. */
+/** Every phase/step key a `mission_run` item's `mission_step_key`
+ * can carry across Madar (design), RocketLab, and Drone Bench. */
 export const MISSION_STEP_KEYS = [
   "setup", "components", "conops", "power_budget",
   "mass_budget", "data_budget", "link_budget", "cost_budget", "report", "poster",
+  "basics", "dynamics", "propulsion_lab", "engines_vehicles", "vehicle_design", "flight_campaign", "r2s",
+  "electrical", "pcb", "mechanical", "software", "flight_lab",
 ] as const;
 export type MissionStepKey = (typeof MISSION_STEP_KEYS)[number];
 
@@ -83,11 +85,22 @@ export const MISSION_STEP_LABELS: Record<MissionStepKey, string> = {
   power_budget: "Power budget", mass_budget: "Mass budget",
   data_budget: "Data budget", link_budget: "Link budget", cost_budget: "Cost budget",
   report: "Report", poster: "Mission poster",
+  basics: "Basics",
+  dynamics: "Aircraft vs Rocket",
+  propulsion_lab: "Propulsion Lab",
+  engines_vehicles: "Engines & Vehicles",
+  vehicle_design: "Vehicle Design",
+  flight_campaign: "Flight Campaign",
+  r2s: "Race 2 Space",
+  electrical: "Electrical",
+  pcb: "PCB Design",
+  mechanical: "Mechanical",
+  software: "Software",
+  flight_lab: "Flight Lab",
 };
 
 /** mission_step_key → DesignMissionPage's own tab `value` — the board
- * tile's deep link target (`?phase=<tab>`). Everything is 1:1 except the
- * renamed budget tabs and `report` → `dashboard`. */
+ * tile's deep link target (`?phase=<tab>`). */
 export function stepKeyToDesignTab(stepKey: string): string {
   const map: Record<string, string> = {
     power_budget: "power", mass_budget: "mass", report: "dashboard", poster: "poster",
@@ -99,6 +112,9 @@ export const STEP_ICON: Record<MissionStepKey, LucideIcon> = {
   setup: Target, components: Cpu, conops: Layout, power_budget: BatteryCharging,
   mass_budget: Scale, data_budget: FileText,
   link_budget: Link2, cost_budget: FileText, report: ClipboardList, poster: Image,
+  basics: BookOpen, dynamics: Rocket, propulsion_lab: BatteryCharging,
+  engines_vehicles: Cpu, vehicle_design: Layout, flight_campaign: Target, r2s: ClipboardList,
+  electrical: BatteryCharging, pcb: Cpu, mechanical: Scale, software: FileText, flight_lab: Gamepad2,
 };
 
 const ITEM_TYPE_ICON: Record<LmsProgramChecklistItem["item_type"], LucideIcon> = {
@@ -286,6 +302,8 @@ export type NavTarget =
   | { kind: "course"; courseId: string }
   | { kind: "book"; bookId: string; editionId?: string; profile?: string; chapter?: string; itemId: string }
   | { kind: "design"; attemptId: string; phase?: string }
+  | { kind: "drone"; attemptId: string; step?: string }
+  | { kind: "rocketlab"; attemptId: string; step?: string }
   | { kind: "operate"; attemptId: string }
   | { kind: "mission"; missionId: string }
   | { kind: "external"; url: string }
@@ -326,6 +344,20 @@ export function navTargetFor(item: LmsProgramChecklistItem): NavTarget {
         return {
           kind: "design", attemptId: item.mission_attempt_id,
           phase: item.mission_step_key ? stepKeyToDesignTab(item.mission_step_key) : undefined,
+        };
+      }
+      if (item.mission_kind === "drone") {
+        return {
+          kind: "drone",
+          attemptId: item.mission_attempt_id,
+          step: item.mission_step_key ?? undefined,
+        };
+      }
+      if (item.mission_kind === "rocketlab") {
+        return {
+          kind: "rocketlab",
+          attemptId: item.mission_attempt_id,
+          step: item.mission_step_key ?? undefined,
         };
       }
       if (item.mission_kind === "operate") return { kind: "operate", attemptId: item.mission_attempt_id };

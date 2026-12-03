@@ -30,11 +30,11 @@ import {
   uploadLmsProgramItemPdfApi, deleteLmsProgramItemPdfApi,
   uploadLmsProgramItemGuidelineVideoApi, deleteLmsProgramItemGuidelineVideoApi,
   getLmsProgramItemGuidelineVideoUrlApi, getLmsProgramItemPdfUrlApi,
-  MISSION_STEP_KEYS,
+  stepLabelForAnyKind, stepOptionsForMissionKind, MULTI_STEP_MISSION_KINDS,
   type LmsProgram, type LmsProgramItem, type LmsProgramItemInput, type LmsProgramItemType,
   type LmsProgramItemLinkLabel,
 } from "@/api/lms_admin"
-import { errorDetail, toDatetimeLocalValue, itemToInput, ITEM_TYPES, TEAM_SCOPABLE_TYPES, ITEM_TYPE_META, PHASE_PICKER_KEYS } from "./LmsChecklistShared"
+import { errorDetail, toDatetimeLocalValue, itemToInput, ITEM_TYPES, TEAM_SCOPABLE_TYPES, ITEM_TYPE_META } from "./LmsChecklistShared"
 
 /** Authoring-side preview for an uploaded guideline video — the same
  * resolve-fresh-on-open posture the Library/training players already use.
@@ -848,7 +848,7 @@ export function ItemRow({
             {item.gated && <span className="text-[10px] font-semibold uppercase text-primary border border-primary/30 bg-primary/5 rounded px-1.5 py-0.5">gated</span>}
             {item.mission_step_key && (
               <span className="text-[10px] font-semibold uppercase text-muted-foreground border border-border rounded px-1.5 py-0.5">
-                {MISSION_STEP_KEYS.find((s) => s.value === item.mission_step_key)?.label ?? item.mission_step_key}
+                {stepLabelForAnyKind(item.mission_step_key, item.mission_kind)}
               </span>
             )}
             {item.guideline_kind && (
@@ -1160,38 +1160,27 @@ export function ItemForm({
     setSessionLocation(session.effective_location_name ?? "")
   }
 
-  // Falls back to `initial.mission_kind` (already known from the list this
-  // item came from) rather than only `selectedMission?.kind` — the
-  // `missions-admin-full` query can still be loading (or briefly fail) when
-  // an existing item's Save is clicked, and `selectedMission` would then be
-  // `undefined` for a mission that's actually still Design, silently
-  // wiping a correctly-set `missionStepKey` down at line ~810 below.
-  const isDesignMission = itemType === "mission_run" && (selectedMission
-    ? selectedMission.kind === "design"
-    : initial?.mission_id === missionId && initial?.mission_kind === "design")
+  const resolvedMissionKind = selectedMission
+    ? selectedMission.kind
+    : initial?.mission_id === missionId
+      ? initial?.mission_kind ?? null
+      : null
+  const isMultiStepMission = itemType === "mission_run" && !!resolvedMissionKind && MULTI_STEP_MISSION_KINDS.has(resolvedMissionKind)
+  const kindStepOptions = stepOptionsForMissionKind(resolvedMissionKind)
 
-  // Cohort-scoped step selection: when authoring on a concrete cohort,
-  // only offer the steps actually included in that cohort's run for this
-  // mission (e.g. cost_budget shows iff included). `setup`/`report` have
-  // no selection row — completion is inferred — so they're always
-  // offered. Without cohort context (program template) the full
-  // vocabulary is offered.
   const { data: stepSelection } = useQuery({
     queryKey: ["instructor-step-selection", cohortId, missionId],
     queryFn: () => instructorStepSelectionApi(cohortId as string, missionId),
-    enabled: isDesignMission && !!cohortId && !!missionId,
+    enabled: isMultiStepMission && !!cohortId && !!missionId,
   })
   const phaseOptions = (() => {
-    if (!stepSelection) return PHASE_PICKER_KEYS
+    if (!stepSelection) return kindStepOptions
     const included = new Set(stepSelection.steps.filter((s) => s.included).map((s) => s.step_key))
-    const filtered = PHASE_PICKER_KEYS.filter((s) =>
+    const filtered = kindStepOptions.filter((s) =>
       s.value === "setup" || s.value === "report" || included.has(s.value),
     )
-    // Never strand an existing value: if the item already points at a
-    // step that's since been excluded, keep it visible so saving doesn't
-    // silently wipe it.
     if (missionStepKey && !filtered.some((s) => s.value === missionStepKey)) {
-      const existing = PHASE_PICKER_KEYS.find((s) => s.value === missionStepKey)
+      const existing = kindStepOptions.find((s) => s.value === missionStepKey)
       if (existing) return [...filtered, existing]
     }
     return filtered
@@ -1290,7 +1279,7 @@ export function ItemForm({
         session_location: itemType === "session" ? (sessionLocation.trim() || null) : null,
         session_meeting_url: itemType === "session" ? (sessionMeetingUrl.trim() || null) : null,
         cohort_quiz_template_id: itemType === "quiz" ? cohortQuizTemplateId : null,
-        mission_step_key: isDesignMission && missionStepKey ? missionStepKey : null,
+        mission_step_key: isMultiStepMission && missionStepKey ? missionStepKey : null,
         gated: (isCheckpoint || itemType === "team_setup") ? false : gated,
         guideline_kind: isCheckpoint ? null : guidelineKind || null,
         guideline_url: isCheckpoint ? null : guidelineKind === "link" ? (guidelineUrl.trim() || null)
@@ -1562,7 +1551,7 @@ export function ItemForm({
       {itemType === "mission_run" && (
         <>
           <select
-            value={missionId} onChange={(e) => { setMissionId(e.target.value); setVariantId("") }}
+            value={missionId} onChange={(e) => { setMissionId(e.target.value); setVariantId(""); setMissionStepKey("") }}
             className={`${inputCls} cursor-pointer`}
           >
             <option value="">Select a mission…</option>
@@ -1574,17 +1563,13 @@ export function ItemForm({
               {selectedMission.variants.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
             </select>
           )}
-          {isDesignMission && (
+          {isMultiStepMission && (
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-muted-foreground">Which part of the mission?</label>
+              <label className="text-xs font-medium text-muted-foreground">Mission step</label>
               <select value={missionStepKey} onChange={(e) => setMissionStepKey(e.target.value)} className={`${inputCls} cursor-pointer`}>
                 <option value="">Whole mission</option>
                 {phaseOptions.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
-              <span className="text-[11px] text-muted-foreground">
-                A specific phase deep-links straight into that step of Madar and clears once it's valid there — you
-                can still add the full mission as its own step too.
-              </span>
             </div>
           )}
         </>

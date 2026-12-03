@@ -388,16 +388,16 @@ class CompetitionSubmissionItemOut(BaseModel):
 
 
 class CompetitionMissionRunOut(BaseModel):
-    """One team-scoped design mission run (Phase 3, 2026-09) — grouped by
-    mission_id, since a run can be split into several checklist steps that
-    all share one MissionAttempt. `attempt_id` is null until the team has
-    one (e.g. not assigned to the checklist yet); `status` is
-    `"not_started"` in that case, otherwise the attempt's own status
-    (in_progress/submitted/passed/failed)."""
+    """One team-scoped multi-step mission run — grouped by mission_id."""
     mission_id: UUID
     title: str
+    mission_kind: str | None = None
     attempt_id: UUID | None = None
     status: str
+    steps_done: int = 0
+    steps_total: int = 0
+    substeps_done: int = 0
+    substeps_total: int = 0
 
 
 class CompetitionJudgeCohortOut(BaseModel):
@@ -705,17 +705,27 @@ class CompetitionAnalyticsItemOut(BaseModel):
     pct: int
 
 
+class CompetitionMissionSubStepFunnelOut(BaseModel):
+    substep_key: str
+    label: str
+    completed_count: int
+    pct: int
+    optional: bool = False
+
+
 class CompetitionMissionStepFunnelOut(BaseModel):
     step_key: str
     label: str
     confirmed_count: int
     pct: int
     dropoff_from_prev_pct: int = 0
+    substeps: list[CompetitionMissionSubStepFunnelOut] = []
 
 
 class CompetitionAnalyticsMissionOut(BaseModel):
     mission_id: UUID
     title: str
+    mission_kind: str | None = None
     scope: Literal["team", "individual"]
     total: int
     passed: int

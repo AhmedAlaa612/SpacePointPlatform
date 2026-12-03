@@ -32,18 +32,26 @@ class MissionStepGateUpdateIn(BaseModel):
     is_unlocked: bool
 
 
+class MissionSubStepMetaOut(BaseModel):
+    key: str
+    label: str
+    optional: bool = False
+
+
 class DesignStepSelectionOut(BaseModel):
     step_key: str
     label: str
     included: bool
     prereqs: list[str]  # direct prereqs only — the frontend derives its own closures from this
+    substeps: list[MissionSubStepMetaOut] = []
 
 
 class DesignStepSelectionsOut(BaseModel):
     is_default: bool  # True = no rows persisted, cohort uses every step
+    mission_kind: str = "design"
     steps: list[DesignStepSelectionOut]
-    downlink_deps: list[str]
-    downlink_included: bool
+    downlink_deps: list[str] = []
+    downlink_included: bool = False
 
 
 class DesignStepSelectionUpdateIn(BaseModel):
