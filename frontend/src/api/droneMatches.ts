@@ -59,6 +59,11 @@ export async function joinDroneMatchApi(
   return data;
 }
 
+export async function leaveDroneMatchApi(matchId: string): Promise<DroneMatchOut> {
+  const { data } = await api.post<DroneMatchOut>(`/missions/drone/matches/${matchId}/leave`);
+  return data;
+}
+
 export async function startDroneMatchApi(matchId: string): Promise<DroneMatchOut> {
   const { data } = await api.post<DroneMatchOut>(`/missions/drone/matches/${matchId}/start`);
   return data;

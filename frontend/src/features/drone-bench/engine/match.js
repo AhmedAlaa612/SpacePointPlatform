@@ -41,6 +41,10 @@ export class MatchClient {
     if (this.dead) return; this.room = r; this.code = code;
     this.unsub = r.onPeers(ch => { this.peers = ch.peers; this.onPeers(); }, () => { this.state = "none"; this.emit(); });
     this.presence(); this.startLoop(); this.emit(); }
+  async leaveRoom() { if (this.unsub) { this.unsub(); this.unsub = null; }
+    if (this.room?.leaveRoom) { try { await this.room.leaveRoom(); } catch (e) {} }
+    else if (this.room && this.room !== this.lobby) { try { await this.room.leave(); } catch (e) {} }
+    this.room = null; this.code = ""; this.host = null; this.hostData = null; this.counted = {}; this.flightMid = null; this.peers = []; this.remote.clear(); this.err = ""; this.emit(); }
   destroy() { this.dead = true; clearInterval(this.timer); if (this.unsub) this.unsub(); if (this.room && this.room !== this.lobby) this.room.leave().catch(() => {}); else if (this.room) this.room.presence({ v: null, fly: null, host: null }).catch(() => {}); }
   set(patch) { Object.assign(this.s, patch); if (patch.nick != null) this.s.nick = String(patch.nick).slice(0, 24); this.presence(); this.emit(); }
   setDesign(c) { this.design = c ? { m: Math.round(c.mass), l: c.legal ? 1 : 0, tw: +c.tw.toFixed(1) } : null; this.presence(); }

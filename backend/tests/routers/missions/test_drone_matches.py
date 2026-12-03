@@ -167,6 +167,18 @@ async def test_drone_soccer_match_lifecycle_and_flight_log(db, client):
     assert j2.status_code == 200
     assert len(j2.json()["players"]) == 2
 
+    # Leave removes only the leaving pilot, then rejoin restores them on the chosen side
+    lv = await client.post(f"/missions/drone/matches/{match_id}/leave", headers=_headers(s2))
+    assert lv.status_code == 200
+    assert [p["callsign"] for p in lv.json()["players"]] == ["Falcon-1"]
+    rj = await client.post(
+        f"/missions/drone/matches/{match_id}/join",
+        headers=_headers(s2),
+        json={"side": "B", "role": "D", "callsign": "Shield-2"},
+    )
+    assert rj.status_code == 200
+    assert len(rj.json()["players"]) == 2
+
     # 4. Instructor starts match -> live
     start_res = await client.post(f"/missions/drone/matches/{match_id}/start", headers=_headers(staff))
     assert start_res.status_code == 200

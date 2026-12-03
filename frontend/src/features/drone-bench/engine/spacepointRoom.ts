@@ -2,6 +2,7 @@ import {
   createDroneMatchWs,
   getDroneMatchByCodeApi,
   joinDroneMatchApi,
+  leaveDroneMatchApi,
   listCohortDroneMatchesApi,
   scoreDroneMatchGoalApi,
   type DroneMatchOut,
@@ -53,6 +54,8 @@ export function createSpacePointMatchRoom({
           kind: "viewer",
           presence: {
             v: 1,
+            nick: "Ops",
+            spectator: true,
             host: {
               since: 1,
               id: activeMatch.id,
@@ -165,6 +168,19 @@ export function createSpacePointMatchRoom({
         if (ws) {
           ws.close();
           ws = null;
+        }
+      },
+      leaveRoom: async () => {
+        const matchId = activeMatch && activeMatch.status !== "over" ? activeMatch.id : null;
+        activeMatch = null;
+        poseMap.clear();
+        if (ws) {
+          ws.close();
+          ws = null;
+        }
+        emitPeers();
+        if (matchId) {
+          await leaveDroneMatchApi(matchId).catch(() => {});
         }
       },
       peers: () => buildPeers(),

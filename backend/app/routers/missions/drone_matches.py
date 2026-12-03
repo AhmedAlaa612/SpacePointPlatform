@@ -303,6 +303,37 @@ async def join_drone_match(
     return out
 
 
+@router.post("/{match_id}/leave", response_model=DroneMatchOut)
+async def leave_drone_match(
+    match_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+    realtime_redis: redis.Redis | None = Depends(get_realtime_redis_dep),
+):
+    """Remove the current pilot from a match roster and broadcast the update."""
+    match = await db.get(DroneSoccerMatch, match_id)
+    if match is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Match not found")
+
+    player = (
+        await db.execute(
+            select(DroneSoccerMatchPlayer).where(
+                DroneSoccerMatchPlayer.match_id == match.id,
+                DroneSoccerMatchPlayer.user_id == current_user.id,
+            )
+        )
+    ).scalars().first()
+    if player is not None:
+        await db.delete(player)
+        await db.commit()
+
+    out = await _match_out(db, match)
+    await publish_drone_match_event(
+        realtime_redis, match.id, "roster_update", out.model_dump(mode="json")
+    )
+    return out
+
+
 @router.post("/{match_id}/start", response_model=DroneMatchOut)
 async def start_drone_match(
     match_id: uuid.UUID,
