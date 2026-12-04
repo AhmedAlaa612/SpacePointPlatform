@@ -271,3 +271,133 @@ async def test_rocketlab_progression_and_analytics(db, client):
     assert an_res.status_code == 200
     missions = an_res.json()["missions"]
     assert any(m["mission_id"] == str(mission.id) and m["mission_kind"] == "rocketlab" and m["passed"] == 1 for m in missions)
+
+
+@pytest.mark.asyncio
+async def test_checklist_edit_reconciles_stale_mission_attempt_and_returns_program_id(db, client):
+    admin = User(
+        id=uuid.uuid4(),
+        full_name="Ops Admin",
+        email=f"admin-{uuid.uuid4().hex[:8]}@example.com",
+        password_hash="x",
+        roles=["admin"],
+        status="active",
+    )
+    db.add(admin)
+    await db.flush()
+
+    cohort = await _cohort(db)
+    student = await _student(db, cohort_id=cohort.id)
+    rocket_mission, rocket_variant = await _create_rocket_mission(db, creator_id=admin.id)
+
+    drone_mission = Mission(
+        id=uuid.uuid4(),
+        title="Drone Bench",
+        slug=f"drone-{uuid.uuid4().hex[:6]}",
+        summary="Drone mission",
+        description="Drone bench",
+        kind="drone",
+        track="embedded",
+        status="published",
+        access_mode="open",
+        team_policy="either",
+        authored_by=admin.id,
+    )
+    db.add(drone_mission)
+    await db.flush()
+    drone_variant = MissionVariant(
+        id=uuid.uuid4(), mission_id=drone_mission.id, label="Standard", points=300, position=1, config={},
+    )
+    db.add(drone_variant)
+    await db.flush()
+
+    lms_prog = LmsProgram(id=uuid.uuid4(), program_id=cohort.program_id, name="Aero Checklist")
+    db.add(lms_prog)
+    await db.flush()
+
+    item = LmsProgramItem(
+        id=uuid.uuid4(),
+        owner_type="program",
+        owner_id=lms_prog.id,
+        position=1,
+        item_type="mission_run",
+        title="Step 1",
+        scope="individual",
+        mission_id=drone_mission.id,
+        variant_id=drone_variant.id,
+        mission_step_key="basics",
+    )
+    db.add(item)
+    await db.flush()
+
+    assignment = LmsProgramAssignment(
+        id=uuid.uuid4(),
+        user_id=student.id,
+        lms_program_id=lms_prog.id,
+        cohort_id=cohort.id,
+    )
+    db.add(assignment)
+    await db.flush()
+
+    drone_attempt = MissionAttempt(
+        id=uuid.uuid4(),
+        mission_id=drone_mission.id,
+        variant_id=drone_variant.id,
+        user_id=student.id,
+        cohort_id=cohort.id,
+        status="in_progress",
+    )
+    db.add(drone_attempt)
+    await db.flush()
+
+    prog = LmsProgramItemProgress(
+        id=uuid.uuid4(),
+        assignment_id=assignment.id,
+        item_id=item.id,
+        mission_attempt_id=drone_attempt.id,
+    )
+    db.add(prog)
+    await db.commit()
+
+    # 1. Editing the checklist item from Drone -> RocketLab reconciles progress.mission_attempt_id
+    upd = await client.patch(
+        f"/lms/admin/programs/{lms_prog.id}/items/{item.id}",
+        json={
+            "item_type": "mission_run",
+            "title": "Rocket Foundations",
+            "scope": "individual",
+            "mission_id": str(rocket_mission.id),
+            "variant_id": str(rocket_variant.id),
+            "mission_step_key": "basics",
+            "gated": False,
+            "optional": False,
+        },
+        headers=_headers(admin),
+    )
+    assert upd.status_code == 200, upd.text
+    await db.refresh(prog)
+    assert prog.mission_attempt_id is not None
+    assert prog.mission_attempt_id != drone_attempt.id
+
+    state_res = await client.get(
+        f"/missions/rocketlab/attempts/{prog.mission_attempt_id}",
+        headers=_headers(student),
+    )
+    assert state_res.status_code == 200
+    assert state_res.json()["program_assignment_id"] == str(assignment.id)
+
+    # 2. Simulate an already-corrupted legacy row (RocketLab item still pointing to drone_attempt) -> JIT heals
+    prog.mission_attempt_id = drone_attempt.id
+    await db.commit()
+
+    cl = await client.get(f"/lms/programs/{assignment.id}", headers=_headers(student))
+    assert cl.status_code == 200, cl.text
+    healed_id = cl.json()["items"][0]["mission_attempt_id"]
+    assert healed_id is not None
+    assert healed_id != str(drone_attempt.id)
+
+    healed_state = await client.get(
+        f"/missions/rocketlab/attempts/{healed_id}",
+        headers=_headers(student),
+    )
+    assert healed_state.status_code == 200

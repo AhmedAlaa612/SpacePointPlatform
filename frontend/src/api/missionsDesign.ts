@@ -312,6 +312,7 @@ export interface DesignState {
   poster_url: string | null;
   /** True when the team's final submissions are locked. */
   team_final_locked?: boolean;
+  program_assignment_id?: string | null;
 }
 
 /** The 4-prompt guided objective, concatenated into one `design_objective`

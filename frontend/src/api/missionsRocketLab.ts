@@ -50,6 +50,7 @@ export interface RocketLabState {
   frozen_steps: string[];
   flight_runs: RocketLabFlightRun[];
   updated_at: string | null;
+  program_assignment_id?: string | null;
 }
 
 export interface RocketLabBriefing {

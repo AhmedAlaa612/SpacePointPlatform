@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearch, useNavigate, Link } from "@tanstack/react-router";
 import { isAxiosError } from "axios";
-import { AlertTriangle, Box, CheckCircle2, ChevronRight, Clock, FileText, Layers, Lock, Minus, Orbit, Pencil, Plus, Rocket, Search, ShoppingCart, Trash2, XCircle, Zap } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Box, CheckCircle2, ChevronRight, Clock, FileText, Layers, Lock, Minus, Orbit, Pencil, Plus, Rocket, Search, ShoppingCart, Trash2, XCircle, Zap } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -188,8 +188,9 @@ export default function DesignMissionPage() {
   // mirroring DesignBriefingPage's own ?variant=/?team= write-back pattern.
   const setOpenPhase = useCallback((next: string | null) => {
     setOpenPhaseState(next);
-    void navigate({ search: { phase: next ?? undefined, program: search.program } as never, replace: true });
-  }, [navigate, search.program]);
+    const prog = search.program || state?.program_assignment_id || undefined;
+    void navigate({ search: { phase: next ?? undefined, program: prog } as never, replace: true });
+  }, [navigate, search.program, state?.program_assignment_id]);
   const [handbook, setHandbook] = useState<DesignHandbook | null>(null);
   const [confirmingTab, setConfirmingTab] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState("");
@@ -254,6 +255,7 @@ export default function DesignMissionPage() {
   if (error) return <div className="mx-auto max-w-[1100px] px-5 py-10"><p className="text-sm text-destructive">{error}</p></div>;
   if (!state) return <div className="mx-auto max-w-[1100px] px-5 py-10"><p className="text-sm text-muted-foreground">Loading...</p></div>;
 
+  const programAssignmentId = search.program || state?.program_assignment_id || "";
   const passed = state.attempt_status === "passed";
   // 2026-08-17 — compositional step scope: excluded steps are removed from
   // the wizard entirely, not just blocked (contrast with gate/needs
@@ -275,10 +277,22 @@ export default function DesignMissionPage() {
           screen. Printing doesn't respect that stacking trick, so without
           this the "Print report" button printed the whole page (board,
           sidebar, poster) around the actual report. */}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground print:hidden">
-        <Link to="/learn/missions" className="text-primary hover:opacity-80">Missions</Link>
-        <ChevronRight className="size-3.5" />
-        <span className="text-foreground">{state.design_name || "My CubeSat"}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground print:hidden">
+        <div className="flex items-center gap-2">
+          <Link to="/learn/missions" className="text-primary hover:opacity-80">Missions</Link>
+          <ChevronRight className="size-3.5" />
+          <span className="text-foreground">{state.design_name || "My CubeSat"}</span>
+        </div>
+        {programAssignmentId && (
+          <Link
+            to="/learn/checklists/$assignmentId"
+            params={{ assignmentId: programAssignmentId }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground transition-colors"
+          >
+            <ArrowLeft className="size-3.5" />
+            <span>Back to program</span>
+          </Link>
+        )}
       </div>
 
       {state.team_final_locked && (
@@ -346,7 +360,7 @@ export default function DesignMissionPage() {
           onOpenChange={(open) => { if (!open) setCelebration(null); }}
           title={celebration?.title ?? ""}
           subtitle={celebration?.subtitle ?? ""}
-          assignmentId={search.program ?? ""}
+          assignmentId={programAssignmentId}
         />
       </div>
     </div>

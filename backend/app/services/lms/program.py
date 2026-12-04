@@ -948,6 +948,114 @@ async def resolve_course_titles_by_cohort(
     }
 
 
+async def program_assignment_id_for_attempt(
+    db: AsyncSession, *, attempt: MissionAttempt, user_id: uuid.UUID | None,
+) -> uuid.UUID | None:
+    """Resolve the caller's LMS checklist assignment id for a cohort-scoped attempt."""
+    target_uid = user_id or attempt.user_id
+    if attempt.cohort_id is None or target_uid is None:
+        return None
+    return await db.scalar(
+        select(LmsProgramAssignment.id).where(
+            LmsProgramAssignment.cohort_id == attempt.cohort_id,
+            LmsProgramAssignment.user_id == target_uid,
+        ).limit(1)
+    )
+
+
+async def reconcile_changed_mission_run_item(
+    db: AsyncSession, *, item: LmsProgramItem,
+) -> int:
+    """Clear stale `mission_attempt_id` pointers when a checklist item's
+    `item_type`, `scope`, or `mission_id` is edited, and re-wire progress rows
+    to an attempt belonging to the updated `item.mission_id`."""
+    repaired = 0
+    is_valid_mission = item.item_type == "mission_run" and item.mission_id is not None
+
+    # 1. Clean individual progress rows for this item.
+    ind_rows = (
+        await db.execute(
+            select(LmsProgramItemProgress, LmsProgramAssignment)
+            .join(LmsProgramAssignment, LmsProgramAssignment.id == LmsProgramItemProgress.assignment_id)
+            .where(LmsProgramItemProgress.item_id == item.id)
+        )
+    ).all()
+    if ind_rows:
+        attempt_ids = {p.mission_attempt_id for p, _ in ind_rows if p.mission_attempt_id is not None}
+        attempt_mission: dict[uuid.UUID, uuid.UUID] = {}
+        if attempt_ids:
+            attempt_mission = dict(
+                (await db.execute(
+                    select(MissionAttempt.id, MissionAttempt.mission_id)
+                    .where(MissionAttempt.id.in_(attempt_ids))
+                )).all()
+            )
+        for progress, assignment in ind_rows:
+            cur_aid = progress.mission_attempt_id
+            stale = (
+                not is_valid_mission
+                or item.scope == "team"
+                or (cur_aid is not None and attempt_mission.get(cur_aid) != item.mission_id)
+            )
+            if stale and cur_aid is not None:
+                progress.mission_attempt_id = None
+                progress.status = "pending"
+                progress.completed_at = None
+                cur_aid = None
+                repaired += 1
+            if is_valid_mission and item.scope != "team" and cur_aid is None and item.mission_id is not None:
+                sibling_aid = await _sibling_individual_attempt(
+                    db, assignment_id=assignment.id, mission_id=item.mission_id, exclude_item_id=item.id,
+                )
+                if sibling_aid is not None:
+                    progress.mission_attempt_id = sibling_aid
+                else:
+                    att = await assign_mission_run(
+                        db, mission_id=item.mission_id, user_id=assignment.user_id,
+                        cohort_id=assignment.cohort_id, variant_id=item.variant_id,
+                    )
+                    progress.mission_attempt_id = att.id
+                repaired += 1
+
+    # 2. Clean team progress rows for this item.
+    team_rows = (
+        await db.execute(
+            select(LmsProgramTeamItemProgress).where(LmsProgramTeamItemProgress.item_id == item.id)
+        )
+    ).scalars().all()
+    if team_rows:
+        t_attempt_ids = {tr.mission_attempt_id for tr in team_rows if tr.mission_attempt_id is not None}
+        t_attempt_mission: dict[uuid.UUID, uuid.UUID] = {}
+        if t_attempt_ids:
+            t_attempt_mission = dict(
+                (await db.execute(
+                    select(MissionAttempt.id, MissionAttempt.mission_id)
+                    .where(MissionAttempt.id.in_(t_attempt_ids))
+                )).all()
+            )
+        for tr in team_rows:
+            cur_aid = tr.mission_attempt_id
+            stale = (
+                not is_valid_mission
+                or item.scope != "team"
+                or (cur_aid is not None and t_attempt_mission.get(cur_aid) != item.mission_id)
+            )
+            if stale and cur_aid is not None:
+                tr.mission_attempt_id = None
+                tr.status = "pending"
+                tr.completed_at = None
+                repaired += 1
+            if is_valid_mission and item.scope == "team" and tr.mission_attempt_id is None and item.mission_id is not None:
+                team = await db.get(Team, tr.team_id)
+                rep_uid = await db.scalar(select(TeamMember.user_id).where(TeamMember.team_id == tr.team_id).limit(1))
+                if team is not None and team.cohort_id is not None and rep_uid is not None:
+                    if await _assign_team_mission_run(db, item=item, cohort_id=team.cohort_id, user_id=rep_uid):
+                        repaired += 1
+
+    await db.flush()
+    return repaired
+
+
 async def _sibling_individual_attempt(
     db: AsyncSession, *, assignment_id: uuid.UUID, mission_id: uuid.UUID, exclude_item_id: uuid.UUID,
 ) -> uuid.UUID | None:
@@ -1263,7 +1371,72 @@ async def sync_assignment_items(db: AsyncSession, *, assignment: LmsProgramAssig
                 team_attached += 1
 
     if not missing and not team_attached:
-        return 0
+        # Also self-heal any existing progress row whose mission_attempt_id belongs to a different mission
+        # (e.g. a checklist item edited from Drone -> RocketLab after initial provisioning).
+        repaired = 0
+        existing_pairs = await _assignment_items_and_progress(db, assignment.id)
+        existing_aids = {
+            p.mission_attempt_id
+            for i, p in existing_pairs
+            if i.item_type == "mission_run" and i.scope != "team" and i.mission_id and p.mission_attempt_id
+        }
+        attempt_mission = (
+            dict((await db.execute(
+                select(MissionAttempt.id, MissionAttempt.mission_id).where(MissionAttempt.id.in_(existing_aids))
+            )).all())
+            if existing_aids else {}
+        )
+        for item, progress in existing_pairs:
+            if (
+                item.item_type == "mission_run"
+                and item.scope != "team"
+                and item.mission_id is not None
+                and progress.mission_attempt_id is not None
+                and attempt_mission.get(progress.mission_attempt_id) != item.mission_id
+            ):
+                sibling_aid = await _sibling_individual_attempt(
+                    db, assignment_id=assignment.id, mission_id=item.mission_id, exclude_item_id=item.id,
+                )
+                if sibling_aid is not None:
+                    progress.mission_attempt_id = sibling_aid
+                else:
+                    attempt = await assign_mission_run(
+                        db, mission_id=item.mission_id, user_id=assignment.user_id,
+                        cohort_id=assignment.cohort_id, variant_id=item.variant_id,
+                    )
+                    progress.mission_attempt_id = attempt.id
+                progress.status = "pending"
+                progress.completed_at = None
+                repaired += 1
+        if team_run_items:
+            t = await team_for_cohort_member(db, cohort_id=assignment.cohort_id, user_id=assignment.user_id)
+            if t is not None:
+                tp_rows = (await db.execute(
+                    select(LmsProgramTeamItemProgress).where(
+                        LmsProgramTeamItemProgress.team_id == t.id,
+                        LmsProgramTeamItemProgress.item_id.in_([i.id for i in team_run_items]),
+                        LmsProgramTeamItemProgress.mission_attempt_id.isnot(None),
+                    )
+                )).scalars().all()
+                tp_aids = {r.mission_attempt_id for r in tp_rows if r.mission_attempt_id}
+                tp_amap = (
+                    dict((await db.execute(
+                        select(MissionAttempt.id, MissionAttempt.mission_id).where(MissionAttempt.id.in_(tp_aids))
+                    )).all())
+                    if tp_aids else {}
+                )
+                item_by_id = {i.id: i for i in team_run_items}
+                for tp in tp_rows:
+                    it = item_by_id.get(tp.item_id)
+                    if it is not None and tp.mission_attempt_id and tp_amap.get(tp.mission_attempt_id) != it.mission_id:
+                        tp.mission_attempt_id = None
+                        tp.status = "pending"
+                        tp.completed_at = None
+                        if await _assign_team_mission_run(db, item=it, cohort_id=assignment.cohort_id, user_id=assignment.user_id):
+                            repaired += 1
+        if repaired:
+            await db.flush()
+        return repaired
     await db.flush()
     if cohort is not None and cohort.status == "completed" and not cohort.keep_course_access_after_completion:
         from app.services.lms.ops_integration import revoke_completed_cohort_course_access
@@ -2148,7 +2321,48 @@ async def get_student_checklist(db: AsyncSession, *, assignment_id: uuid.UUID, u
                         if (wired_count or 0) < len(team_run_item_ids):
                             unwired_team_items = True
 
-                if missing_items or unwired_team_items:
+                ind_run_aids = {
+                    p.mission_attempt_id
+                    for item, p in pairs
+                    if item.item_type == "mission_run" and item.scope != "team" and item.mission_id and p.mission_attempt_id
+                }
+                stale_attempt_items = False
+                if ind_run_aids:
+                    ind_amap = dict((await db.execute(
+                        select(MissionAttempt.id, MissionAttempt.mission_id).where(MissionAttempt.id.in_(ind_run_aids))
+                    )).all())
+                    stale_attempt_items = any(
+                        item.item_type == "mission_run"
+                        and item.scope != "team"
+                        and item.mission_id is not None
+                        and p.mission_attempt_id is not None
+                        and ind_amap.get(p.mission_attempt_id) != item.mission_id
+                        for item, p in pairs
+                    )
+                if not stale_attempt_items and team is not None:
+                    tp_check_rows = (await db.execute(
+                        select(LmsProgramTeamItemProgress.item_id, LmsProgramTeamItemProgress.mission_attempt_id)
+                        .where(
+                            LmsProgramTeamItemProgress.team_id == team.id,
+                            LmsProgramTeamItemProgress.mission_attempt_id.isnot(None),
+                        )
+                    )).all()
+                    if tp_check_rows:
+                        tp_amap = dict((await db.execute(
+                            select(MissionAttempt.id, MissionAttempt.mission_id)
+                            .where(MissionAttempt.id.in_([aid for _, aid in tp_check_rows if aid]))
+                        )).all())
+                        item_map_by_id = {i.id: i for i in cohort_items}
+                        stale_attempt_items = any(
+                            (it := item_map_by_id.get(iid)) is not None
+                            and it.item_type == "mission_run"
+                            and it.scope == "team"
+                            and it.mission_id is not None
+                            and tp_amap.get(aid) != it.mission_id
+                            for iid, aid in tp_check_rows
+                        )
+
+                if missing_items or unwired_team_items or stale_attempt_items:
                     added = await sync_assignment_items(db, assignment=assignment)
                     if added > 0:
                         await db.commit()

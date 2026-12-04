@@ -576,6 +576,7 @@ class DesignStateOut(BaseModel):
     confirmed_steps: list[str] = []
     # True if the attempt's learner team has locked its final submissions (read-only view).
     team_final_locked: bool = False
+    program_assignment_id: UUID | None = None
 
 
 # ── Teaching surfaces (Design v2, 7D-4 / 7D-5) ──────────────────────────

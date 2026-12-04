@@ -38,6 +38,7 @@ export interface DroneRunState {
   frozen_steps: string[];
   flight_logs: DroneFlightLog[];
   updated_at: string | null;
+  program_assignment_id?: string | null;
 }
 
 export interface DroneBriefing {

@@ -66,6 +66,7 @@ class DroneRunStateOut(BaseModel):
     frozen_steps: list[str] = []
     flight_logs: list[DroneFlightLogOut] = []
     updated_at: datetime | None = None
+    program_assignment_id: UUID | None = None
 
 
 class DroneBriefingOut(BaseModel):

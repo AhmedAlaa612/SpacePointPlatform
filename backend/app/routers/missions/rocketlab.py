@@ -25,7 +25,11 @@ from app.schemas.missions_rocketlab import (
     RocketLabPatchIn,
     RocketLabStateOut,
 )
-from app.services.lms.program import team_final_locked_for_attempt, team_frozen_step_keys_for_attempt
+from app.services.lms.program import (
+    program_assignment_id_for_attempt,
+    team_final_locked_for_attempt,
+    team_frozen_step_keys_for_attempt,
+)
 from app.services.missions.gating import gate_map_for_attempt, require_step_unlocked
 from app.services.missions.step_registry import step_map_for_kind
 from app.services.missions.step_selection import selected_steps_for_attempt
@@ -48,7 +52,7 @@ async def _own_rocket_attempt(db: AsyncSession, attempt_id: uuid.UUID, user: Use
 
 
 async def build_rocketlab_state_out(
-    db: AsyncSession, *, attempt: MissionAttempt, run: RocketLabRun,
+    db: AsyncSession, *, attempt: MissionAttempt, run: RocketLabRun, viewer_user_id: uuid.UUID | None = None,
 ) -> RocketLabStateOut:
     runs = (
         await db.execute(
@@ -62,6 +66,9 @@ async def build_rocketlab_state_out(
     included_set = await selected_steps_for_attempt(db, attempt=attempt, kind="rocketlab")
     included = {k: (k in included_set) for k in step_map_for_kind("rocketlab")}
     frozen = sorted(await team_frozen_step_keys_for_attempt(db, attempt_id=attempt.id))
+    program_assignment_id = await program_assignment_id_for_attempt(
+        db, attempt=attempt, user_id=viewer_user_id,
+    )
     return RocketLabStateOut(
         id=run.id,
         attempt_id=attempt.id,
@@ -101,6 +108,7 @@ async def build_rocketlab_state_out(
             for r in runs
         ],
         updated_at=run.updated_at,
+        program_assignment_id=program_assignment_id,
     )
 
 
@@ -141,7 +149,7 @@ async def get_rocketlab_attempt_state(
     run = await ensure_rocketlab_run(db, attempt=attempt)
     await sync_and_evaluate_rocketlab_run(db, run=run)
     await db.commit()
-    return await build_rocketlab_state_out(db, attempt=attempt, run=run)
+    return await build_rocketlab_state_out(db, attempt=attempt, run=run, viewer_user_id=current.id)
 
 
 @router.patch("/attempts/{attempt_id}", response_model=RocketLabStateOut)
@@ -174,7 +182,7 @@ async def patch_rocketlab_attempt_state(
     run.updated_by = current.id
     await sync_and_evaluate_rocketlab_run(db, run=run)
     await db.commit()
-    return await build_rocketlab_state_out(db, attempt=attempt, run=run)
+    return await build_rocketlab_state_out(db, attempt=attempt, run=run, viewer_user_id=current.id)
 
 
 @router.post("/attempts/{attempt_id}/flights", response_model=RocketLabStateOut, status_code=status.HTTP_201_CREATED)
@@ -222,7 +230,7 @@ async def log_rocketlab_flight(
     run.updated_by = current.id
     await sync_and_evaluate_rocketlab_run(db, run=run)
     await db.commit()
-    return await build_rocketlab_state_out(db, attempt=attempt, run=run)
+    return await build_rocketlab_state_out(db, attempt=attempt, run=run, viewer_user_id=current.id)
 
 
 @router.post("/attempts/{attempt_id}/steps/{step_key}/confirm", response_model=RocketLabStateOut)
@@ -237,7 +245,7 @@ async def confirm_rocketlab_step_endpoint(
     attempt = await _own_rocket_attempt(db, attempt_id, current)
     run = await confirm_rocketlab_step(db, attempt=attempt, step_key=step_key)
     await db.commit()
-    return await build_rocketlab_state_out(db, attempt=attempt, run=run)
+    return await build_rocketlab_state_out(db, attempt=attempt, run=run, viewer_user_id=current.id)
 
 
 @router.post("/attempts/{attempt_id}/complete", response_model=RocketLabStateOut)

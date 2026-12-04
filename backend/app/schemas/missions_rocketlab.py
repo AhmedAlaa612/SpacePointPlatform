@@ -84,6 +84,7 @@ class RocketLabStateOut(BaseModel):
     frozen_steps: list[str] = []
     flight_runs: list[RocketLabFlightOut] = []
     updated_at: datetime | None = None
+    program_assignment_id: UUID | None = None
 
 
 class RocketLabBriefingOut(BaseModel):

@@ -25,7 +25,11 @@ from app.schemas.missions_drone import (
     DroneRunPatchIn,
     DroneRunStateOut,
 )
-from app.services.lms.program import team_final_locked_for_attempt, team_frozen_step_keys_for_attempt
+from app.services.lms.program import (
+    program_assignment_id_for_attempt,
+    team_final_locked_for_attempt,
+    team_frozen_step_keys_for_attempt,
+)
 from app.services.missions.gating import gate_map_for_attempt, require_step_unlocked
 from app.services.missions.step_registry import step_map_for_kind
 from app.services.missions.step_selection import selected_steps_for_attempt
@@ -47,7 +51,9 @@ async def _own_drone_attempt(db: AsyncSession, attempt_id: uuid.UUID, user: User
     return attempt
 
 
-async def build_drone_state_out(db: AsyncSession, *, attempt: MissionAttempt, run: DroneBenchRun) -> DroneRunStateOut:
+async def build_drone_state_out(
+    db: AsyncSession, *, attempt: MissionAttempt, run: DroneBenchRun, viewer_user_id: uuid.UUID | None = None,
+) -> DroneRunStateOut:
     logs = (
         await db.execute(
             select(DroneFlightLog).where(DroneFlightLog.run_id == run.id).order_by(DroneFlightLog.created_at.desc()).limit(60)
@@ -57,6 +63,9 @@ async def build_drone_state_out(db: AsyncSession, *, attempt: MissionAttempt, ru
     included_set = await selected_steps_for_attempt(db, attempt=attempt, kind="drone")
     included = {k: (k in included_set) for k in step_map_for_kind("drone")}
     frozen = sorted(await team_frozen_step_keys_for_attempt(db, attempt_id=attempt.id))
+    program_assignment_id = await program_assignment_id_for_attempt(
+        db, attempt=attempt, user_id=viewer_user_id,
+    )
     return DroneRunStateOut(
         id=run.id,
         attempt_id=attempt.id,
@@ -92,6 +101,7 @@ async def build_drone_state_out(db: AsyncSession, *, attempt: MissionAttempt, ru
             for l in logs
         ],
         updated_at=run.updated_at,
+        program_assignment_id=program_assignment_id,
     )
 
 
@@ -132,7 +142,7 @@ async def get_drone_attempt_state(
     run = await ensure_drone_run(db, attempt=attempt)
     await sync_and_evaluate_drone_run(db, run=run)
     await db.commit()
-    return await build_drone_state_out(db, attempt=attempt, run=run)
+    return await build_drone_state_out(db, attempt=attempt, run=run, viewer_user_id=current.id)
 
 
 @router.patch("/attempts/{attempt_id}", response_model=DroneRunStateOut)
@@ -168,7 +178,7 @@ async def patch_drone_attempt_state(
     run.updated_by = current.id
     await sync_and_evaluate_drone_run(db, run=run)
     await db.commit()
-    return await build_drone_state_out(db, attempt=attempt, run=run)
+    return await build_drone_state_out(db, attempt=attempt, run=run, viewer_user_id=current.id)
 
 
 @router.post("/attempts/{attempt_id}/flights", response_model=DroneRunStateOut, status_code=status.HTTP_201_CREATED)
@@ -214,7 +224,7 @@ async def log_drone_flight(
     run.updated_by = current.id
     await sync_and_evaluate_drone_run(db, run=run)
     await db.commit()
-    return await build_drone_state_out(db, attempt=attempt, run=run)
+    return await build_drone_state_out(db, attempt=attempt, run=run, viewer_user_id=current.id)
 
 
 @router.post("/attempts/{attempt_id}/steps/{step_key}/confirm", response_model=DroneRunStateOut)
@@ -229,7 +239,7 @@ async def confirm_drone_step_endpoint(
     attempt = await _own_drone_attempt(db, attempt_id, current)
     run = await confirm_drone_step(db, attempt=attempt, step_key=step_key)
     await db.commit()
-    return await build_drone_state_out(db, attempt=attempt, run=run)
+    return await build_drone_state_out(db, attempt=attempt, run=run, viewer_user_id=current.id)
 
 
 @router.post("/attempts/{attempt_id}/complete", response_model=DroneRunStateOut)

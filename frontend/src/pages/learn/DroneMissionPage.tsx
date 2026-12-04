@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { isAxiosError } from "axios";
-import { CheckCircle2, ChevronRight, Cpu, Lock } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ChevronRight, Cpu, Lock } from "lucide-react";
 import DroneBench from "@/features/drone-bench/DroneBench.jsx";
 import { DRONE_FIELD_GUIDE_CHAPTERS } from "@/features/drone-bench/droneGuideData";
 import { createSpacePointMatchRoom } from "@/features/drone-bench/engine/spacepointRoom";
@@ -280,6 +280,7 @@ export default function DroneMissionPage() {
     );
  }
 
+ const programAssignmentId = search.program || runState.program_assignment_id || "";
  const passed = runState.attempt_status === "passed";
  const initialStep = search.step || search.phase || runState.active_step || "basics";
 
@@ -315,12 +316,14 @@ export default function DroneMissionPage() {
               {runState.confirmed_steps.length} Confirmed
             </span>
           )}
-          {search.program && (
+          {programAssignmentId && (
             <Link
- to={`/learn/programs/${search.program}` as string}
- className="px-3 py-1 rounded-[10px] border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground"
+              to="/learn/checklists/$assignmentId"
+              params={{ assignmentId: programAssignmentId }}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[10px] border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground"
             >
- Program Board
+              <ArrowLeft className="size-3.5" />
+              <span>Back to program</span>
             </Link>
           )}
         </div>
@@ -374,7 +377,7 @@ export default function DroneMissionPage() {
  }}
  title={celebration?.title ?? ""}
  subtitle={celebration?.subtitle ?? ""}
- assignmentId={search.program ?? ""}
+ assignmentId={programAssignmentId}
       />
     </div>
   );

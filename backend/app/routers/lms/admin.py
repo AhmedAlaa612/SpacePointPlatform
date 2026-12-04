@@ -149,7 +149,8 @@ from app.services.lms import students as student_search_service
 from app.services.lms.program import (
     PROGRAM_ITEM_PDF_BUCKET, assign_lms_program, check_item_conflicts, effective_cohort_program_items,
     ensure_observer_team, fork_cohort_override,
-    guard_locked_submission_scope, item_out, items_out, next_position, renumber_program_items, reorder_program_items,
+    guard_locked_submission_scope, item_out, items_out, next_position, reconcile_changed_mission_run_item,
+    renumber_program_items, reorder_program_items,
     resolve_cohort_program, sync_cohort_assignments, sync_program_assignments, sync_team_mission_runs,
     validate_item_payload, validate_item_refs,
 )
@@ -2635,10 +2636,16 @@ async def update_lms_program_item(
     await validate_item_refs(db, body, require_active_quiz=False)
     await _assert_item_book_access(db, current, body)
     await check_item_conflicts(db, owner_type=owner_type, owner_id=owner_id, body=body, exclude_item_id=item.id)
+    prev_signature = (item.item_type, item.mission_id, item.scope)
     for field, value in body.model_dump(exclude={"position"}).items():
         setattr(item, field, value)
     if body.position is not None:
         item.position = body.position
+    if (
+        (item.item_type, item.mission_id, item.scope) != prev_signature
+        and (prev_signature[0] == "mission_run" or item.item_type == "mission_run")
+    ):
+        await reconcile_changed_mission_run_item(db, item=item)
     await db.commit()
     await db.refresh(item)
     return await item_out(db, item)
@@ -3301,10 +3308,16 @@ async def update_cohort_override_item(
     await validate_item_refs(db, body, require_active_quiz=False)
     await _assert_item_book_access(db, current, body)
     await check_item_conflicts(db, owner_type="cohort_override", owner_id=override.id, body=body, exclude_item_id=item.id)
+    prev_signature = (item.item_type, item.mission_id, item.scope)
     for field, value in body.model_dump(exclude={"position"}).items():
         setattr(item, field, value)
     if body.position is not None:
         item.position = body.position
+    if (
+        (item.item_type, item.mission_id, item.scope) != prev_signature
+        and (prev_signature[0] == "mission_run" or item.item_type == "mission_run")
+    ):
+        await reconcile_changed_mission_run_item(db, item=item)
     await db.commit()
     await db.refresh(item)
     return await item_out(db, item)
