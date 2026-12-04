@@ -1033,7 +1033,7 @@ function BasicsStep({ programs, program, cohort, onSaved, onFormChange }: {
         </div>
 
         {locationId && (
-          <div style={{ gridColumn: "span 2" }}>
+          <div className="col-span-1 sm:col-span-2">
             <BigField label="Warehouse (optional)">
               <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}
                 style={selectStyle} className="border border-border bg-background text-foreground focus:outline-none focus:border-primary transition-colors">
