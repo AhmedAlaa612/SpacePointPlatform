@@ -322,6 +322,7 @@ export default function WebsiteManagement({ initialTab = "general" }: { initialT
     mutationFn: (payload: WebsiteConfigUpdate) => updateWebsiteConfig(payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["website-config"] })
+      qc.invalidateQueries({ queryKey: ["public-website-config"] })
       toast.success("Website config saved — the public site updates immediately")
     },
     onError: (e: unknown) => {
