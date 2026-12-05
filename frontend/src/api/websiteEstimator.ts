@@ -301,7 +301,7 @@ export async function updateCaseStudyMapping(
   payload: {
     audience_groups: string[]
     mapped_program_slug: string | null
-    default_participants: number | null
+    default_participants?: number | null
   }
 ): Promise<void> {
   await api.put(`/admin/website/estimator/case-studies/${caseStudyId}/mapping`, payload)

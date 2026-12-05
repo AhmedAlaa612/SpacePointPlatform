@@ -1508,10 +1508,7 @@ function CaseStudyMappingTab() {
   })
 
   const [edits, setEdits] = useState<
-    Record<
-      string,
-      { audience_groups: string[]; mapped_program_slug: string; default_participants: number }
-    >
+    Record<string, { audience_groups: string[]; mapped_program_slug: string }>
   >({})
 
   const saveMap = useMutation({
@@ -1519,17 +1516,14 @@ function CaseStudyMappingTab() {
       id,
       audience_groups,
       mapped_program_slug,
-      default_participants,
     }: {
       id: string
       audience_groups: string[]
       mapped_program_slug: string | null
-      default_participants: number | null
     }) =>
       updateCaseStudyMapping(id, {
         audience_groups,
         mapped_program_slug,
-        default_participants,
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["website-case-studies"] })
@@ -1542,7 +1536,6 @@ function CaseStudyMappingTab() {
     edits[cs.id] ?? {
       audience_groups: cs.audience_groups ?? [],
       mapped_program_slug: cs.mapped_program_slug ?? "",
-      default_participants: cs.default_participants ?? 30,
     }
 
   const toggleGroup = (cs: WebsiteCaseStudy, slug: string) => {
@@ -1569,7 +1562,6 @@ function CaseStudyMappingTab() {
               <th className="px-4 py-3">Case Study</th>
               <th className="px-4 py-3">Shown To Audiences</th>
               <th className="px-4 py-3">Mapped Estimator Program</th>
-              <th className="px-4 py-3">Preset Size</th>
               <th className="px-4 py-3 text-right">Save</th>
             </tr>
           </thead>
@@ -1622,22 +1614,6 @@ function CaseStudyMappingTab() {
                       ))}
                     </select>
                   </td>
-                  <td className="px-4 py-3">
-                    <input
-                      type="number"
-                      value={st.default_participants}
-                      onChange={(e) =>
-                        setEdits((prev) => ({
-                          ...prev,
-                          [cs.id]: {
-                            ...st,
-                            default_participants: Number(e.target.value) || 30,
-                          },
-                        }))
-                      }
-                      className="h-9 w-24 px-3 bg-background border border-border rounded-[10px] text-sm text-foreground"
-                    />
-                  </td>
                   <td className="px-4 py-3 text-right">
                     <button
                       type="button"
@@ -1646,7 +1622,6 @@ function CaseStudyMappingTab() {
                           id: cs.id,
                           audience_groups: st.audience_groups,
                           mapped_program_slug: st.mapped_program_slug || null,
-                          default_participants: st.default_participants,
                         })
                       }
                       disabled={saveMap.isPending}
