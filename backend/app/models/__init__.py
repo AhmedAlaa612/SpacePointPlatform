@@ -46,6 +46,11 @@ from app.models.website_people import (  # noqa: F401  (Step 6 — people showca
 from app.models.website_event import MegaEvent, WebsiteEvent  # noqa: F401  (Step 8 — events & mega-events)
 from app.models.website_case_study import WebsiteCaseStudy  # noqa: F401  (Case Studies & Missions)
 from app.models.website_case_studies_header import WebsiteCaseStudiesHeader  # noqa: F401  (Case Studies Header Stats & Partners)
+from app.models.website_estimator import (  # noqa: F401  (Program & Quotation Estimator)
+    WebsiteAudienceGroup,
+    WebsiteEstimatorEvent,
+    WebsiteEstimatorProgram,
+)
 from app.models.website_policy import WebsitePolicy  # noqa: F401  (Policies & Legal Documents)
 from app.models import mentors  # noqa: F401  (Mentorship Platform — Satellite & Space Mentors)
 from app.models.booth import BoothEvent, BoothPhoto  # noqa: F401  (SpacePoint CubeSat Booth Events & Photos)

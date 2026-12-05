@@ -90,9 +90,10 @@ import {
 } from "@/api/websitePeople"
 import { WebsiteEventsPanel } from "./WebsiteEventsPanel"
 import { WebsiteCaseStudiesPanel } from "./WebsiteCaseStudiesPanel"
+import { WebsiteEstimatorPanel } from "./WebsiteEstimatorPanel"
 import { WebsitePoliciesPanel } from "./WebsitePoliciesPanel"
 
-type Tab = "general" | "events" | "programs" | "case-studies" | "partners" | "faqs" | "media" | "newsletters" | "articles" | "people" | "labs" | "policies"
+type Tab = "general" | "events" | "programs" | "case-studies" | "estimator" | "partners" | "faqs" | "media" | "newsletters" | "articles" | "people" | "labs" | "policies"
 
 const WEBSITE_BASE_URL =
   (import.meta.env.VITE_WEBSITE_URL as string | undefined)?.replace(/\/$/, "") ||
@@ -442,6 +443,8 @@ export default function WebsiteManagement({ initialTab = "general" }: { initialT
       {activeTab === "programs" && <ProgramsSection />}
 
       {activeTab === "case-studies" && <WebsiteCaseStudiesPanel />}
+
+      {activeTab === "estimator" && <WebsiteEstimatorPanel />}
 
       {activeTab === "partners" && <SponsorsSection />}
 

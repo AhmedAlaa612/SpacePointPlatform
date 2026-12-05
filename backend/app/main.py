@@ -28,6 +28,7 @@ from app.routers.public_shop import router as public_shop_router
 from app.routers.public_events import router as public_events_router
 from app.routers.program_web_pages import router as program_web_pages_router
 from app.routers.public_case_studies import router as public_case_studies_router
+from app.routers.public_estimator import router as public_estimator_router
 from app.routers.public_policies import router as public_policies_router
 from app.routers.organization_events import router as organization_events_router
 from app.routers.organization_programs import router as organization_programs_router
@@ -106,6 +107,11 @@ async def lifespan(app: FastAPI):
         from app.models.website_event import MegaEvent, WebsiteEvent
         from app.models.website_case_study import WebsiteCaseStudy
         from app.models.website_case_studies_header import WebsiteCaseStudiesHeader
+        from app.models.website_estimator import (
+            WebsiteAudienceGroup,
+            WebsiteEstimatorEvent,
+            WebsiteEstimatorProgram,
+        )
         from app.models.website_policy import WebsitePolicy
         from app.models.competitions.hint_station import CohortHintChallenge, CohortHintCard, CohortTeamHintReveal
         from app.models.lms.book import LmsBook, LmsBookEdition, LmsBookEnrollment, LmsBookExerciseResponse, LmsBookProgress
@@ -113,6 +119,7 @@ async def lifespan(app: FastAPI):
         from app.models.sessions.cohort import CohortCoordinator
         from app.services.website_events import ensure_default_events_seeded
         from app.services.website_case_studies import get_or_seed_case_studies_header, seed_default_case_studies
+        from app.services.website_estimator import ensure_estimator_seeded
         from app.services.website_policies import seed_default_policies
         from sqlalchemy import text
         async with engine.begin() as conn:
@@ -141,7 +148,18 @@ async def lifespan(app: FastAPI):
             await conn.run_sync(
                 lambda sync_conn: CohortTeamHintReveal.__table__.create(sync_conn, checkfirst=True)
             )
-            for _tbl in (LmsBook, LmsBookEdition, LmsBookEnrollment, LmsBookProgress, LmsBookExerciseResponse, CohortCoordinator, ScopedAccessGrant):
+            for _tbl in (
+                LmsBook,
+                LmsBookEdition,
+                LmsBookEnrollment,
+                LmsBookProgress,
+                LmsBookExerciseResponse,
+                CohortCoordinator,
+                ScopedAccessGrant,
+                WebsiteAudienceGroup,
+                WebsiteEstimatorProgram,
+                WebsiteEstimatorEvent,
+            ):
                 await conn.run_sync(
                     lambda sync_conn, t=_tbl: t.__table__.create(sync_conn, checkfirst=True)
                 )
@@ -231,11 +249,44 @@ async def lifespan(app: FastAPI):
             await db.execute(text("ALTER TABLE lms_program_items ADD COLUMN IF NOT EXISTS book_edition_id UUID REFERENCES lms_book_editions(id) ON DELETE SET NULL;"))
             await db.execute(text("ALTER TABLE lms_program_items ADD COLUMN IF NOT EXISTS book_chapters JSONB;"))
             await db.execute(text("ALTER TABLE invitation_code_grants ADD COLUMN IF NOT EXISTS book_edition_id UUID REFERENCES lms_book_editions(id) ON DELETE SET NULL;"))
+            await db.execute(text("ALTER TABLE website_case_studies ADD COLUMN IF NOT EXISTS audience_groups JSONB NOT NULL DEFAULT '[]'::jsonb;"))
+            await db.execute(text("ALTER TABLE website_case_studies ADD COLUMN IF NOT EXISTS mapped_program_slug VARCHAR(64);"))
+            await db.execute(text("ALTER TABLE website_case_studies ADD COLUMN IF NOT EXISTS default_participants INTEGER;"))
+            for _col_ddl in (
+                "reference_code VARCHAR(32)",
+                "request_mode VARCHAR(32)",
+                "contact_name VARCHAR(255)",
+                "organization_name VARCHAR(255)",
+                "phone VARCHAR(64)",
+                "audience_slug VARCHAR(64)",
+                "audience_label VARCHAR(255)",
+                "goal_text VARCHAR(512)",
+                "program_slug VARCHAR(64)",
+                "program_name VARCHAR(255)",
+                "participants INTEGER",
+                "age_group VARCHAR(64)",
+                "language VARCHAR(64)",
+                "location_pref VARCHAR(128)",
+                "preferred_start VARCHAR(64)",
+                "schedule_pref VARCHAR(128)",
+                "cohorts INTEGER",
+                "estimated_total_aed INTEGER",
+                "per_participant_aed INTEGER",
+                "estimated_list_total_aed INTEGER",
+                "kits_needed INTEGER",
+                "instructors_label VARCHAR(128)",
+                "session_id VARCHAR(64)",
+                "admin_notes TEXT",
+                "snapshot JSONB NOT NULL DEFAULT '{}'::jsonb",
+                "updated_at TIMESTAMP WITH TIME ZONE",
+            ):
+                await db.execute(text(f"ALTER TABLE website_leads ADD COLUMN IF NOT EXISTS {_col_ddl};"))
             await db.commit()
             await ensure_default_events_seeded(db)
             await seed_default_case_studies(db)
             await get_or_seed_case_studies_header(db)
             await seed_default_policies(db)
+            await ensure_estimator_seeded(db)
             try:
                 from app.services.lms.arcade import ensure_arcade_games_seeded
                 await ensure_arcade_games_seeded(db)
@@ -299,6 +350,7 @@ app.include_router(public_shop_router)  # public: /public/shop/* (Step 7 — pro
 app.include_router(public_events_router)  # public: /public/website/events/* (Step 8 — events & mega-events)
 app.include_router(program_web_pages_router)  # program landing pages (WebsiteEvent hybrid-live)
 app.include_router(public_case_studies_router)  # public: /public/website/case-studies/* (Case Studies & Missions)
+app.include_router(public_estimator_router)  # public: /public/website/estimator-config, estimator-events, PDF
 app.include_router(public_policies_router)  # public: /public/website/policies/* (Policies & Legal Documents)
 app.include_router(organization_events_router)  # organization self-service: /organization/* (Step 8)
 app.include_router(organization_programs_router)  # organization self-service: /organization/programs, /organization/cohorts/*

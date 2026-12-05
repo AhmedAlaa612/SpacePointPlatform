@@ -107,6 +107,10 @@ export interface WebsiteCaseStudy {
   display_order: number
   is_featured: boolean
   is_published: boolean
+  audience_groups?: string[]
+  age_groups?: string[]
+  mapped_program_slug?: string | null
+  default_participants?: number | null
   preview_token?: string | null
   hidden_sections?: string[]
   created_at: string

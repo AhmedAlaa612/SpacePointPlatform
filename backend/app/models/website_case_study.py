@@ -142,7 +142,11 @@ class WebsiteCaseStudy(Base):
     hidden_sections = Column(JSONB, nullable=False, default=list, server_default="[]")
     preview_token = Column(String(64), nullable=True, unique=True, index=True)
 
-    # Controls
+    # Controls & Estimator Audience Mapping
+    audience_groups = Column(JSONB, nullable=False, default=list, server_default="[]")
+    age_groups = Column(JSONB, nullable=False, default=list, server_default="[]")
+    mapped_program_slug = Column(String(64), nullable=True)
+    default_participants = Column(Integer, nullable=True)
     display_order = Column(Integer, nullable=False, default=0)
     is_featured = Column(Boolean, nullable=False, default=False, server_default="false")
     is_published = Column(Boolean, nullable=False, default=True, server_default="true")

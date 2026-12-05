@@ -186,6 +186,10 @@ class WebsiteCaseStudyBase(BaseModel):
     display_order: int = 0
     is_featured: bool = False
     is_published: bool = True
+    audience_groups: list[str] = Field(default_factory=list)
+    age_groups: list[str] = Field(default_factory=list)
+    mapped_program_slug: str | None = None
+    default_participants: int | None = None
 
 
 class WebsiteCaseStudyCreate(WebsiteCaseStudyBase):
@@ -232,6 +236,10 @@ class WebsiteCaseStudyUpdate(BaseModel):
     display_order: int | None = None
     is_featured: bool | None = None
     is_published: bool | None = None
+    audience_groups: list[str] | None = None
+    age_groups: list[str] | None = None
+    mapped_program_slug: str | None = None
+    default_participants: int | None = None
     live_linked: bool | None = None
     overrides: dict[str, Any] | None = None
     hidden_sections: list[str] | None = None

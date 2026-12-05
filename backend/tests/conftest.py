@@ -169,6 +169,38 @@ async def _engine():
         await conn.execute(text("ALTER TABLE lms_program_items ADD COLUMN IF NOT EXISTS book_chapter VARCHAR(64);"))
         await conn.execute(text("ALTER TABLE lms_program_items ADD COLUMN IF NOT EXISTS book_min_completion_pct INTEGER;"))
         await conn.execute(text("ALTER TABLE payment_letters ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;"))
+        await conn.execute(text("ALTER TABLE website_case_studies ADD COLUMN IF NOT EXISTS audience_groups JSONB NOT NULL DEFAULT '[]'::jsonb;"))
+        await conn.execute(text("ALTER TABLE website_case_studies ADD COLUMN IF NOT EXISTS mapped_program_slug VARCHAR(64);"))
+        await conn.execute(text("ALTER TABLE website_case_studies ADD COLUMN IF NOT EXISTS default_participants INTEGER;"))
+        for _col_ddl in (
+            "reference_code VARCHAR(32)",
+            "request_mode VARCHAR(32)",
+            "contact_name VARCHAR(255)",
+            "organization_name VARCHAR(255)",
+            "phone VARCHAR(64)",
+            "audience_slug VARCHAR(64)",
+            "audience_label VARCHAR(255)",
+            "goal_text VARCHAR(512)",
+            "program_slug VARCHAR(64)",
+            "program_name VARCHAR(255)",
+            "participants INTEGER",
+            "age_group VARCHAR(64)",
+            "language VARCHAR(64)",
+            "location_pref VARCHAR(128)",
+            "preferred_start VARCHAR(64)",
+            "schedule_pref VARCHAR(128)",
+            "cohorts INTEGER",
+            "estimated_total_aed INTEGER",
+            "per_participant_aed INTEGER",
+            "estimated_list_total_aed INTEGER",
+            "kits_needed INTEGER",
+            "instructors_label VARCHAR(128)",
+            "session_id VARCHAR(64)",
+            "admin_notes TEXT",
+            "snapshot JSONB NOT NULL DEFAULT '{}'::jsonb",
+            "updated_at TIMESTAMP WITH TIME ZONE",
+        ):
+            await conn.execute(text(f"ALTER TABLE website_leads ADD COLUMN IF NOT EXISTS {_col_ddl};"))
     yield engine
     await engine.dispose()
 

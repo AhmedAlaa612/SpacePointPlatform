@@ -930,6 +930,7 @@ const operationsRoutes = [
   createRoute({ getParentRoute: po, path: "/website/events", component: () => <WebsiteManagement initialTab="events" /> }),
   createRoute({ getParentRoute: po, path: "/website/programs", component: () => <WebsiteManagement initialTab="programs" /> }),
   createRoute({ getParentRoute: po, path: "/website/case-studies", component: () => <WebsiteManagement initialTab="case-studies" /> }),
+  createRoute({ getParentRoute: po, path: "/website/estimator", component: () => <WebsiteManagement initialTab="estimator" /> }),
   createRoute({ getParentRoute: po, path: "/website/partners", component: () => <WebsiteManagement initialTab="partners" /> }),
   createRoute({ getParentRoute: po, path: "/website/faqs", component: () => <WebsiteManagement initialTab="faqs" /> }),
   createRoute({ getParentRoute: po, path: "/website/media", component: () => <WebsiteManagement initialTab="media" /> }),

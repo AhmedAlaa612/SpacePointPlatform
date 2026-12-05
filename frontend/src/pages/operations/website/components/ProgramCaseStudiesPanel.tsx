@@ -23,6 +23,7 @@ import {
 } from "lucide-react"
 import { uploadWebsiteAsset } from "@/api/websiteConfig"
 import { createWebsiteCaseStudy, pullCaseStudySnapshot } from "@/api/websiteCaseStudies"
+import { listAudienceGroups, listEstimatorPrograms } from "@/api/websiteEstimator"
 import {
   createCaseStudyFromProgramApi,
   deleteCaseStudyApi,
@@ -51,6 +52,15 @@ const CASE_STUDY_CATEGORIES = [
   "Roadshows",
   "STEM Programs",
   "Other",
+]
+
+const CASE_STUDY_AGE_GROUPS = [
+  "6–11",
+  "12–14",
+  "15–18",
+  "University",
+  "Graduates",
+  "Adults / Employees",
 ]
 
 const PARTNER_ROLE_PRESETS = [
@@ -734,7 +744,19 @@ export function CaseStudySplitEditor({
   const [subtitle, setSubtitle] = useState("")
   const [slug, setSlug] = useState("")
   const [category, setCategory] = useState(programId ? "National Programs" : "Challenges & Competitions")
+  const [audienceGroups, setAudienceGroups] = useState<string[]>([])
+  const [ageGroups, setAgeGroups] = useState<string[]>([])
+  const [mappedProgramSlug, setMappedProgramSlug] = useState("")
   const [displayOrder, setDisplayOrder] = useState(0)
+
+  const { data: estimatorAudiences = [] } = useQuery({
+    queryKey: ["website-estimator-audiences"],
+    queryFn: listAudienceGroups,
+  })
+  const { data: estimatorPrograms = [] } = useQuery({
+    queryKey: ["website-estimator-programs"],
+    queryFn: listEstimatorPrograms,
+  })
   const [isFeatured, setIsFeatured] = useState(false)
   const [cardSummary, setCardSummary] = useState("")
   const [coverImageUrl, setCoverImageUrl] = useState("")
@@ -810,6 +832,9 @@ export function CaseStudySplitEditor({
     setSubtitle(cs.subtitle || "")
     setSlug(cs.slug || "")
     setCategory(cs.category || (programId ? "National Programs" : "Challenges & Competitions"))
+    setAudienceGroups(Array.isArray((cs as any).audience_groups) ? [...(cs as any).audience_groups] : [])
+    setAgeGroups(Array.isArray((cs as any).age_groups) ? [...(cs as any).age_groups] : [])
+    setMappedProgramSlug((cs as any).mapped_program_slug || "")
     setDisplayOrder(cs.display_order ?? 0)
     setIsFeatured(Boolean(cs.is_featured))
     setCardSummary(cs.card_summary || "")
@@ -990,6 +1015,9 @@ export function CaseStudySplitEditor({
         title: title.trim() || cs?.title || "",
         subtitle: subtitle.trim() || null,
         category,
+        audience_groups: audienceGroups,
+        age_groups: ageGroups,
+        mapped_program_slug: mappedProgramSlug || null,
         display_order: Number(displayOrder) || 0,
         is_featured: isFeatured,
         card_summary: cardSummary.trim(),
@@ -1357,6 +1385,86 @@ export function CaseStudySplitEditor({
                   onChange={(e) => setDisplayOrder(Number(e.target.value))}
                   className="h-9 rounded-[10px] border border-border bg-background px-3 text-xs"
                 />
+              </label>
+            </div>
+
+            <div className="flex flex-col gap-3 rounded-[10px] border border-border bg-background/50 p-3">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold text-muted-foreground">
+                  Estimator Audience Groups (where this case study appears)
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {estimatorAudiences.map((aud) => {
+                    const active = audienceGroups.includes(aud.slug)
+                    return (
+                      <button
+                        key={aud.slug}
+                        type="button"
+                        onClick={() =>
+                          setAudienceGroups((prev) =>
+                            active ? prev.filter((x) => x !== aud.slug) : [...prev, aud.slug],
+                          )
+                        }
+                        className={cn(
+                          "rounded-[10px] px-2.5 py-1 text-xs font-semibold transition",
+                          active
+                            ? "bg-primary text-primary-foreground"
+                            : "border border-border bg-card text-foreground hover:opacity-80",
+                        )}
+                      >
+                        {aud.title}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold text-muted-foreground">
+                  Target Age Groups
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {CASE_STUDY_AGE_GROUPS.map((ag) => {
+                    const active = ageGroups.includes(ag)
+                    return (
+                      <button
+                        key={ag}
+                        type="button"
+                        onClick={() =>
+                          setAgeGroups((prev) =>
+                            active ? prev.filter((x) => x !== ag) : [...prev, ag],
+                          )
+                        }
+                        className={cn(
+                          "rounded-[10px] px-2.5 py-1 text-xs font-semibold transition",
+                          active
+                            ? "bg-primary text-primary-foreground"
+                            : "border border-border bg-card text-foreground hover:opacity-80",
+                        )}
+                      >
+                        {ag}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-muted-foreground">
+                  Default Estimator Program (when visitor clicks "Plan similar program")
+                </span>
+                <select
+                  value={mappedProgramSlug}
+                  onChange={(e) => setMappedProgramSlug(e.target.value)}
+                  className="h-9 rounded-[10px] border border-border bg-background px-3 text-xs"
+                >
+                  <option value="">None / Use default</option>
+                  {estimatorPrograms.map((p) => (
+                    <option key={p.slug} value={p.slug}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
               </label>
             </div>
 
