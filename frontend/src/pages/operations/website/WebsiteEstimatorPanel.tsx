@@ -621,7 +621,7 @@ function RequestsTab() {
                   className="px-4 py-2 text-sm font-semibold rounded-[10px] border border-border text-foreground hover:opacity-80 inline-flex items-center gap-2"
                 >
                   <FileDown size={15} />
-                  Download Letterhead PDF
+                  Download Request PDF
                 </button>
                 <button
                   type="button"
