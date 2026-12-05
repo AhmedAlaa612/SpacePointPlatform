@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { PLAIN_LOGO, WEBSITE_URL } from "@/lib/logos";
 import { SiteFooter } from "@/components/layout/SiteFooter";
+import { PublicApplyLink } from "@/components/apply/PublicApplyLink";
 import { GLASS, BODY_BACKGROUND } from "@/lib/theme";
 
 /**
@@ -307,13 +308,12 @@ export function InternsLanding() {
           >
             Log In
           </Link>
-          <Link
-            to="/apply/intern/$code"
-            params={{ code: "UOWD26" }}
+          <PublicApplyLink
+            track="intern"
             className="px-3 sm:px-5 py-1.5 sm:py-2 rounded-full font-medium tracking-wide text-space-900 bg-space-accent hover:bg-space-hover transition-colors shadow-[0_0_15px_rgba(167,125,255,0.4)] text-sm sm:text-base whitespace-nowrap"
           >
             Apply Now
-          </Link>
+          </PublicApplyLink>
         </div>
       </header>
 
@@ -351,16 +351,15 @@ export function InternsLanding() {
             </div>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
-              <Link
-                to="/apply/intern/$code"
-                params={{ code: "UOWD26" }}
+              <PublicApplyLink
+                track="intern"
                 className="w-full sm:w-auto inline-flex items-center justify-center px-8 py-4 rounded-xl font-bold tracking-wide text-space-900 bg-space-accent hover:bg-space-hover transition-all transform hover:-translate-y-0.5 shadow-[0_0_20px_rgba(167,125,255,0.4)]"
               >
                 Start Application
                 <svg className="w-5 h-5 ml-2 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
                 </svg>
-              </Link>
+              </PublicApplyLink>
               <Link
                 to="/login"
                 className="w-full sm:w-auto inline-flex items-center justify-center px-8 py-4 rounded-xl font-bold tracking-wide text-white border border-white/10 hover:border-white/20 bg-white/5 hover:bg-white/10 transition-all"
@@ -689,16 +688,15 @@ export function InternsLanding() {
                 Build real technology. Solve real problems. Shape the future.
               </p>
               <div className="flex justify-center">
-                <Link
-                  to="/apply/intern/$code"
-                  params={{ code: "UOWD26" }}
+                <PublicApplyLink
+                  track="intern"
                   className="w-full sm:w-auto inline-flex items-center justify-center px-8 py-4 rounded-xl font-bold tracking-wide text-space-900 bg-space-accent hover:bg-space-hover transition-all transform hover:-translate-y-0.5 shadow-[0_0_20px_rgba(167,125,255,0.4)]"
                 >
                   Apply Today
                   <svg className="w-5 h-5 ml-2 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
                   </svg>
-                </Link>
+                </PublicApplyLink>
               </div>
               <blockquote className="text-left italic text-gray-400 text-sm border-l-2 border-space-accent pl-4 max-w-2xl mx-auto">
                 "An internship at SpacePoint isn't about completing a checklist, it's about developing the mindset of

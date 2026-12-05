@@ -39,6 +39,9 @@ export type WebsiteConfigUpdate = Partial<
   >
 >
 
+export const getPublicWebsiteConfig = () =>
+  api.get<WebsiteConfig>("/public/website/config").then((r) => r.data)
+
 export const getWebsiteConfig = () =>
   api.get<WebsiteConfig>("/admin/website/config").then((r) => r.data)
 
