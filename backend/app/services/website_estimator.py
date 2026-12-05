@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import html
 import io
 import secrets
 from typing import Any
@@ -899,10 +900,12 @@ async def build_estimator_analytics(
         ag = rec.get("age_group")
         if not ag:
             continue
-        entry = age_counts.setdefault(ag, {"sessions": 0, "submitted_count": 0})
-        entry["sessions"] += 1
-        if rec["submitted"]:
-            entry["submitted_count"] += 1
+        parts = [p.strip() for p in str(ag).split(",") if p.strip()]
+        for part in parts:
+            entry = age_counts.setdefault(part, {"sessions": 0, "submitted_count": 0})
+            entry["sessions"] += 1
+            if rec["submitted"]:
+                entry["submitted_count"] += 1
     age_group_breakdown = [
         {"label": k, "sessions": v["sessions"], "submitted_count": v["submitted_count"]}
         for k, v in sorted(age_counts.items(), key=lambda kv: kv[1]["sessions"], reverse=True)
@@ -1092,7 +1095,10 @@ def render_estimate_request_pdf(payload: dict[str, Any]) -> bytes:
     ]
 
     def _kv_table(rows: list[tuple[str, str]]) -> Table:
-        data = [[Paragraph(k, cell_label), Paragraph(v or "—", cell_val)] for k, v in rows]
+        data = [
+            [Paragraph(html.escape(k), cell_label), Paragraph(html.escape(v or "—"), cell_val)]
+            for k, v in rows
+        ]
         tbl = Table(data, colWidths=[52 * mm, 122 * mm])
         tbl.setStyle(
             TableStyle(
