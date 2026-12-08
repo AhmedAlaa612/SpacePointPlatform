@@ -1,4 +1,5 @@
 import { api } from "@/api/client"
+import type { PaginatedResponse } from "@/types/pagination"
 import type { PaymentLetter, PaymentSessionRole } from "@/types/instructors"
 
 export interface PaymentBatch {
@@ -35,6 +36,17 @@ export const deleteBatchApi = (id: string) => api.delete(`/instructors/admin/pay
 
 export const listAdminLettersApi = (params?: { batch_id?: string; status?: string }) =>
   api.get<PaymentLetter[]>("/instructors/admin/payments/letters", { params }).then((r) => r.data)
+
+export const listAdminLettersPagedApi = (params?: {
+  batch_id?: string
+  status?: string
+  q?: string
+  page?: number
+  page_size?: number
+}) =>
+  api
+    .get<PaginatedResponse<PaymentLetter>>("/instructors/admin/payments/letters/paged", { params })
+    .then((r) => r.data)
 
 export const createLetterApi = (data: { instructor_user_id: string; batch_id?: string; reference?: string }) =>
   api.post<PaymentLetter>("/instructors/admin/payments/letters", data).then((r) => r.data)

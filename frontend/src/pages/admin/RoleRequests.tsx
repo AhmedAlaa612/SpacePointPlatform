@@ -13,8 +13,10 @@ import {
 } from "@/api/internship"
 import { fetchPublicCities } from "@/api/lms"
 import type { RoleRequest } from "@/types/internship"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { InternshipLetterFields, emptyInternshipApprove, isInternshipApproveComplete } from "@/components/InternshipLetterFields"
 
 const STATUS_COLOR: Record<string, string> = {
@@ -26,6 +28,8 @@ const STATUS_COLOR: Record<string, string> = {
 export default function AdminRoleRequests() {
   const { id: searchId } = useSearch({ strict: false }) as { id?: string }
   const [statusFilter, setStatusFilter] = useState<string>("pending")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [selected, setSelected] = useState<string | null>(searchId ?? null)
 
   const qc = useQueryClient()
@@ -47,6 +51,14 @@ export default function AdminRoleRequests() {
   }, [searchId, isLoading, requests, statusFilter])
 
   const selectedRequest = requests.find((r) => r.id === selected) ?? null
+
+  useEffect(() => {
+    setPage(1)
+  }, [statusFilter])
+
+  const totalPages = Math.max(1, Math.ceil(requests.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedRequests = requests.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin-role-requests"] })
 
@@ -78,7 +90,7 @@ export default function AdminRoleRequests() {
         <div className="text-center py-12 text-muted-foreground text-sm">No role requests found</div>
       ) : (
         <div className="flex flex-col gap-2">
-          {requests.map((req) => (
+          {pagedRequests.map((req) => (
             <button
               key={req.id}
               onClick={() => setSelected(req.id)}
@@ -101,6 +113,15 @@ export default function AdminRoleRequests() {
               </p>
             </button>
           ))}
+          <PaginationBar
+            page={safePage}
+            pageSize={pageSize}
+            total={requests.length}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="requests"
+          />
         </div>
       )}
 

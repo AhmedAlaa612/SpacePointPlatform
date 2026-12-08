@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { MessageSquare, Plus } from "lucide-react"
 import { getTasksApi, getAssignableUsersApi, createTaskApi } from "@/api/ambassadors/tasks"
 import type { Task } from "@/types/ambassadors"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { Button } from "@/components/ui/button"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Card, CardContent } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState, PageHeader, Spinner, StatusPill } from "@/pages/ambassadors/components/common"
@@ -21,9 +23,14 @@ export default function AmbassadorsAdminTasks() {
 function TasksAdmin() {
   const [open, setOpen] = useState(false)
   const [selected, setSelected] = useState<Task | null>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const qc = useQueryClient()
   const { data: tasks = [], isLoading } = useQuery({ queryKey: ["admin-tasks"], queryFn: () => getTasksApi() })
   const refresh = () => { qc.invalidateQueries({ queryKey: ["admin-tasks"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }) }
+  const totalPages = Math.max(1, Math.ceil(tasks.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedTasks = tasks.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   return (
     <div>
@@ -32,7 +39,7 @@ function TasksAdmin() {
       </div>
       {isLoading ? <Spinner /> : tasks.length === 0 ? <EmptyState title="No tasks yet" /> : (
         <div className="flex flex-col gap-3">
-          {tasks.map((t) => (
+          {pagedTasks.map((t) => (
             <Card key={t.id}>
               <CardContent className="p-4 sm:p-5">
                 <button onClick={() => setSelected(t)} className="w-full flex items-center justify-between gap-3 text-left">
@@ -49,6 +56,15 @@ function TasksAdmin() {
               </CardContent>
             </Card>
           ))}
+          <PaginationBar
+            page={safePage}
+            pageSize={pageSize}
+            total={tasks.length}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="tasks"
+          />
         </div>
       )}
       {selected && <TaskDetailModal task={selected} role="reviewer" onClose={() => setSelected(null)} />}

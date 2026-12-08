@@ -1,8 +1,10 @@
-import { useState, useRef } from "react"
+import { useEffect, useState, useRef } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Download, Users, Sheet, ChevronDown } from "lucide-react"
 import * as XLSX from "xlsx"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { cn } from "@/lib/utils"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { useAuth } from "@/context/AuthContext"
 import type { Task, Team, User } from "@/types/interns"
 import { getUsersApi } from "@/api/admin/users"
@@ -77,6 +79,12 @@ export default function Tracker() {
   const isIntern  = currentUser?.role === "intern"
 
   const [selectedUserId, setSelectedUserId] = useState<string>("")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+
+  useEffect(() => {
+    setPage(1)
+  }, [selectedUserId])
 
   // ── data ──────────────────────────────────────────────────────────────────
   const { data: allUsers = [] } = useQuery<User[]>({
@@ -125,6 +133,9 @@ export default function Tracker() {
     : allTeams.find((t) => t.members.some((m) => m.id === selectedUserId))?.name ?? null
 
   const stats = computeStats(tasks)
+  const totalPages = Math.max(1, Math.ceil(tasks.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedTasks = tasks.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   // ── export sheet ───────────────────────────────────────────────────────────
   const handleExportSheet = () => {
@@ -379,7 +390,7 @@ export default function Tracker() {
                     </tr>
                   </thead>
                   <tbody>
-                    {tasks.map((task, i) => {
+                    {pagedTasks.map((task, i) => {
                       const latestSub = task.submissions?.[task.submissions.length - 1]
                       const isOverdue = task.due_date && new Date(task.due_date) < new Date() && task.status !== "done"
                       return (
@@ -453,6 +464,15 @@ export default function Tracker() {
                   </tbody>
                 </table>
               </div>
+              <PaginationBar
+                page={safePage}
+                pageSize={pageSize}
+                total={tasks.length}
+                totalPages={totalPages}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                itemLabel="tasks"
+              />
 
             </>
           )}

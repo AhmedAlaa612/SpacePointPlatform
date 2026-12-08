@@ -2,6 +2,7 @@
  *  backend/app/routers/instructor_assessment/. */
 
 import { api } from "@/api/client";
+import type { PaginatedResponse } from "@/types/pagination";
 import type {
   AssessmentCohortAssignment,
   AssessmentConfig,
@@ -141,6 +142,19 @@ export interface OpsIdCardPreview {
 
 export const listOpsInstructorsApi = () =>
   api.get<OpsInstructorRosterItem[]>("/instructor-assessment/performance").then((r) => r.data);
+
+export const listOpsInstructorsPagedApi = (params?: {
+  q?: string;
+  city_id?: string;
+  deliver_city_id?: string;
+  certified?: boolean;
+  docs_complete?: boolean;
+  page?: number;
+  page_size?: number;
+}) =>
+  api
+    .get<PaginatedResponse<OpsInstructorRosterItem>>("/instructor-assessment/performance/paged", { params })
+    .then((r) => r.data);
 
 export const getInstructorPerformanceApi = (userId: string) =>
   api.get<InstructorPerformance>(`/instructor-assessment/performance/${userId}`).then((r) => r.data);

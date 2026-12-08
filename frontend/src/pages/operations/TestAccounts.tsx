@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import {
@@ -16,7 +16,9 @@ import {
   UserCheck,
   FileText,
 } from "lucide-react";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { Spinner, EmptyState } from "@/components/ui/primitives";
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination";
 import { Modal, Field } from "@/pages/admin/components/common";
 import {
   getTestUsersApi,
@@ -64,6 +66,8 @@ export default function TestAccounts() {
   const [activeTab, setActiveTab] = useState<"users" | "applications">("users");
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   // Modals state
   const [createOpen, setCreateOpen] = useState(false);
@@ -265,6 +269,18 @@ export default function TestAccounts() {
     return matchesSearch && matchesRole;
   });
 
+  useEffect(() => {
+    setPage(1);
+  }, [activeTab, search, roleFilter]);
+
+  const usersTotalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
+  const safeUsersPage = Math.min(page, usersTotalPages);
+  const pagedUsers = filteredUsers.slice((safeUsersPage - 1) * pageSize, safeUsersPage * pageSize);
+
+  const appsTotalPages = Math.max(1, Math.ceil(filteredApps.length / pageSize));
+  const safeAppsPage = Math.min(page, appsTotalPages);
+  const pagedApps = filteredApps.slice((safeAppsPage - 1) * pageSize, safeAppsPage * pageSize);
+
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6 max-w-7xl mx-auto w-full">
       {/* Top Banner / Actions */}
@@ -427,7 +443,7 @@ export default function TestAccounts() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {filteredUsers.map((u) => (
+                  {pagedUsers.map((u) => (
                     <tr key={u.id} className="hover:bg-muted/20 transition-colors">
                       <td className="px-4 py-3">
                         <div className="font-semibold text-foreground text-sm">{u.full_name || "—"}</div>
@@ -504,6 +520,18 @@ export default function TestAccounts() {
                   ))}
                 </tbody>
               </table>
+              <div className="px-4 py-3 border-t border-border">
+                <PaginationBar
+                  page={safeUsersPage}
+                  pageSize={pageSize}
+                  total={filteredUsers.length}
+                  totalPages={usersTotalPages}
+                  onPageChange={setPage}
+                  onPageSizeChange={setPageSize}
+                  itemLabel="accounts"
+                  className="pt-0"
+                />
+              </div>
             </div>
           )}
         </div>
@@ -536,7 +564,7 @@ export default function TestAccounts() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {filteredApps.map((a) => (
+                  {pagedApps.map((a) => (
                     <tr key={a.id} className="hover:bg-muted/20 transition-colors">
                       <td className="px-4 py-3">
                         <div className="font-semibold text-foreground text-sm">{a.full_name}</div>
@@ -577,6 +605,18 @@ export default function TestAccounts() {
                   ))}
                 </tbody>
               </table>
+              <div className="px-4 py-3 border-t border-border">
+                <PaginationBar
+                  page={safeAppsPage}
+                  pageSize={pageSize}
+                  total={filteredApps.length}
+                  totalPages={appsTotalPages}
+                  onPageChange={setPage}
+                  onPageSizeChange={setPageSize}
+                  itemLabel="applications"
+                  className="pt-0"
+                />
+              </div>
             </div>
           )}
         </div>

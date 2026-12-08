@@ -20,7 +20,7 @@ from app.models.lms.program import LmsProgramTeamItemProgress
 from app.models.missions.design import Design
 from app.models.missions.mission import MissionAttempt
 from app.models.sessions.cohort import Cohort
-from app.models.team import Team
+from app.models.team import Team, TeamMember
 from app.models.user import User
 from app.routers.missions.design import design_state_out
 from app.schemas.competitions import (
@@ -28,6 +28,7 @@ from app.schemas.competitions import (
     CompetitionScoreOut, CompetitionSubmissionItemOut, CompetitionTeamDetailOut,
 )
 from app.schemas.missions_design import DesignStateOut
+from app.schemas.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse, slice_page
 from app.schemas.teams import TeamOut
 from app.services.competitions.judges import assigned_cohorts, require_judge_cohort_access
 from app.services.competitions.judging import get_own_score, get_rubric, scored_team_ids, submit_score
@@ -90,17 +91,56 @@ async def list_my_cohorts(
     ]
 
 
-@router.get("/teams", response_model=list[CompetitionJudgeTeamOut])
-async def list_my_teams(
+async def _batch_team_outs(db: AsyncSession, teams: list[Team]) -> dict[uuid.UUID, TeamOut]:
+    if not teams:
+        return {}
+    team_ids = [t.id for t in teams]
+    links = (
+        await db.execute(
+            select(TeamMember.team_id, TeamMember.user_id)
+            .where(TeamMember.team_id.in_(team_ids))
+            .order_by(TeamMember.user_id)
+        )
+    ).all()
+    user_ids = {uid for _, uid in links}
+    users_by_id = {
+        u.id: u
+        for u in (
+            (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all()
+            if user_ids
+            else []
+        )
+    }
+    member_ids_by_team: dict[uuid.UUID, list[uuid.UUID]] = {}
+    member_names_by_team: dict[uuid.UUID, list[str]] = {}
+    for tid, uid in links:
+        member_ids_by_team.setdefault(tid, []).append(uid)
+        u = users_by_id.get(uid)
+        if u is not None:
+            member_names_by_team.setdefault(tid, []).append(u.full_name)
+    return {
+        t.id: TeamOut(
+            id=t.id,
+            name=t.name,
+            cohort_id=t.cohort_id,
+            member_ids=member_ids_by_team.get(t.id, []),
+            member_names=member_names_by_team.get(t.id, []),
+        )
+        for t in teams
+    }
+
+
+async def _list_judge_teams_all(
+    db: AsyncSession,
+    *,
     cohort_id: uuid.UUID,
-    mode: Literal["participant", "observer", "all"] = Query("participant"),
-    db: AsyncSession = Depends(get_db),
-    current: User = Depends(get_current_active_user),
-):
+    mode: Literal["participant", "observer", "all"],
+    current: User,
+) -> list[CompetitionJudgeTeamOut]:
     await require_judge_cohort_access(db, cohort_id=cohort_id, user=current)
     if await db.get(Cohort, cohort_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
-    teams = await teams_for_cohort(db, cohort_id=cohort_id)
+    teams = list(await teams_for_cohort(db, cohort_id=cohort_id))
     if mode == "participant":
         teams = [t for t in teams if not getattr(t, "is_observer", False)]
     elif mode == "observer":
@@ -117,20 +157,24 @@ async def list_my_teams(
 
     progress_by_team_item: dict[tuple[uuid.UUID, uuid.UUID], LmsProgramTeamItemProgress] = {}
     if teams and required_team_items:
-        progress_rows = (await db.execute(
-            select(LmsProgramTeamItemProgress).where(
-                LmsProgramTeamItemProgress.team_id.in_([t.id for t in teams]),
-                LmsProgramTeamItemProgress.item_id.in_([i.id for i in required_team_items]),
+        progress_rows = (
+            await db.execute(
+                select(LmsProgramTeamItemProgress).where(
+                    LmsProgramTeamItemProgress.team_id.in_([t.id for t in teams]),
+                    LmsProgramTeamItemProgress.item_id.in_([i.id for i in required_team_items]),
+                )
             )
-        )).scalars().all()
+        ).scalars().all()
         for p in progress_rows:
             progress_by_team_item[(p.team_id, p.item_id)] = p
 
+    base_map = await _batch_team_outs(db, teams)
     out = []
     for team in teams:
-        base = await _team_out(db, team)
+        base = base_map[team.id]
         done_count = sum(
-            1 for item in required_team_items
+            1
+            for item in required_team_items
             if (p := progress_by_team_item.get((team.id, item.id))) is not None
             and (
                 p.status == "done"
@@ -142,25 +186,67 @@ async def list_my_teams(
         )
         pct = round(100 * done_count / total_items) if total_items else 0
 
-        out.append(CompetitionJudgeTeamOut(
-            **base.model_dump(),
-            already_scored=team.id in scored,
-            locked=team.final_locked_at is not None,
-            locked_at=team.final_locked_at,
-            roster_team_id=team.roster_team_id,
-            member_count=len(base.member_ids),
-            items_done=done_count,
-            items_total=total_items,
-            pct=pct,
-        ))
+        out.append(
+            CompetitionJudgeTeamOut(
+                **base.model_dump(),
+                already_scored=team.id in scored,
+                locked=team.final_locked_at is not None,
+                locked_at=team.final_locked_at,
+                roster_team_id=team.roster_team_id,
+                member_count=len(base.member_ids),
+                items_done=done_count,
+                items_total=total_items,
+                pct=pct,
+            )
+        )
 
-    out.sort(key=lambda t: (
-        not t.locked,
-        -t.pct,
-        -t.items_done,
-        t.name.lower(),
-    ))
+    out.sort(key=lambda t: (not t.locked, -t.pct, -t.items_done, t.name.lower()))
     return out
+
+
+@router.get("/teams/paged", response_model=PaginatedResponse[CompetitionJudgeTeamOut])
+async def list_my_teams_paged(
+    cohort_id: uuid.UUID,
+    mode: Literal["participant", "observer", "all"] = Query("participant"),
+    q: str | None = Query(default=None),
+    locked_filter: Literal["all", "locked", "unlocked"] = Query("all"),
+    sort: Literal["default", "pct", "name", "members"] = Query("default"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_active_user),
+):
+    rows = await _list_judge_teams_all(db, cohort_id=cohort_id, mode=mode, current=current)
+    if locked_filter == "locked":
+        rows = [r for r in rows if r.locked]
+    elif locked_filter == "unlocked":
+        rows = [r for r in rows if not r.locked]
+    if q and q.strip():
+        needle = q.strip().lower()
+        rows = [
+            r
+            for r in rows
+            if needle in r.name.lower()
+            or needle in (r.roster_team_id or "").lower()
+            or any(needle in m.lower() for m in r.member_names)
+        ]
+    if sort == "pct":
+        rows.sort(key=lambda t: (-t.pct, t.name.lower()))
+    elif sort == "name":
+        rows.sort(key=lambda t: t.name.lower())
+    elif sort == "members":
+        rows.sort(key=lambda t: (-t.member_count, t.name.lower()))
+    return slice_page(rows, page=page, page_size=page_size)
+
+
+@router.get("/teams", response_model=list[CompetitionJudgeTeamOut])
+async def list_my_teams(
+    cohort_id: uuid.UUID,
+    mode: Literal["participant", "observer", "all"] = Query("participant"),
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_active_user),
+):
+    return await _list_judge_teams_all(db, cohort_id=cohort_id, mode=mode, current=current)
 
 
 @router.get("/teams/{team_id}", response_model=CompetitionTeamDetailOut)

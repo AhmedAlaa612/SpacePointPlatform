@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   AlertTriangle,
   Calendar,
-  ChevronLeft,
-  ChevronRight,
   FileText,
   Layers,
   Pencil,
@@ -24,7 +22,7 @@ import {
   deleteCoverageApi,
   getCoverageApi,
   getCoverageTiersApi,
-  getCoveragesApi,
+  getCoveragesPagedApi,
   getKitsApi,
   getTemplatesApi,
   openCommercialDocPdfApi,
@@ -33,7 +31,10 @@ import {
   updateCoverageApi,
 } from "@/api/inventory"
 import { getShopItems } from "@/api/shop"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useToast } from "@/components/ui/toast"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { useAuth } from "@/context/AuthContext"
 import { cn, getErrorMessage } from "@/lib/utils"
 import { ConfirmDialog, Modal, ModalActions, Spinner } from "@/pages/admin/components/common"
@@ -51,8 +52,6 @@ import type {
   HardwareCoverage,
   HardwareCoverageDetail,
 } from "@/types/inventory"
-
-const PAGE_SIZE = 25
 
 const STATUS_STYLE: Record<string, string> = {
   active: "border-green-600/50 text-green-700 dark:text-green-400 bg-transparent",
@@ -131,7 +130,9 @@ export default function Coverage() {
   const [statusFilter, setStatusFilter] = useState<string>("")
   const [expiringOnly, setExpiringOnly] = useState(false)
   const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [formModal, setFormModal] = useState<{
     open: boolean
@@ -146,36 +147,32 @@ export default function Coverage() {
   })
   const tiers = tiersConfig?.tiers ?? []
 
-  const { data: coverages = [], isLoading, isError } = useQuery({
-    queryKey: ["inv-coverages", tierFilter, statusFilter, expiringOnly],
+  const {
+    data: coveragesPage,
+    isLoading,
+    isFetching,
+    isError,
+  } = useQuery({
+    queryKey: ["inv-coverages", tierFilter, statusFilter, expiringOnly, debouncedSearch, page, pageSize],
     queryFn: () =>
-      getCoveragesApi({
+      getCoveragesPagedApi({
         plan_tier: tierFilter || undefined,
         status: statusFilter || undefined,
         expiring_days: expiringOnly ? 30 : undefined,
+        q: debouncedSearch.trim() || undefined,
+        page,
+        page_size: pageSize,
       }),
+    placeholderData: keepPreviousData,
   })
 
   useEffect(() => {
     setPage(1)
-  }, [tierFilter, statusFilter, expiringOnly, search])
+  }, [tierFilter, statusFilter, expiringOnly, debouncedSearch])
 
-  const term = search.trim().toLowerCase()
-  const visible = useMemo(
-    () =>
-      coverages.filter((c) => {
-        if (!term) return true
-        return (
-          c.coverage_number.toLowerCase().includes(term) ||
-          c.serial_number.toLowerCase().includes(term) ||
-          c.product_name.toLowerCase().includes(term) ||
-          (c.contact_name ?? "").toLowerCase().includes(term) ||
-          (c.organization_name ?? "").toLowerCase().includes(term) ||
-          (c.order_number ?? "").toLowerCase().includes(term)
-        )
-      }),
-    [coverages, term],
-  )
+  const pageRows = coveragesPage?.items ?? []
+  const totalCoverages = coveragesPage?.total ?? 0
+  const totalPages = coveragesPage?.total_pages ?? 1
 
   const stats = useMemo(() => {
     const todayMs = Date.now()
@@ -184,7 +181,7 @@ export default function Coverage() {
     let carePlusCount = 0
     let expiringCount = 0
     let totalIncidents = 0
-    for (const c of coverages) {
+    for (const c of pageRows) {
       if (c.status === "active") activeCount++
       if (c.plan_tier !== "warranty_only") carePlusCount++
       const expStr = c.care_plus_expires_at ?? c.warranty_expires_at
@@ -193,7 +190,7 @@ export default function Coverage() {
       totalIncidents += c.incidents_used
     }
     return { activeCount, carePlusCount, expiringCount, totalIncidents }
-  }, [coverages])
+  }, [pageRows])
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => deleteCoverageApi(id),
@@ -205,13 +202,6 @@ export default function Coverage() {
     },
     onError: (e) => toast.error(getErrorMessage(e, "Could not delete coverage record")),
   })
-
-  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages)
-  const pageRows = useMemo(
-    () => visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [visible, safePage],
-  )
 
   const hasNestedModal = formModal.open || !!deletingCov || tiersModalOpen
 
@@ -326,7 +316,7 @@ export default function Coverage() {
       </div>
 
       {/* Kits-style Single Filterable List */}
-      {isLoading ? (
+      {isLoading && !coveragesPage ? (
         <div className="py-12 flex justify-center">
           <Spinner />
         </div>
@@ -334,7 +324,7 @@ export default function Coverage() {
         <p className="text-sm text-rose-700 dark:text-rose-400">
           Could not load hardware coverages.
         </p>
-      ) : visible.length === 0 ? (
+      ) : pageRows.length === 0 ? (
         <div className="rounded-[10px] border border-dashed border-border p-12 text-center flex flex-col items-center gap-2">
           <ShieldCheck size={24} className="text-muted-foreground" />
           <p className="text-sm font-semibold text-foreground">No hardware coverages found</p>
@@ -453,35 +443,16 @@ export default function Coverage() {
             )
           })}
 
-          {visible.length > PAGE_SIZE && (
-            <div className="flex items-center justify-between gap-3 flex-wrap pt-1 text-xs text-muted-foreground">
-              <span className="tabular-nums">
-                Showing {(safePage - 1) * PAGE_SIZE + 1}–
-                {Math.min(safePage * PAGE_SIZE, visible.length)} of {visible.length} records
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center gap-1 h-8 px-3 rounded-[10px] border border-border bg-card text-foreground font-semibold hover:bg-muted disabled:opacity-40 cursor-pointer"
-                >
-                  <ChevronLeft size={14} /> Prev
-                </button>
-                <span className="tabular-nums font-medium text-foreground">
-                  Page {safePage} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="inline-flex items-center gap-1 h-8 px-3 rounded-[10px] border border-border bg-card text-foreground font-semibold hover:bg-muted disabled:opacity-40 cursor-pointer"
-                >
-                  Next <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-          )}
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalCoverages}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="records"
+            isFetching={isFetching}
+          />
         </div>
       )}
 

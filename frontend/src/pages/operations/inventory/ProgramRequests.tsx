@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Building2,
   Calendar,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Columns3,
   Download,
@@ -32,6 +30,7 @@ import {
   listAudienceGroups,
   listEstimatorPrograms,
   listEstimatorRequests,
+  listEstimatorRequestsPaged,
   updateEstimatorRequest,
   type EstimatorRequestItem,
 } from "@/api/websiteEstimator"
@@ -41,7 +40,10 @@ import {
   openCommercialDocPdfApi,
   updateClientIndividualApi,
 } from "@/api/inventory"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useToast } from "@/components/ui/toast"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import {
   ClientPickerField,
   type ClientPickerSelection,
@@ -56,8 +58,6 @@ import {
 } from "@/pages/admin/components/common"
 import type { CommercialDocType } from "@/types/inventory"
 import { cn, getErrorMessage } from "@/lib/utils"
-
-const PAGE_SIZE = 25
 
 const BOARD_COLUMNS = [
   {
@@ -163,32 +163,63 @@ export default function ProgramRequestsPage() {
 
   const [viewMode, setViewMode] = useState<"board" | "list">("board")
   const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [modeFilter, setModeFilter] = useState("")
   const [labelFilter, setLabelFilter] = useState("all")
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [deletingReq, setDeletingReq] = useState<EstimatorRequestItem | null>(null)
 
-  const { data: requests = [], isLoading, isError } = useQuery({
-    queryKey: ["estimator-requests", modeFilter, search],
+  const {
+    data: boardRequests = [],
+    isLoading: loadingBoard,
+    isError: errorBoard,
+  } = useQuery({
+    queryKey: ["estimator-requests", "board", modeFilter, debouncedSearch],
     queryFn: () =>
       listEstimatorRequests({
         request_mode: modeFilter || undefined,
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
       }),
+    enabled: viewMode === "board",
   })
+
+  const {
+    data: pagedData,
+    isLoading: loadingPaged,
+    isFetching: fetchingPaged,
+    isError: errorPaged,
+  } = useQuery({
+    queryKey: ["estimator-requests", "list", modeFilter, debouncedSearch, labelFilter, page, pageSize],
+    queryFn: () =>
+      listEstimatorRequestsPaged({
+        request_mode: modeFilter || undefined,
+        search: debouncedSearch.trim() || undefined,
+        label: labelFilter === "all" ? undefined : labelFilter,
+        page,
+        page_size: pageSize,
+      }),
+    enabled: viewMode === "list",
+    placeholderData: keepPreviousData,
+  })
+
+  const isLoading = viewMode === "board" ? loadingBoard : loadingPaged && !pagedData
+  const isError = viewMode === "board" ? errorBoard : errorPaged
+  const requests = viewMode === "board" ? boardRequests : (pagedData?.items ?? [])
 
   useEffect(() => {
     setPage(1)
-  }, [search, modeFilter, labelFilter, viewMode])
+  }, [debouncedSearch, modeFilter, labelFilter, viewMode])
 
   const allLabels = useMemo(
     () =>
       Array.from(
-        new Set(
-          requests.flatMap((r) => r.labels ?? []).map((l) => l.trim()).filter(Boolean),
-        ),
+        new Set([
+          ...DEFAULT_LABELS,
+          ...requests.flatMap((r) => r.labels ?? []).map((l) => l.trim()).filter(Boolean),
+        ]),
       ).sort((a, b) => a.localeCompare(b)),
     [requests],
   )
@@ -196,19 +227,16 @@ export default function ProgramRequestsPage() {
   const visibleRequests = useMemo(
     () =>
       labelFilter === "all"
-        ? requests
-        : requests.filter((r) =>
+        ? boardRequests
+        : boardRequests.filter((r) =>
             (r.labels ?? []).some((l) => l.toLowerCase() === labelFilter.toLowerCase()),
           ),
-    [requests, labelFilter],
+    [boardRequests, labelFilter],
   )
 
-  const totalPages = Math.max(1, Math.ceil(visibleRequests.length / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages)
-  const pageRequests = useMemo(
-    () => visibleRequests.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [visibleRequests, safePage],
-  )
+  const pageRequests = pagedData?.items ?? []
+  const totalRequests = pagedData?.total ?? 0
+  const totalPages = pagedData?.total_pages ?? 1
 
   const selectedRequest = useMemo(
     () => requests.find((r) => r.id === selectedId) ?? null,
@@ -512,31 +540,16 @@ export default function ProgramRequestsPage() {
             </div>
           )}
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between pt-2 text-xs text-muted-foreground">
-              <span className="tabular-nums">
-                Page {safePage} of {totalPages} ({visibleRequests.length} requests)
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="h-8 px-2.5 rounded-[10px] border border-border bg-card text-foreground inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
-                >
-                  <ChevronLeft size={14} /> Prev
-                </button>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="h-8 px-2.5 rounded-[10px] border border-border bg-card text-foreground inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
-                >
-                  Next <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-          )}
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalRequests}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="requests"
+            isFetching={fetchingPaged}
+          />
         </div>
       )}
 

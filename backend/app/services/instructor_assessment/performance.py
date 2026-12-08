@@ -17,7 +17,7 @@ from collections import defaultdict
 from typing import Any, Optional
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.instructor_assessment.attempt import AssessmentAttempt
@@ -463,17 +463,10 @@ async def get_performance(db: AsyncSession, user_id: UUID) -> dict:
     }
 
 
-async def list_ops_instructors(db: AsyncSession) -> list[dict[str, Any]]:
-    """Batch-loaded Operations instructor directory with delivery readiness,
-    card ID, Certified state, privacy-bounded single-chip compliance boolean,
-    and live aggregated performance metrics."""
-    rows = (await db.execute(
-        select(User, ApplicantProfile, InstructorProfile)
-        .outerjoin(ApplicantProfile, ApplicantProfile.user_id == User.id)
-        .outerjoin(InstructorProfile, InstructorProfile.user_id == User.id)
-        .where(User.roles.any("instructor"))
-        .order_by(User.full_name.asc())
-    )).all()
+async def _hydrate_ops_instructors(
+    db: AsyncSession,
+    rows: list[tuple[User, ApplicantProfile | None, InstructorProfile | None]],
+) -> list[dict[str, Any]]:
     if not rows:
         return []
 
@@ -622,3 +615,96 @@ async def list_ops_instructors(db: AsyncSession) -> list[dict[str, Any]]:
         })
 
     return out
+
+
+async def list_ops_instructors(db: AsyncSession) -> list[dict[str, Any]]:
+    """Batch-loaded Operations instructor directory with delivery readiness,
+    card ID, Certified state, privacy-bounded single-chip compliance boolean,
+    and live aggregated performance metrics."""
+    rows = list((await db.execute(
+        select(User, ApplicantProfile, InstructorProfile)
+        .outerjoin(ApplicantProfile, ApplicantProfile.user_id == User.id)
+        .outerjoin(InstructorProfile, InstructorProfile.user_id == User.id)
+        .where(User.roles.any("instructor"))
+        .order_by(User.full_name.asc())
+    )).all())
+    return await _hydrate_ops_instructors(db, rows)
+
+
+async def list_ops_instructors_paged(
+    db: AsyncSession,
+    *,
+    q: str | None = None,
+    city_id: str | None = None,
+    deliver_city_id: str | None = None,
+    certified: bool | None = None,
+    docs_complete: bool | None = None,
+    offset: int = 0,
+    limit: int = 20,
+) -> tuple[list[dict[str, Any]], int]:
+    """Paginated Ops instructors roster: slices to `limit` BEFORE heavy 9-table
+    hydration and signed photo URL generation whenever possible."""
+    stmt = (
+        select(User, ApplicantProfile, InstructorProfile)
+        .outerjoin(ApplicantProfile, ApplicantProfile.user_id == User.id)
+        .outerjoin(InstructorProfile, InstructorProfile.user_id == User.id)
+        .where(User.roles.any("instructor"))
+    )
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.where(or_(User.full_name.ilike(pat), User.email.ilike(pat)))
+    if certified is not None:
+        cert_subq = select(InstructorCertificationTag.user_id).where(
+            func.lower(func.trim(InstructorCertificationTag.label)) == "certified"
+        )
+        if certified:
+            stmt = stmt.where(User.id.in_(cert_subq))
+        else:
+            stmt = stmt.where(~User.id.in_(cert_subq))
+    stmt = stmt.order_by(User.full_name.asc())
+
+    # Fast SQL pagination when no post-hydration city/docs filter is applied
+    if not city_id and not deliver_city_id and docs_complete is None:
+        total = int((await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0)
+        page_rows = list((await db.execute(stmt.offset(offset).limit(limit))).all())
+        return await _hydrate_ops_instructors(db, page_rows), total
+
+    # Lightweight pre-filter before hydrating full metrics + signing photo URLs
+    all_rows = list((await db.execute(stmt)).all())
+    if not all_rows:
+        return [], 0
+    matched = []
+    # Only load docs/cities if docs_complete filter is requested
+    docs_map: dict[UUID, list[InstructorDocument]] = defaultdict(list)
+    cities_map: dict[UUID, City] = {}
+    if docs_complete is not None:
+        uids = [u.id for u, _, _ in all_rows]
+        for d in (await db.execute(select(InstructorDocument).where(InstructorDocument.user_id.in_(uids)))).scalars().all():
+            docs_map[d.user_id].append(d)
+        cids: set[UUID] = set()
+        for u, ap, _ in all_rows:
+            if u.city_id:
+                cids.add(u.city_id)
+            if ap and ap.city_of_residence_id:
+                cids.add(ap.city_of_residence_id)
+        if cids:
+            cities_map = {
+                c.id: c for c in (await db.execute(select(City).where(City.id.in_(cids)))).scalars().all()
+            }
+    for row in all_rows:
+        u, ap, ip = row
+        res_cid = u.city_id or (ap.city_of_residence_id if ap else None)
+        if city_id and (not res_cid or str(res_cid) != city_id):
+            continue
+        if deliver_city_id:
+            dids = [str(x) for x in (ap.deliver_city_ids or [])] if ap else []
+            if deliver_city_id not in dids:
+                continue
+        if docs_complete is not None:
+            identity = _build_identity_fields(u, ap, ip, docs_map[u.id], cities_map)
+            if identity["docs_complete"] is not docs_complete:
+                continue
+        matched.append(row)
+    total = len(matched)
+    page_rows = matched[offset : offset + limit]
+    return await _hydrate_ops_instructors(db, page_rows), total

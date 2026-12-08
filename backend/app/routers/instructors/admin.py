@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from xml.sax.saxutils import escape
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
@@ -31,6 +31,14 @@ from app.models.instructors.assessment_submission import AssessmentSubmission
 from app.models.instructors.presentation_submission import PresentationSubmission
 from app.models.instructors.video_submission import VideoSubmission
 from app.models.user import User
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PaginatedResponse,
+    build_page,
+    clamp_pagination,
+    slice_page,
+)
 from app.services.documents.compliance import evaluate_instructor_compliance
 from app.services.documents.id_card import ensure_card_number
 from app.services.documents.user_zip import build_multi_users_documents_zip, build_user_documents_zip
@@ -884,33 +892,12 @@ async def create_facilitator(
 
 # ── Instructor directory ──────────────────────────────────────
 
-@router.get("/instructors")
-async def list_instructors(db: AsyncSession = Depends(get_db), current_user: User = Depends(require_admin)):
-    """Instructor directory, with the city fields the admin list filters on.
-
-    Cities are returned as both id and name (2026-08-09): the id is what the
-    filter matches on (exact, same as staffing city-matching — never compare
-    names), the name is what the row renders.
-
-    Residence resolves `users.city_id` -> `users.city_other` ->
-    `ApplicantProfile.city_of_residence_id`, the same precedence as
-    `_resolve_living_area` in routers/instructors/instructor.py. Reading only
-    `users.city_id` is wrong in practice: instructors who came through the
-    applicant pipeline before that general field existed (2026-08-08) have
-    their city ONLY on the applicant profile, and would show as "No city"
-    here while their contract correctly prints it.
-
-    Open-to-work cities come from `ApplicantProfile.deliver_city_ids`, so
-    instructors with no applicant profile simply have none.
-    """
-    rows = (await db.execute(
-        select(User, ApplicantProfile)
-        .outerjoin(ApplicantProfile, ApplicantProfile.user_id == User.id)
-        .where(User.roles.any("instructor"))
-        .order_by(User.created_at.desc())
-    )).all()
-
-    # One lookup for every city referenced by any row, rather than per-user.
+async def _hydrate_instructors(
+    db: AsyncSession,
+    rows: list[tuple[User, ApplicantProfile | None]],
+) -> list[dict]:
+    if not rows:
+        return []
     needed: set[uuid.UUID] = set()
     for u, p in rows:
         if u.city_id:
@@ -925,48 +912,36 @@ async def list_instructors(db: AsyncSession = Depends(get_db), current_user: Use
         city_names = {c.id: c.name for c in found}
         city_countries = {c.id: c.country for c in found}
 
-    # One lookup for every instructor's bank row, rather than per-row — same
-    # batching precedent as city_names above. Only completeness is exposed
-    # here; the actual account/IBAN values are fetched on demand via the
-    # dedicated bank-details endpoint below, not handed out in bulk.
     user_ids = [u.id for u, _ in rows]
     bank_rows = (await db.execute(
         select(InstructorBankDetails).where(InstructorBankDetails.user_id.in_(user_ids))
     )).scalars().all()
     bank_complete = {b.user_id: b.is_complete for b in bank_rows}
 
-    # Batch lookup for instructor documents compliance
     docs_by_user: dict[uuid.UUID, list[InstructorDocument]] = {}
-    if user_ids:
-        doc_rows = (await db.execute(
-            select(InstructorDocument).where(InstructorDocument.user_id.in_(user_ids))
-        )).scalars().all()
-        for doc in doc_rows:
-            docs_by_user.setdefault(doc.user_id, []).append(doc)
+    doc_rows = (await db.execute(
+        select(InstructorDocument).where(InstructorDocument.user_id.in_(user_ids))
+    )).scalars().all()
+    for doc in doc_rows:
+        docs_by_user.setdefault(doc.user_id, []).append(doc)
 
-    # Batch lookup for nationalities (InstructorProfile takes precedence,
-    # ApplicantProfile is the fallback) — UAE nationals are exempt from the
-    # Residence Visa requirement.
     nationality_by_user: dict[uuid.UUID, str | None] = {}
-    if user_ids:
-        inst_profiles = (await db.execute(
-            select(InstructorProfile).where(InstructorProfile.user_id.in_(user_ids))
-        )).scalars().all()
-        for ip in inst_profiles:
-            if ip.nationality:
-                nationality_by_user[ip.user_id] = ip.nationality
+    inst_profiles = (await db.execute(
+        select(InstructorProfile).where(InstructorProfile.user_id.in_(user_ids))
+    )).scalars().all()
+    for ip in inst_profiles:
+        if ip.nationality:
+            nationality_by_user[ip.user_id] = ip.nationality
 
     out = []
     for u, p in rows:
         deliver_ids = list(p.deliver_city_ids or []) if p else []
-        # Structured id first, applicant-profile id second; city_other is a
-        # display-only fallback with no id, so it can be shown but not
-        # filtered on (the filter's options are built from ids).
         city_id = u.city_id or (p.city_of_residence_id if p else None)
         residence_country = city_countries.get(city_id) if city_id else None
         nationality = nationality_by_user.get(u.id) or (p.nationality if p and p.nationality else None)
-        compliance = evaluate_instructor_compliance(u, docs_by_user.get(u.id, []), city_country=residence_country, nationality=nationality)
-
+        compliance = evaluate_instructor_compliance(
+            u, docs_by_user.get(u.id, []), city_country=residence_country, nationality=nationality
+        )
         out.append({
             "id": str(u.id), "full_name": u.full_name, "email": u.email, "status": u.status,
             "linkedin_url": u.linkedin_url, "created_at": u.created_at,
@@ -985,6 +960,64 @@ async def list_instructors(db: AsyncSession = Depends(get_db), current_user: Use
             },
         })
     return out
+
+
+@router.get("/instructors/paged", response_model=PaginatedResponse[dict])
+async def list_instructors_paged(
+    q: str | None = None,
+    status: str | None = None,
+    city_id: str | None = None,
+    deliver_city_id: str | None = None,
+    bank_complete: bool | None = None,
+    docs_complete: bool | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    stmt = (
+        select(User, ApplicantProfile)
+        .outerjoin(ApplicantProfile, ApplicantProfile.user_id == User.id)
+        .where(User.roles.any("instructor"))
+    )
+    if status and status != "all":
+        stmt = stmt.where(User.status == status)
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.where(or_(User.full_name.ilike(pat), User.email.ilike(pat)))
+    stmt = stmt.order_by(User.created_at.desc())
+
+    # Fast SQL pagination when no computed filter is applied
+    if not city_id and not deliver_city_id and bank_complete is None and docs_complete is None:
+        total = int((await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0)
+        page_rows = list((await db.execute(stmt.offset(offset).limit(safe_size))).all())
+        items = await _hydrate_instructors(db, page_rows)
+        return build_page(items, total=total, page=safe_page, page_size=safe_size)
+
+    all_rows = list((await db.execute(stmt)).all())
+    hydrated = await _hydrate_instructors(db, all_rows)
+    if city_id:
+        hydrated = [r for r in hydrated if r["city_id"] == city_id]
+    if deliver_city_id:
+        hydrated = [r for r in hydrated if deliver_city_id in r["deliver_city_ids"]]
+    if bank_complete is not None:
+        hydrated = [r for r in hydrated if r["bank_details_complete"] is bank_complete]
+    if docs_complete is not None:
+        hydrated = [r for r in hydrated if r["docs_compliance"]["is_complete"] is docs_complete]
+    return slice_page(hydrated, page=safe_page, page_size=safe_size)
+
+
+@router.get("/instructors")
+async def list_instructors(db: AsyncSession = Depends(get_db), current_user: User = Depends(require_admin)):
+    """Instructor directory, with the city fields the admin list filters on."""
+    rows = list((await db.execute(
+        select(User, ApplicantProfile)
+        .outerjoin(ApplicantProfile, ApplicantProfile.user_id == User.id)
+        .where(User.roles.any("instructor"))
+        .order_by(User.created_at.desc())
+    )).all())
+    return await _hydrate_instructors(db, rows)
 
 
 @router.get("/instructors/{user_id}")

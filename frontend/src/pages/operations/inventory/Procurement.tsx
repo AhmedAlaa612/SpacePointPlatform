@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Building2,
   Calendar,
   Check,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Columns3,
   ExternalLink,
@@ -38,6 +36,7 @@ import {
   createVendorApi,
   getProcurementRequestApi,
   getProcurementRequestsApi,
+  getProcurementRequestsPagedApi,
   getProcurementSettingsApi,
   getVendorsApi,
   getWarehousesApi,
@@ -49,7 +48,10 @@ import {
   uploadProcurementReceiptApi,
 } from "@/api/inventory"
 import { useAuth } from "@/context/AuthContext"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useToast } from "@/components/ui/toast"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { ConfirmDialog, Field, Modal, ModalActions, Spinner } from "@/pages/admin/components/common"
 import { ProcurementCreateModal } from "@/pages/operations/inventory/ProcurementCreateModal"
 import { ProcurementImportModal } from "@/pages/operations/inventory/ProcurementImportModal"
@@ -97,8 +99,6 @@ const PRIORITY_BADGE: Record<string, string> = {
   medium: "bg-transparent text-primary border-primary/50",
   high: "bg-transparent text-rose-700 dark:text-rose-400 border-rose-600/50",
 }
-
-const PAGE_SIZE = 25
 
 const PROCUREMENT_BOARD_COLUMNS = [
   {
@@ -155,7 +155,9 @@ export default function ProcurementPage() {
   const [labelFilter, setLabelFilter] = useState("all")
   const [mineOnly, setMineOnly] = useState(false)
   const [searchText, setSearchText] = useState("")
+  const debouncedSearch = useDebouncedValue(searchText, 250)
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [selectedId, setSelectedId] = useState<string>(searchParams.id || "")
   const [customLabel, setCustomLabel] = useState("")
 
@@ -176,23 +178,57 @@ export default function ProcurementPage() {
     queryKey: ["inv-warehouses-all"],
     queryFn: () => getWarehousesApi(),
   })
-  const { data: requests = [], isLoading } = useQuery({
+  const { data: boardRequests = [], isLoading: loadingBoard } = useQuery({
     queryKey: [
       "inv-procurement",
-      "list",
+      "board",
       warehouseFilter,
       modeFilter,
       mineOnly,
-      searchText,
+      debouncedSearch,
     ],
     queryFn: () =>
       getProcurementRequestsApi({
         warehouse_id: warehouseFilter || undefined,
         fulfillment_mode: modeFilter || undefined,
         mine: mineOnly,
-        q: searchText.trim() || undefined,
+        q: debouncedSearch.trim() || undefined,
       }),
+    enabled: viewMode === "board",
   })
+
+  const {
+    data: pagedData,
+    isLoading: loadingPaged,
+    isFetching: fetchingPaged,
+  } = useQuery({
+    queryKey: [
+      "inv-procurement",
+      "list",
+      warehouseFilter,
+      modeFilter,
+      mineOnly,
+      debouncedSearch,
+      labelFilter,
+      page,
+      pageSize,
+    ],
+    queryFn: () =>
+      getProcurementRequestsPagedApi({
+        warehouse_id: warehouseFilter || undefined,
+        fulfillment_mode: modeFilter || undefined,
+        mine: mineOnly,
+        q: debouncedSearch.trim() || undefined,
+        label: labelFilter === "all" ? undefined : labelFilter,
+        page,
+        page_size: pageSize,
+      }),
+    enabled: viewMode === "list",
+    placeholderData: keepPreviousData,
+  })
+
+  const isLoading = viewMode === "board" ? loadingBoard : loadingPaged && !pagedData
+  const requests = viewMode === "board" ? boardRequests : (pagedData?.items ?? [])
 
   // Open prefill modal or deep-linked request drawer if query params arrive after initial mount
   useEffect(() => {
@@ -202,14 +238,15 @@ export default function ProcurementPage() {
 
   useEffect(() => {
     setPage(1)
-  }, [warehouseFilter, modeFilter, labelFilter, mineOnly, searchText, viewMode])
+  }, [warehouseFilter, modeFilter, labelFilter, mineOnly, debouncedSearch, viewMode])
 
   const allLabels = useMemo(
     () =>
       Array.from(
-        new Set(
-          requests.flatMap((r) => r.labels ?? []).map((l) => l.trim()).filter(Boolean),
-        ),
+        new Set([
+          ...DEFAULT_PROCUREMENT_LABELS,
+          ...requests.flatMap((r) => r.labels ?? []).map((l) => l.trim()).filter(Boolean),
+        ]),
       ).sort((a, b) => a.localeCompare(b)),
     [requests],
   )
@@ -217,11 +254,11 @@ export default function ProcurementPage() {
   const visibleRequests = useMemo(
     () =>
       labelFilter === "all"
-        ? requests
-        : requests.filter((r) =>
+        ? boardRequests
+        : boardRequests.filter((r) =>
             (r.labels ?? []).some((l) => l.toLowerCase() === labelFilter.toLowerCase()),
           ),
-    [requests, labelFilter],
+    [boardRequests, labelFilter],
   )
 
   const closeDrawer = () => {
@@ -250,12 +287,9 @@ export default function ProcurementPage() {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [selectedId, hasNestedModal, searchParams.id])
 
-  const totalPages = Math.max(1, Math.ceil(visibleRequests.length / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages)
-  const pageRequests = useMemo(
-    () => visibleRequests.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [visibleRequests, safePage],
-  )
+  const pageRequests = pagedData?.items ?? []
+  const totalRequests = pagedData?.total ?? 0
+  const totalPages = pagedData?.total_pages ?? 1
 
   const { data: detail, isLoading: loadingDetail } = useQuery({
     queryKey: ["inv-procurement", "detail", selectedId],
@@ -617,7 +651,7 @@ export default function ProcurementPage() {
             )
           })}
         </div>
-      ) : visibleRequests.length === 0 ? (
+      ) : pageRequests.length === 0 ? (
         <div className="rounded-[10px] border border-dashed border-border p-12 text-center flex flex-col items-center gap-2">
           <ShoppingBag size={24} className="text-muted-foreground" />
           <p className="text-sm font-semibold text-foreground">No procurement requests match</p>
@@ -681,36 +715,16 @@ export default function ProcurementPage() {
             )
           })}
 
-          {visibleRequests.length > PAGE_SIZE && (
-            <div className="flex items-center justify-between gap-3 flex-wrap pt-1 text-xs text-muted-foreground">
-              <span className="tabular-nums">
-                Showing {(safePage - 1) * PAGE_SIZE + 1}–
-                {Math.min(safePage * PAGE_SIZE, visibleRequests.length)} of{" "}
-                {visibleRequests.length} requests
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center gap-1 h-8 px-3 rounded-[10px] border border-border bg-card text-foreground font-semibold hover:bg-muted disabled:opacity-40 cursor-pointer"
-                >
-                  <ChevronLeft size={14} /> Prev
-                </button>
-                <span className="tabular-nums font-medium text-foreground">
-                  Page {safePage} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="inline-flex items-center gap-1 h-8 px-3 rounded-[10px] border border-border bg-card text-foreground font-semibold hover:bg-muted disabled:opacity-40 cursor-pointer"
-                >
-                  Next <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-          )}
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalRequests}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="requests"
+            isFetching={fetchingPaged}
+          />
         </div>
       )}
 

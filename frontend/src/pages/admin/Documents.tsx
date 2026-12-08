@@ -22,6 +22,8 @@ import { getSettingsApi } from "@/api/admin/settings"
 import type { DocumentRequest } from "@/types/documents"
 import { Modal, Field, ModalActions, Spinner } from "@/pages/admin/components/common"
 import { UserProfileModal } from "@/components/UserProfileModal"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -49,6 +51,8 @@ export default function AdminDocuments() {
     searchTab === "storage" || searchTab === "templates" ? searchTab : "requests"
   )
   const [filter, setFilter] = useState<string>("all")
+  const [reqPage, setReqPage] = useState(1)
+  const [reqPageSize, setReqPageSize] = useState(DEFAULT_PAGE_SIZE)
   const handledRequestIdRef = useRef<string | null>(null)
 
   // State for request modals
@@ -199,6 +203,14 @@ export default function AdminDocuments() {
     }
   }, [searchRequestId, requests, loadingRequests, filter])
 
+  useEffect(() => {
+    setReqPage(1)
+  }, [filter])
+
+  const reqTotalPages = Math.max(1, Math.ceil(requests.length / reqPageSize))
+  const safeReqPage = Math.min(reqPage, reqTotalPages)
+  const pagedRequests = requests.slice((safeReqPage - 1) * reqPageSize, safeReqPage * reqPageSize)
+
   const handleConfirmApprove = () => {
     if (!approveRequest) return
     generateMutation.mutate({
@@ -271,7 +283,7 @@ export default function AdminDocuments() {
             </div>
           ) : (
             <div className="flex flex-col gap-3">
-              {requests.map((req) => (
+              {pagedRequests.map((req) => (
                 <div
                   key={req.id}
                   className="flex flex-col sm:flex-row sm:items-center justify-between p-5 bg-card border border-border rounded-2xl hover:border-muted-foreground/30 transition-colors gap-4"
@@ -376,6 +388,15 @@ export default function AdminDocuments() {
                   </div>
                 </div>
               ))}
+              <PaginationBar
+                page={safeReqPage}
+                pageSize={reqPageSize}
+                total={requests.length}
+                totalPages={reqTotalPages}
+                onPageChange={setReqPage}
+                onPageSizeChange={setReqPageSize}
+                itemLabel="requests"
+              />
             </div>
           )}
 

@@ -19,6 +19,7 @@ from app.schemas.inventory.clients import (
     ClientOrganizationOut,
     ClientOrganizationUpdate,
 )
+from app.schemas.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse, slice_page
 from app.services.inventory.clients import (
     create_individual_client,
     create_organization_client,
@@ -32,6 +33,22 @@ from app.services.inventory.clients import (
 )
 
 router = APIRouter(prefix="/inventory/clients", tags=["inventory-clients"])
+
+
+@router.get("/individuals/paged", response_model=PaginatedResponse[ClientIndividualOut])
+async def list_individual_clients_paged_route(
+    q: str | None = None,
+    clients_only: bool = Query(default=True),
+    stage: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_storekeeper),
+):
+    rows = await list_individual_clients(
+        db, q=q, clients_only=clients_only, stage=stage, limit=5000, offset=0
+    )
+    return slice_page(rows, page=page, page_size=page_size)
 
 
 @router.get("/individuals", response_model=list[ClientIndividualOut])

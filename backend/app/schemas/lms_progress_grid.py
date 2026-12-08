@@ -66,6 +66,10 @@ class CourseProgressAllOut(BaseModel):
     course_id: UUID
     course_title: str
     rows: list[CourseProgressRowOut]
+    total: int | None = None
+    page: int | None = None
+    page_size: int | None = None
+    total_pages: int | None = None
 
 
 class MissionProgressRowOut(BaseModel):
@@ -99,6 +103,10 @@ class MissionProgressAllOut(BaseModel):
     step_labels: list[MissionStepLabelOut] = []
     has_steps: bool = False
     rows: list[MissionProgressRowOut]
+    total: int | None = None
+    page: int | None = None
+    page_size: int | None = None
+    total_pages: int | None = None
 
 
 # ── one student's design runs (2026-08-15) — plural, since a student can run

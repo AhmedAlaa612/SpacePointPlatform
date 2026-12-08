@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 logger = logging.getLogger(__name__)
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -2755,13 +2755,18 @@ async def formation_leave(
     return current.id
 
 
-async def _assignment_summary(db: AsyncSession, assignment: LmsProgramAssignment) -> dict | None:
+async def _assignment_summary(
+    db: AsyncSession,
+    assignment: LmsProgramAssignment,
+    *,
+    return_internals: bool = False,
+):
     from app.services.lms.invite_grants import is_user_cohort_grant_expired
     if await is_user_cohort_grant_expired(db, user_id=assignment.user_id, cohort_id=assignment.cohort_id):
-        return None
+        return (None, [], {}) if return_internals else None
     program = await db.get(LmsProgram, assignment.lms_program_id)
     if program is None:
-        return None
+        return (None, [], {}) if return_internals else None
     cohort = await db.get(Cohort, assignment.cohort_id) if assignment.cohort_id else None
     sessions_program = (
         await db.get(Program, cohort.program_id)
@@ -2809,7 +2814,7 @@ async def _assignment_summary(db: AsyncSession, assignment: LmsProgramAssignment
     all_total = required_total + optional_total
     all_done = done + optional_done
 
-    return {
+    summary = {
         "assignment_id": assignment.id, "lms_program_id": program.id,
         "name": (
             cohort.checklist_title_override
@@ -2831,6 +2836,9 @@ async def _assignment_summary(db: AsyncSession, assignment: LmsProgramAssignment
         "certificate_required": program.certificate_required,
         "certificate_earned": await _certificate_earned(db, assignment.registration_id),
     }
+    if return_internals:
+        return summary, pairs, team_progress_by_item
+    return summary
 
 
 async def list_student_assignments(db: AsyncSession, *, user_id: uuid.UUID) -> list[dict]:
@@ -2847,20 +2855,150 @@ async def list_student_assignments(db: AsyncSession, *, user_id: uuid.UUID) -> l
     return out
 
 
+async def _hydrate_roster_assignments(
+    db: AsyncSession, assignments: list[LmsProgramAssignment]
+) -> list[dict]:
+    if not assignments:
+        return []
+    user_ids = {a.user_id for a in assignments}
+    users_by_id = {
+        u.id: u
+        for u in (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all()
+    }
+    raw_rows: list[tuple[LmsProgramAssignment, dict, list, dict]] = []
+    updater_ids: set[uuid.UUID] = set()
+    for assignment in assignments:
+        summary, pairs, team_progress_by_item = await _assignment_summary(
+            db, assignment, return_internals=True
+        )
+        if summary is None:
+            continue
+        for tp in team_progress_by_item.values():
+            if tp and tp.updated_by_user_id:
+                updater_ids.add(tp.updated_by_user_id)
+        raw_rows.append((assignment, summary, pairs, team_progress_by_item))
+
+    updater_names: dict[uuid.UUID, str] = {}
+    if updater_ids:
+        u_rows = (
+            await db.execute(select(User.id, User.full_name).where(User.id.in_(updater_ids)))
+        ).all()
+        updater_names = {r[0]: (r[1] or "") for r in u_rows}
+
+    out: list[dict] = []
+    for assignment, summary, pairs, team_progress_by_item in raw_rows:
+        user = users_by_id.get(assignment.user_id)
+        pending = [
+            {
+                "item_id": item.id,
+                "title": item.title,
+                "submitted_url": (
+                    team_progress_by_item[item.id].submitted_url
+                    if item.id in team_progress_by_item
+                    else progress.submitted_url
+                ),
+                "submission_field_type": item.submission_field_type,
+                "submitted_text": (
+                    team_progress_by_item[item.id].submitted_text
+                    if item.id in team_progress_by_item
+                    else progress.submitted_text
+                ),
+                "submission_multi_link": item.submission_multi_link,
+                "submitted_links": (
+                    team_progress_by_item[item.id].submitted_links
+                    if item.id in team_progress_by_item
+                    else progress.submitted_links
+                ),
+                "submission_table_config": item.submission_table_config,
+                "scope": item.scope,
+                "updated_at": (
+                    team_progress_by_item[item.id].updated_at
+                    if item.id in team_progress_by_item
+                    else progress.updated_at
+                ),
+                "updated_by_name": (
+                    updater_names.get(team_progress_by_item[item.id].updated_by_user_id)
+                    if (
+                        item.id in team_progress_by_item
+                        and item.scope == "team"
+                        and team_progress_by_item[item.id].updated_by_user_id
+                    )
+                    else None
+                ),
+            }
+            for item, progress in pairs
+            if _effective_status(item, progress, team_progress_by_item) == "awaiting_confirmation"
+        ]
+        out.append(
+            {
+                **summary,
+                "user_id": assignment.user_id,
+                "student_name": user.full_name if user else "?",
+                "pending_confirmations": pending,
+            }
+        )
+    return out
+
+
+async def _paged_roster_from_stmt(
+    db: AsyncSession,
+    *,
+    base_stmt,
+    q: str | None = None,
+    sort_by: str = "progress_desc",
+    page: int = 1,
+    page_size: int = 20,
+) -> dict:
+    from sqlalchemy import case
+    from app.schemas.pagination import build_page, clamp_pagination
+
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    stmt = base_stmt.join(User, User.id == LmsProgramAssignment.user_id)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(User.full_name.ilike(like), User.email.ilike(like))
+        )
+
+    total = int(
+        (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0
+    )
+    if total == 0:
+        return build_page([], total=0, page=safe_page, page_size=safe_size)
+
+    if sort_by == "name_asc":
+        ordered = stmt.order_by(User.full_name.asc(), LmsProgramAssignment.id.asc())
+    elif sort_by == "name_desc":
+        ordered = stmt.order_by(User.full_name.desc(), LmsProgramAssignment.id.asc())
+    else:
+        done_sq = (
+            select(
+                LmsProgramItemProgress.assignment_id.label("aid"),
+                func.sum(
+                    case((LmsProgramItemProgress.status == "done", 1), else_=0)
+                ).label("done_cnt"),
+            )
+            .group_by(LmsProgramItemProgress.assignment_id)
+            .subquery()
+        )
+        done_col = func.coalesce(done_sq.c.done_cnt, 0)
+        ordered = stmt.outerjoin(done_sq, done_sq.c.aid == LmsProgramAssignment.id)
+        if sort_by == "progress_asc":
+            ordered = ordered.order_by(done_col.asc(), User.full_name.asc())
+        else:
+            ordered = ordered.order_by(done_col.desc(), User.full_name.asc())
+
+    page_assignments = (
+        await db.execute(ordered.offset(offset).limit(safe_size))
+    ).scalars().all()
+    items = await _hydrate_roster_assignments(db, list(page_assignments))
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
+
+
 async def cohort_program_roster(
     db: AsyncSession, *, cohort_id: uuid.UUID, restrict_to_cohort_ids: set[uuid.UUID] | None = None,
     mode: str = "participant",
 ) -> list[dict]:
-    """Instructor/ops view — every student assigned this cohort's LMS
-    Program checklist, each with the same progress summary shape as the
-    student's own `/lms/programs` list. `restrict_to_cohort_ids` is an
-    instructor's own scope (see `program_roster` below) — `None` (the
-    default) is unrestricted, matching every other caller of this
-    function today (the cohort_id is already the scope).
-
-    `mode` (2026-10, observer mode): "participant" (default) lists real
-    students only; "observer" lists tester assignments only; "all" lists
-    everyone — the ops Progress Panel's `[Students | Observers]` toggle."""
     if restrict_to_cohort_ids is not None and cohort_id not in restrict_to_cohort_ids:
         return []
     stmt = select(LmsProgramAssignment).where(LmsProgramAssignment.cohort_id == cohort_id)
@@ -2869,135 +3007,82 @@ async def cohort_program_roster(
     elif mode == "observer":
         stmt = stmt.where(LmsProgramAssignment.mode == "observer")
     assignments = (await db.execute(stmt)).scalars().all()
-    out = []
-    for assignment in assignments:
-        summary = await _assignment_summary(db, assignment)
-        if summary is None:
-            continue
-        user = await db.get(User, assignment.user_id)
-        pairs = await _assignment_items_and_progress(db, assignment.id)
-        team_progress_by_item = await _team_progress_by_item(
-            db, pairs=pairs, cohort_id=assignment.cohort_id, user_id=assignment.user_id,
-        )
-        updater_ids = {tp.updated_by_user_id for tp in team_progress_by_item.values() if tp and tp.updated_by_user_id}
-        updater_names: dict[uuid.UUID, str] = {}
-        if updater_ids:
-            u_rows = (await db.execute(select(User.id, User.full_name).where(User.id.in_(updater_ids)))).all()
-            updater_names = {r[0]: (r[1] or "") for r in u_rows}
-        pending = [
-            {
-                "item_id": item.id, "title": item.title,
-                "submitted_url": (
-                    team_progress_by_item[item.id].submitted_url if item.id in team_progress_by_item
-                    else progress.submitted_url
-                ),
-                "submission_field_type": item.submission_field_type,
-                "submitted_text": (
-                    team_progress_by_item[item.id].submitted_text if item.id in team_progress_by_item
-                    else progress.submitted_text
-                ),
-                "submission_multi_link": item.submission_multi_link,
-                "submitted_links": (
-                    team_progress_by_item[item.id].submitted_links if item.id in team_progress_by_item
-                    else progress.submitted_links
-                ),
-                "submission_table_config": item.submission_table_config,
-                "scope": item.scope,
-                "updated_at": (
-                    team_progress_by_item[item.id].updated_at if item.id in team_progress_by_item
-                    else progress.updated_at
-                ),
-                "updated_by_name": (
-                    updater_names.get(team_progress_by_item[item.id].updated_by_user_id)
-                    if (item.id in team_progress_by_item and item.scope == "team" and team_progress_by_item[item.id].updated_by_user_id)
-                    else None
-                ),
-            }
-            for item, progress in pairs
-            if _effective_status(item, progress, team_progress_by_item) == "awaiting_confirmation"
-        ]
-        out.append({
-            **summary, "user_id": assignment.user_id, "student_name": user.full_name if user else "?",
-            "pending_confirmations": pending,
-        })
+    out = await _hydrate_roster_assignments(db, list(assignments))
     out.sort(key=lambda r: (-r.get("pct", 0), -r.get("items_done", 0), (r.get("student_name") or "").lower()))
     return out
+
+
+async def cohort_program_roster_paged(
+    db: AsyncSession,
+    *,
+    cohort_id: uuid.UUID,
+    restrict_to_cohort_ids: set[uuid.UUID] | None = None,
+    mode: str = "participant",
+    q: str | None = None,
+    sort_by: str = "progress_desc",
+    page: int = 1,
+    page_size: int = 20,
+) -> dict:
+    from app.schemas.pagination import build_page, clamp_pagination
+
+    safe_page, safe_size, _ = clamp_pagination(page, page_size)
+    if restrict_to_cohort_ids is not None and cohort_id not in restrict_to_cohort_ids:
+        return build_page([], total=0, page=safe_page, page_size=safe_size)
+    stmt = select(LmsProgramAssignment).where(LmsProgramAssignment.cohort_id == cohort_id)
+    if mode == "participant":
+        stmt = stmt.where(LmsProgramAssignment.mode == "participant")
+    elif mode == "observer":
+        stmt = stmt.where(LmsProgramAssignment.mode == "observer")
+    return await _paged_roster_from_stmt(
+        db, base_stmt=stmt, q=q, sort_by=sort_by, page=safe_page, page_size=safe_size
+    )
 
 
 async def program_roster(
     db: AsyncSession, *, lms_program_id: uuid.UUID, restrict_to_cohort_ids: set[uuid.UUID] | None = None,
     mode: str = "participant",
 ) -> list[dict]:
-    """Program-wide sibling of `cohort_program_roster` — every student
-    assigned this program's checklist, across every cohort using it (an
-    override-scoped assignment still points `lms_program_id` at the
-    parent program — see `assign_lms_program` — so this single filter
-    already covers both). `restrict_to_cohort_ids`, when given, is an
-    instructor's own reachable-cohort set (`instructor_cohort_ids()`) —
-    the router computes it, this function just applies it, same split of
-    responsibility `require_cohort_access` already uses elsewhere.
-    `mode` partitions the same way `cohort_program_roster`'s does."""
     stmt = select(LmsProgramAssignment).where(LmsProgramAssignment.lms_program_id == lms_program_id)
     if mode == "participant":
         stmt = stmt.where(LmsProgramAssignment.mode == "participant")
     elif mode == "observer":
         stmt = stmt.where(LmsProgramAssignment.mode == "observer")
+    if restrict_to_cohort_ids is not None:
+        if not restrict_to_cohort_ids:
+            return []
+        stmt = stmt.where(LmsProgramAssignment.cohort_id.in_(list(restrict_to_cohort_ids)))
     assignments = (await db.execute(stmt)).scalars().all()
-    out = []
-    for assignment in assignments:
-        if restrict_to_cohort_ids is not None and assignment.cohort_id not in restrict_to_cohort_ids:
-            continue
-        summary = await _assignment_summary(db, assignment)
-        if summary is None:
-            continue
-        user = await db.get(User, assignment.user_id)
-        pairs = await _assignment_items_and_progress(db, assignment.id)
-        team_progress_by_item = await _team_progress_by_item(
-            db, pairs=pairs, cohort_id=assignment.cohort_id, user_id=assignment.user_id,
-        )
-        updater_ids = {tp.updated_by_user_id for tp in team_progress_by_item.values() if tp and tp.updated_by_user_id}
-        updater_names: dict[uuid.UUID, str] = {}
-        if updater_ids:
-            u_rows = (await db.execute(select(User.id, User.full_name).where(User.id.in_(updater_ids)))).all()
-            updater_names = {r[0]: (r[1] or "") for r in u_rows}
-        pending = [
-            {
-                "item_id": item.id, "title": item.title,
-                "submitted_url": (
-                    team_progress_by_item[item.id].submitted_url if item.id in team_progress_by_item
-                    else progress.submitted_url
-                ),
-                "submission_field_type": item.submission_field_type,
-                "submitted_text": (
-                    team_progress_by_item[item.id].submitted_text if item.id in team_progress_by_item
-                    else progress.submitted_text
-                ),
-                "submission_multi_link": item.submission_multi_link,
-                "submitted_links": (
-                    team_progress_by_item[item.id].submitted_links if item.id in team_progress_by_item
-                    else progress.submitted_links
-                ),
-                "submission_table_config": item.submission_table_config,
-                "scope": item.scope,
-                "updated_at": (
-                    team_progress_by_item[item.id].updated_at if item.id in team_progress_by_item
-                    else progress.updated_at
-                ),
-                "updated_by_name": (
-                    updater_names.get(team_progress_by_item[item.id].updated_by_user_id)
-                    if (item.id in team_progress_by_item and item.scope == "team" and team_progress_by_item[item.id].updated_by_user_id)
-                    else None
-                ),
-            }
-            for item, progress in pairs
-            if _effective_status(item, progress, team_progress_by_item) == "awaiting_confirmation"
-        ]
-        out.append({
-            **summary, "user_id": assignment.user_id, "student_name": user.full_name if user else "?",
-            "pending_confirmations": pending,
-        })
+    out = await _hydrate_roster_assignments(db, list(assignments))
     out.sort(key=lambda r: (-r.get("pct", 0), -r.get("items_done", 0), (r.get("student_name") or "").lower()))
     return out
+
+
+async def program_roster_paged(
+    db: AsyncSession,
+    *,
+    lms_program_id: uuid.UUID,
+    restrict_to_cohort_ids: set[uuid.UUID] | None = None,
+    mode: str = "participant",
+    q: str | None = None,
+    sort_by: str = "progress_desc",
+    page: int = 1,
+    page_size: int = 20,
+) -> dict:
+    from app.schemas.pagination import build_page, clamp_pagination
+
+    safe_page, safe_size, _ = clamp_pagination(page, page_size)
+    stmt = select(LmsProgramAssignment).where(LmsProgramAssignment.lms_program_id == lms_program_id)
+    if mode == "participant":
+        stmt = stmt.where(LmsProgramAssignment.mode == "participant")
+    elif mode == "observer":
+        stmt = stmt.where(LmsProgramAssignment.mode == "observer")
+    if restrict_to_cohort_ids is not None:
+        if not restrict_to_cohort_ids:
+            return build_page([], total=0, page=safe_page, page_size=safe_size)
+        stmt = stmt.where(LmsProgramAssignment.cohort_id.in_(list(restrict_to_cohort_ids)))
+    return await _paged_roster_from_stmt(
+        db, base_stmt=stmt, q=q, sort_by=sort_by, page=safe_page, page_size=safe_size
+    )
 
 
 async def assignment_item_detail(db: AsyncSession, *, assignment_id: uuid.UUID) -> list[dict] | None:

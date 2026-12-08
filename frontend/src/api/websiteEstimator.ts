@@ -1,4 +1,5 @@
 import { api, apiBaseUrl } from "./client"
+import type { PaginatedResponse } from "@/types/pagination"
 
 export interface AudienceGoal {
   id: string
@@ -254,6 +255,23 @@ export async function listEstimatorRequests(params?: {
   const { data } = await api.get<EstimatorRequestItem[]>("/admin/website/estimator/requests", {
     params,
   })
+  return data
+}
+
+export async function listEstimatorRequestsPaged(params?: {
+  status?: string
+  request_mode?: string
+  audience_slug?: string
+  contact_id?: string
+  search?: string
+  label?: string
+  page?: number
+  page_size?: number
+}): Promise<PaginatedResponse<EstimatorRequestItem>> {
+  const { data } = await api.get<PaginatedResponse<EstimatorRequestItem>>(
+    "/admin/website/estimator/requests/paged",
+    { params },
+  )
   return data
 }
 

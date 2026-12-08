@@ -6,7 +6,9 @@ import { userRole } from "@/types/interns"
 import { getUsersApi } from "@/api/admin/users"
 import { getTeamsApi, createTeamApi, updateTeamApi, addTeamMemberApi, removeTeamMemberApi } from "@/api/interns/teams"
 import { cn } from "@/lib/utils"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { Modal, Field, ModalActions, Spinner } from "@/pages/admin/components/common"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 
 export default function Admin() {
   return (
@@ -29,6 +31,8 @@ function TeamsPanel() {
   const [createOpen,   setCreateOpen]   = useState(false)
   const [managingTeam, setManagingTeam] = useState<Team | null>(null)
   const [renamingTeam, setRenamingTeam] = useState<Team | null>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   const { data: teams = [], isLoading: teamsLoading } = useQuery<Team[]>({
     queryKey: ["teams"],
@@ -43,6 +47,9 @@ function TeamsPanel() {
   if (teamsLoading) return <Spinner />
 
   const getUserName = (id: string) => users.find((u) => u.id === id)?.full_name ?? "Unknown"
+  const totalPages = Math.max(1, Math.ceil(teams.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedTeams = teams.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   return (
     <div className="flex flex-col gap-4">
@@ -57,7 +64,7 @@ function TeamsPanel() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {teams.map((team) => (
+        {pagedTeams.map((team) => (
           <div
             key={team.id}
             className="bg-card border border-border rounded-2xl p-5 flex flex-col gap-3 hover:border-muted-foreground/30 transition-colors"
@@ -111,6 +118,16 @@ function TeamsPanel() {
           </div>
         )}
       </div>
+
+      <PaginationBar
+        page={safePage}
+        pageSize={pageSize}
+        total={teams.length}
+        totalPages={totalPages}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel="teams"
+      />
 
       {createOpen && (
         <CreateTeamModal

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useParams } from "@tanstack/react-router"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { ArrowLeft, ArrowUpRight, Award, Copy, Download, Eye, FileText, Mail, MessageSquare, Plus, RefreshCw, Search, Trash2, Trophy, Upload, UserPlus, UserMinus, Pencil, X, Check, RotateCcw } from "lucide-react"
 import { getCohortApi, getCohortsApi } from "@/api/sessions/cohorts"
 import type { Cohort } from "@/types/sessions"
@@ -22,7 +25,7 @@ import {
   getCohortExcuseLetterTemplateApi,
   confirmCohortRegistrationImportApi,
   getCohortRegistrationImportBatchStatusApi,
-  getCohortJudgesApi, getCohortLeaderboardApi, getCohortPublicationApi, getCohortTeamsApi, getCohortRubricApi,
+  getCohortJudgesApi, getCohortLeaderboardApi, getCohortPublicationApi, getCohortTeamsApi, getCohortTeamsPagedApi, getCohortRubricApi,
   previewCohortRegistrationImportApi, searchAssignableStudentsApi,
   inviteCohortJudgeApi, putCohortRubricApi, registerAndAddTeamMemberApi, addExistingTeamMemberApi,
   removeTeamMemberApi, renameTeamApi, resendJudgeOnboardingEmailApi, revokeCohortJudgeApi, unpublishCohortResultsApi,
@@ -601,7 +604,7 @@ export function AssignTab({ cohortId, isOrgScope = false }: { cohortId: string; 
   const [mode, setMode] = useState<AssignMode>("student")
   const [role, setRole] = useState("")
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(25)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [sort, setSort] = useState<AssignSort>("full_name")
   const [direction, setDirection] = useState<"asc" | "desc">("asc")
   const [selected, setSelected] = useState<Record<string, boolean>>({})
@@ -1016,37 +1019,16 @@ export function AssignTab({ cohortId, isOrgScope = false }: { cohortId: string; 
       )}
 
       {/* Pagination */}
-      <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-        <span>{total} result{total === 1 ? "" : "s"}</span>
-        <div className="flex items-center gap-1 ml-auto">
-          <button
-            type="button"
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1}
-            className="h-8 px-3 rounded-lg border border-border bg-card disabled:opacity-40 cursor-pointer"
-          >
-            Prev
-          </button>
-          <span className="px-2">Page {page} of {totalPages}</span>
-          <button
-            type="button"
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            disabled={page >= totalPages}
-            className="h-8 px-3 rounded-lg border border-border bg-card disabled:opacity-40 cursor-pointer"
-          >
-            Next
-          </button>
-          <select
-            value={pageSize}
-            onChange={(e) => setPageSize(Number(e.target.value))}
-            className="h-8 px-2 border border-border bg-card text-foreground rounded-lg text-sm cursor-pointer"
-          >
-            {[10, 25, 50, 100].map((n) => (
-              <option key={n} value={n}>{n} / page</option>
-            ))}
-          </select>
-        </div>
-      </div>
+      <PaginationBar
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        totalPages={totalPages}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel="results"
+        alwaysShow={total > 0}
+      />
 
       {result && (
         <div className="flex flex-col gap-2">
@@ -1125,15 +1107,34 @@ export function TeamsTab({ cohortId, cohortName }: { cohortId: string; cohortNam
   const queryClient = useQueryClient()
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["competitions-teams", cohortId] })
 
-  const { data: teams = [], isLoading } = useQuery<CompetitionTeam[]>({
-    queryKey: ["competitions-teams", cohortId],
-    queryFn: () => getCohortTeamsApi(cohortId),
-  })
-
   const [newTeamName, setNewTeamName] = useState("")
   const [isObserverTeam, setIsObserverTeam] = useState(false)
   const [teamFilter, setTeamFilter] = useState<"all" | "student" | "observer">("student")
+  const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 250)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [exporting, setExporting] = useState(false)
+
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, teamFilter, pageSize, cohortId])
+
+  const { data: teamsPage, isLoading, isFetching } = useQuery({
+    queryKey: ["competitions-teams", cohortId, "paged", teamFilter, debouncedSearch, page, pageSize],
+    queryFn: () =>
+      getCohortTeamsPagedApi(cohortId, {
+        q: debouncedSearch.trim() || undefined,
+        team_filter: teamFilter,
+        page,
+        page_size: pageSize,
+      }),
+    placeholderData: keepPreviousData,
+  })
+
+  const filteredTeams = teamsPage?.items ?? []
+  const totalTeams = teamsPage?.total ?? 0
+  const totalPages = teamsPage?.total_pages ?? 1
 
   const handleExportTeams = async () => {
     setExporting(true)
@@ -1151,37 +1152,13 @@ export function TeamsTab({ cohortId, cohortName }: { cohortId: string; cohortNam
     onError: (e: any) => toast.error(getErrorMessage(e, "Failed to create team")),
   })
 
-  // Client-side (2026-09-16) — `teams` is already the whole cohort roster in
-  // one fetch (getCohortTeamsApi has no search param), and member_names
-  // rides along on every row already, so there's nothing to round-trip to
-  // the server for.
-  const [search, setSearch] = useState("")
-  const filteredTeams = teams.filter((team) => {
-    if (teamFilter === "student" && team.is_observer) return false
-    if (teamFilter === "observer" && !team.is_observer) return false
-    const q = search.trim().toLowerCase()
-    if (!q) return true
-    return team.name.toLowerCase().includes(q) || team.member_names.some((n) => n.toLowerCase().includes(q))
-  })
-
-  // Derived here rather than fetched (2026-09-16): `teams` is already the
-  // whole cohort roster, so the counts ops asked for on this tab cost
-  // nothing. A student on two teams in one cohort shouldn't be counted
-  // twice — not DB-enforced (see models/team.py), so dedupe rather than
-  // summing member_ids.length.
-  const studentsOnTeams = new Set(teams.flatMap((t) => t.member_ids)).size
-  const emptyTeams = teams.filter((t) => t.member_ids.length === 0).length
-
-  if (isLoading) return <Spinner />
+  if (isLoading && !teamsPage) return <Spinner />
 
   return (
     <div className="flex flex-col gap-4 max-w-3xl">
-      {teams.length > 0 && (
+      {totalTeams > 0 && (
         <div className="flex flex-wrap gap-2">
-          <TeamStatChip label={teams.length === 1 ? "team" : "teams"} value={teams.length} />
-          <TeamStatChip label="students on teams" value={studentsOnTeams} />
-          <TeamStatChip label="avg team size" value={(studentsOnTeams / teams.length).toFixed(1)} />
-          {emptyTeams > 0 && <TeamStatChip label="with no members" value={emptyTeams} tone="alert" />}
+          <TeamStatChip label={totalTeams === 1 ? "team" : "teams"} value={totalTeams} />
         </div>
       )}
 
@@ -1229,7 +1206,7 @@ export function TeamsTab({ cohortId, cohortName }: { cohortId: string; cohortNam
             className={`h-9 px-3 rounded-[10px] border-[2px] bg-transparent font-medium transition-colors cursor-pointer ${teamFilter === "all" ? "border-primary text-primary font-semibold" : "border-[#D7D2CB] text-muted-foreground hover:text-foreground"
               }`}
           >
-            All ({teams.length})
+            All
           </button>
           <button
             type="button"
@@ -1237,7 +1214,7 @@ export function TeamsTab({ cohortId, cohortName }: { cohortId: string; cohortNam
             className={`h-9 px-3 rounded-[10px] border-[2px] bg-transparent font-medium transition-colors cursor-pointer ${teamFilter === "student" ? "border-primary text-primary font-semibold" : "border-[#D7D2CB] text-muted-foreground hover:text-foreground"
               }`}
           >
-            Students ({teams.filter((t) => !t.is_observer).length})
+            Students
           </button>
           <button
             type="button"
@@ -1245,13 +1222,13 @@ export function TeamsTab({ cohortId, cohortName }: { cohortId: string; cohortNam
             className={`h-9 px-3 rounded-[10px] border-[2px] bg-transparent font-medium transition-colors cursor-pointer ${teamFilter === "observer" ? "border-primary text-primary font-semibold" : "border-[#D7D2CB] text-muted-foreground hover:text-foreground"
               }`}
           >
-            Observers ({teams.filter((t) => t.is_observer).length})
+            Observers
           </button>
         </div>
 
         <button
           onClick={handleExportTeams}
-          disabled={exporting || teams.length === 0}
+          disabled={exporting || totalTeams === 0}
           className="flex items-center gap-1.5 h-10 px-4 border border-border bg-card text-foreground rounded-xl text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50 shrink-0"
           title="Export all teams and students with contact info to Excel"
         >
@@ -1263,9 +1240,7 @@ export function TeamsTab({ cohortId, cohortName }: { cohortId: string; cohortNam
         {filteredTeams.map((team) => (
           <TeamCard key={team.id} team={team} cohortId={cohortId} onChanged={invalidate} />
         ))}
-        {teams.length === 0 ? (
-          <EmptyState title="No teams yet" hint="Add one above, or import a roster from the Roster tab." />
-        ) : filteredTeams.length === 0 && (
+        {filteredTeams.length === 0 && (
           <EmptyState
             title={
               search
@@ -1274,7 +1249,7 @@ export function TeamsTab({ cohortId, cohortName }: { cohortId: string; cohortNam
                   ? "No student teams yet"
                   : teamFilter === "observer"
                     ? "No observer teams yet"
-                    : "No teams found"
+                    : "No teams yet"
             }
             hint={
               search
@@ -1283,11 +1258,22 @@ export function TeamsTab({ cohortId, cohortName }: { cohortId: string; cohortNam
                   ? "No student teams exist in this cohort. Switch to Observers to see observer teams."
                   : teamFilter === "observer"
                     ? "No observer teams exist in this cohort."
-                    : "Try a different filter."
+                    : "Add one above, or import a roster from the Roster tab."
             }
           />
         )}
       </div>
+
+      <PaginationBar
+        page={page}
+        pageSize={pageSize}
+        total={totalTeams}
+        totalPages={totalPages}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel="teams"
+        isFetching={isFetching}
+      />
     </div>
   )
 }

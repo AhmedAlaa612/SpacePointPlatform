@@ -1,4 +1,5 @@
 import { api } from "@/api/client";
+import type { PaginatedResponse } from "@/types/pagination";
 import type { Role } from "@/types/shared";
 
 export type AnnouncementStatus = "draft" | "sending" | "sent" | "partial_failed";
@@ -191,6 +192,23 @@ export const listAnnouncementsApi = async (params?: {
     params: {
       status: params?.status && params.status !== "all" ? params.status : undefined,
       search: params?.search?.trim() || undefined,
+    },
+  });
+  return data;
+};
+
+export const listAnnouncementsPagedApi = async (params?: {
+  status?: AnnouncementStatus | "all";
+  search?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<PaginatedResponse<AnnouncementItem>> => {
+  const { data } = await api.get<PaginatedResponse<AnnouncementItem>>("/admin/announcements/paged", {
+    params: {
+      status: params?.status && params.status !== "all" ? params.status : undefined,
+      search: params?.search?.trim() || undefined,
+      page: params?.page ?? 1,
+      page_size: params?.page_size ?? 20,
     },
   });
   return data;

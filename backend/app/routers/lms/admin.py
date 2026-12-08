@@ -49,6 +49,13 @@ from app.models.spine.organization import Organization
 from app.models.user import User
 from app.models.team import Team, TeamMember
 from app.schemas.lms import AttachmentUrlOut
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PaginatedResponse,
+    build_page,
+    clamp_pagination,
+)
 from app.schemas.lms_admin import (
     AdminCheckpointNoteContent,
     AdminCheckpointQuizContent,
@@ -387,6 +394,37 @@ async def _assert_lms_student_in_org_scope(
         ):
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Student not found")
     return org_id
+
+
+@router.get("/students/paged", response_model=PaginatedResponse[StudentSummaryOut])
+async def search_students_paged(
+    q: str | None = None,
+    invite_code: str | None = None,
+    login_status: Literal["all", "never", "has_logged_in"] = "all",
+    mode: Literal["student", "observer", "all"] = Query("student"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_lms_content),
+    x_active_role: str | None = Header(None, alias="X-Active-Role"),
+):
+    scoped, org_id = await _lms_org_scope(db, current_user, x_active_role)
+    if scoped and org_id is None:
+        return build_page([], total=0, page=page, page_size=page_size)
+    allowed_cohort_ids = await _lms_org_cohort_scope(db, current_user, org_id) if scoped else None
+
+    return await student_search_service.search_students_paged(
+        db,
+        q=q,
+        invite_code=invite_code,
+        login_status=login_status,
+        mode=mode,
+        page=page,
+        page_size=page_size,
+        org_id=org_id,
+        allowed_cohort_ids=allowed_cohort_ids,
+        actor_user_id=current_user.id,
+    )
 
 
 @router.get("/students", response_model=list[StudentSummaryOut])
@@ -1240,6 +1278,26 @@ async def progress_grid(
     return grid
 
 
+@router.get("/progress/courses/paged", response_model=CourseProgressAllOut)
+async def course_progress_paged_route(
+    course_id: uuid.UUID,
+    cohort_id: uuid.UUID | None = None,
+    q: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_lms_content),
+):
+    from app.services.lms.admin_progress import course_progress_paged
+
+    result = await course_progress_paged(
+        db, course_id=course_id, cohort_id=cohort_id, q=q, page=page, page_size=page_size
+    )
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Course not found")
+    return result
+
+
 @router.get("/progress/courses", response_model=CourseProgressAllOut)
 async def course_progress(
     course_id: uuid.UUID,
@@ -1254,6 +1312,25 @@ async def course_progress(
     result = await course_progress_all(db, course_id=course_id, cohort_id=cohort_id)
     if result is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Course not found")
+    return result
+
+
+@router.get("/progress/missions/{mission_id}/paged", response_model=MissionProgressAllOut)
+async def mission_progress_paged_route(
+    mission_id: uuid.UUID,
+    q: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_lms_content),
+):
+    from app.services.lms.admin_progress import mission_progress_paged
+
+    result = await mission_progress_paged(
+        db, mission_id=mission_id, q=q, page=page, page_size=page_size
+    )
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Mission not found")
     return result
 
 
@@ -4056,6 +4133,67 @@ async def enrollment_admin_out(db: AsyncSession, enrollment: Enrollment) -> Enro
     )
 
 
+async def _batch_enrollment_admin_out(
+    db: AsyncSession, rows: list[Enrollment]
+) -> list[EnrollmentAdminOut]:
+    if not rows:
+        return []
+    user_ids = {e.user_id for e in rows}
+    users_by_id = {
+        u.id: u
+        for u in (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all()
+    }
+    return [
+        EnrollmentAdminOut(
+            id=e.id,
+            user_id=e.user_id,
+            student_name=users_by_id[e.user_id].full_name if e.user_id in users_by_id else "(deleted user)",
+            student_email=users_by_id[e.user_id].email if e.user_id in users_by_id else "",
+            course_id=e.course_id,
+            source=e.source,
+            status=e.status,
+            granted_by=e.granted_by,
+            expires_at=e.expires_at,
+            created_at=e.created_at,
+        )
+        for e in rows
+    ]
+
+
+@router.get("/courses/{course_id}/roster/paged", response_model=PaginatedResponse[EnrollmentAdminOut])
+async def course_roster_paged(
+    course_id: uuid.UUID,
+    q: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_lms_content),
+):
+    course = await db.get(Course, course_id)
+    if course is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Course not found")
+    await check_course_access(db, current, course)
+    _, scope_all = await get_author_permissions(db, current)
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    if not scope_all:
+        return build_page([], total=0, page=safe_page, page_size=safe_size)
+
+    stmt = select(Enrollment).where(Enrollment.course_id == course_id)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.join(User, User.id == Enrollment.user_id).where(
+            or_(User.full_name.ilike(like), User.email.ilike(like))
+        )
+    total = int((await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0)
+    rows = (
+        await db.execute(
+            stmt.order_by(Enrollment.created_at.desc()).offset(offset).limit(safe_size)
+        )
+    ).scalars().all()
+    items = await _batch_enrollment_admin_out(db, list(rows))
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
+
+
 @router.get("/courses/{course_id}/roster", response_model=list[EnrollmentAdminOut])
 async def course_roster(
     course_id: uuid.UUID,
@@ -4072,7 +4210,7 @@ async def course_roster(
     rows = (await db.execute(
         select(Enrollment).where(Enrollment.course_id == course_id).order_by(Enrollment.created_at.desc())
     )).scalars().all()
-    return [await enrollment_admin_out(db, e) for e in rows]
+    return await _batch_enrollment_admin_out(db, list(rows))
 
 
 

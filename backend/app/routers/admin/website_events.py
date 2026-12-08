@@ -3,7 +3,7 @@ import secrets
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +43,13 @@ from app.models.spine.organization import Organization
 from app.models.team import Team, TeamMember
 from app.models.user import User
 from app.models.website_event import MegaEvent, WebsiteEvent
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PaginatedResponse,
+    build_page,
+    clamp_pagination,
+)
 from app.schemas.website_event import (
     MegaEventCreate,
     MegaEventOut,
@@ -615,6 +622,35 @@ async def _serialize_org_summaries(db: AsyncSession, orgs: list[Organization]) -
             }
         )
     return out
+
+
+@router.get("/organizations/paged", response_model=PaginatedResponse[OrganizationSummaryOut])
+async def admin_list_event_organizations_paged(
+    q: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_website_admin),
+):
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    stmt = select(Organization).where(Organization.owner_user_id.is_not(None))
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Organization.name_latin.ilike(pat),
+                Organization.name_arabic.ilike(pat),
+                Organization.org_type.ilike(pat),
+            )
+        )
+    total = int((await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0)
+    orgs = (
+        await db.execute(
+            stmt.order_by(Organization.name_latin.asc()).offset(offset).limit(safe_size)
+        )
+    ).scalars().all()
+    items = await _serialize_org_summaries(db, orgs)
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
 
 
 @router.get("/organizations", response_model=list[OrganizationSummaryOut])

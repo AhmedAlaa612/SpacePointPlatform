@@ -259,29 +259,16 @@ async def user_belongs_to_organization(
     return (await db.scalar(stmt)) is not None
 
 
-async def search_students(
-    db: AsyncSession, *, q: str | None = None, invite_code: str | None = None,
+def _student_search_stmt(
+    *,
+    q: str | None = None,
+    invite_code: str | None = None,
     login_status: Literal["all", "never", "has_logged_in"] = "all",
     mode: Literal["student", "observer", "all"] = "student",
-    limit: int = 50,
     org_id: uuid.UUID | None = None,
     allowed_cohort_ids: set[uuid.UUID] | None = None,
     actor_user_id: uuid.UUID | None = None,
-) -> list[StudentSummaryOut]:
-    """Name/email substring search over student accounts, capped at `limit` rows.
-
-    `invite_code` filters to one batch. The literal string `none` selects
-    students with no code at all — the ones who signed up before the gate
-    existed; without it they'd be unreachable through the filter, since "no
-    code" isn't a code you can type.
-
-    `login_status` (2026-09-16) filters on `User.last_login_at` — "never"
-    finds an account (however it was created) that's never actually been
-    opened, same signal search_cohort_assignable_students's own
-    login_status filters on.
-
-    `mode` (operations roster toggle): "student" = student role without
-    observer, "observer" = has observer role, "all" = either."""
+):
     if mode == "observer":
         role_filter = User.roles.any("observer")
         if org_id is not None:
@@ -298,7 +285,7 @@ async def search_students(
             org_student_filter(org_id, allowed_cohort_ids=allowed_cohort_ids, actor_user_id=actor_user_id),
             or_(_org_member_filter(org_id), _is_not_platform_staff()),
         )
-    if q:
+    if q and q.strip():
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(User.full_name.ilike(like), User.email.ilike(like)))
     if invite_code:
@@ -324,8 +311,64 @@ async def search_students(
         stmt = stmt.where(User.last_login_at.is_(None))
     elif login_status == "has_logged_in":
         stmt = stmt.where(User.last_login_at.is_not(None))
+    return stmt
+
+
+async def search_students(
+    db: AsyncSession, *, q: str | None = None, invite_code: str | None = None,
+    login_status: Literal["all", "never", "has_logged_in"] = "all",
+    mode: Literal["student", "observer", "all"] = "student",
+    limit: int = 50,
+    org_id: uuid.UUID | None = None,
+    allowed_cohort_ids: set[uuid.UUID] | None = None,
+    actor_user_id: uuid.UUID | None = None,
+) -> list[StudentSummaryOut]:
+    stmt = _student_search_stmt(
+        q=q,
+        invite_code=invite_code,
+        login_status=login_status,
+        mode=mode,
+        org_id=org_id,
+        allowed_cohort_ids=allowed_cohort_ids,
+        actor_user_id=actor_user_id,
+    )
     rows = (await db.execute(stmt.order_by(User.full_name).limit(limit))).scalars().all()
     return await _summarize_users(db, rows)
+
+
+async def search_students_paged(
+    db: AsyncSession,
+    *,
+    q: str | None = None,
+    invite_code: str | None = None,
+    login_status: Literal["all", "never", "has_logged_in"] = "all",
+    mode: Literal["student", "observer", "all"] = "student",
+    page: int = 1,
+    page_size: int = 20,
+    org_id: uuid.UUID | None = None,
+    allowed_cohort_ids: set[uuid.UUID] | None = None,
+    actor_user_id: uuid.UUID | None = None,
+) -> dict:
+    from app.schemas.pagination import build_page, clamp_pagination
+
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    stmt = _student_search_stmt(
+        q=q,
+        invite_code=invite_code,
+        login_status=login_status,
+        mode=mode,
+        org_id=org_id,
+        allowed_cohort_ids=allowed_cohort_ids,
+        actor_user_id=actor_user_id,
+    )
+    total = int(
+        (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0
+    )
+    rows = (
+        await db.execute(stmt.order_by(User.full_name).offset(offset).limit(safe_size))
+    ).scalars().all()
+    items = await _summarize_users(db, rows)
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
 
 
 async def _registered_cohort_users(

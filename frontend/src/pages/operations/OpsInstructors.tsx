@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -20,7 +20,9 @@ import {
   setInstructorCertifiedApi,
 } from "@/api/instructor_assessment"
 import type { OpsInstructorRosterItem } from "@/types/instructor_assessment"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { PageHeader, Spinner, StatCard } from "@/components/ui/primitives"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/components/ui/toast"
 import { EmptyState, Modal } from "@/pages/admin/components/common"
@@ -140,6 +142,8 @@ export default function OpsInstructors() {
   const [transportFilter, setTransportFilter] = useState<"all" | "own_car" | "needs_transport">("all")
   const [perfFilter, setPerfFilter] = useState<"all" | "unrated" | "exceptional" | "concern">("all")
   const [sortBy, setSortBy] = useState<SortKey>("unrated")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [idCardTarget, setIdCardTarget] = useState<{ userId: string; name: string } | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
 
@@ -238,6 +242,14 @@ export default function OpsInstructors() {
     })
     return copy
   }, [roster, search, deliverCity, livesInCity, certFilter, docsFilter, transportFilter, perfFilter, sortBy])
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, deliverCity, livesInCity, certFilter, docsFilter, transportFilter, perfFilter, sortBy])
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedRoster = filtered.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   if (isLoading) return <Spinner />
 
@@ -390,7 +402,7 @@ export default function OpsInstructors() {
         />
       ) : (
         <div className="flex flex-col gap-3">
-          {filtered.map((item) => (
+          {pagedRoster.map((item) => (
             <InstructorRosterRow
               key={item.id}
               item={item}
@@ -400,6 +412,15 @@ export default function OpsInstructors() {
               onOpenProfile={() => void navigate({ to: `/operations/instructors/${item.id}` })}
             />
           ))}
+          <PaginationBar
+            page={safePage}
+            pageSize={pageSize}
+            total={filtered.length}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="instructors"
+          />
         </div>
       )}
 

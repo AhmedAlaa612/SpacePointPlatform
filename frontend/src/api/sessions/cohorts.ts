@@ -1,4 +1,5 @@
 import { api } from "@/api/client"
+import type { PaginatedResponse } from "@/types/pagination"
 import type {
   Cohort,
   CohortStatus,
@@ -24,6 +25,16 @@ export const getCohortsApi = (
       : programIdOrParams
   return api.get<Cohort[]>("/sessions/cohorts", { params }).then((r) => r.data)
 }
+
+export const getCohortsPagedApi = (params?: {
+  program_id?: string
+  management_mode?: "spacepoint" | "partner" | "all"
+  organization_id?: string
+  status?: string
+  q?: string
+  page?: number
+  page_size?: number
+}) => api.get<PaginatedResponse<Cohort>>("/sessions/cohorts/paged", { params }).then((r) => r.data)
 
 export const getCohortApi = (id: string) =>
   api.get<Cohort>(`/sessions/cohorts/${id}`).then((r) => r.data)
@@ -138,6 +149,23 @@ export const bulkOpenCallApi = (
 
 export const getRegistrationsApi = (cohortId: string) =>
   api.get<Registration[]>(`/sessions/cohorts/${cohortId}/registrations`).then((r) => r.data)
+
+export const getRegistrationsPagedApi = (
+  cohortId: string,
+  params: {
+    q?: string
+    gender?: string
+    login_status?: "all" | "never" | "has_logged_in"
+    consent_status?: "all" | "consented" | "declined" | "pending"
+    page?: number
+    page_size?: number
+  } = {},
+) =>
+  api
+    .get<PaginatedResponse<Registration>>(`/sessions/cohorts/${cohortId}/registrations/paged`, {
+      params,
+    })
+    .then((r) => r.data)
 
 export const deskRegisterApi = (cohortId: string, data: DeskRegistrationInput) =>
   api.post(`/sessions/cohorts/${cohortId}/registrations`, data).then((r) => r.data)

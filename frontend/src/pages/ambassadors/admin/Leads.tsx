@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { MessageSquare } from "lucide-react"
 import { getLeadsApi, updateLeadStatusApi } from "@/api/ambassadors/leads"
 import type { Lead } from "@/types/ambassadors"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { Button } from "@/components/ui/button"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Card, CardContent } from "@/components/ui/card"
 import { EmptyState, PageHeader, Spinner, StatusPill } from "@/pages/ambassadors/components/common"
 import { LeadDetailModal } from "@/pages/ambassadors/components/LeadDetailModal"
@@ -20,6 +22,8 @@ export default function AmbassadorsAdminLeads() {
 function LeadsAdmin() {
   const qc = useQueryClient()
   const [selected, setSelected] = useState<Lead | null>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const { data: leads = [], isLoading } = useQuery({ queryKey: ["admin-leads"], queryFn: getLeadsApi })
   const status = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) => updateLeadStatusApi(id, status),
@@ -29,9 +33,13 @@ function LeadsAdmin() {
   if (isLoading) return <Spinner />
   if (!leads.length) return <EmptyState title="No leads submitted yet" />
 
+  const totalPages = Math.max(1, Math.ceil(leads.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedLeads = leads.slice((safePage - 1) * pageSize, safePage * pageSize)
+
   return (
     <div className="flex flex-col gap-3">
-      {leads.map((l) => (
+      {pagedLeads.map((l) => (
         <Card key={l.id}>
           <CardContent className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
@@ -53,6 +61,15 @@ function LeadsAdmin() {
           </CardContent>
         </Card>
       ))}
+      <PaginationBar
+        page={safePage}
+        pageSize={pageSize}
+        total={leads.length}
+        totalPages={totalPages}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel="leads"
+      />
       {selected && <LeadDetailModal lead={selected} onClose={() => setSelected(null)} />}
     </div>
   )

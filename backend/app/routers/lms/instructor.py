@@ -41,6 +41,7 @@ from app.schemas.lms_instructor import (
     CourseProgressOut, LmsAssignmentItemDetailOut, LmsProgramRosterRowOut, ModuleProgressOut, QuizProgressOut,
 )
 from app.schemas.lms_progress_grid import StudentDesignRunsOut
+from app.schemas.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse
 from app.schemas.missions_component_config import ComponentConfigIn, ComponentConfigOut
 from app.services.missions import component_config as component_config_service
 from app.services.competitions import analytics as competition_analytics_service
@@ -53,9 +54,9 @@ from app.services.lms.submissions_export import (
     export_program_items_submissions_workbook,
 )
 from app.services.lms.program import (
-    assignment_item_detail, check_item_conflicts, cohort_program_roster, confirm_program_item,
+    assignment_item_detail, check_item_conflicts, cohort_program_roster, cohort_program_roster_paged, confirm_program_item,
     effective_cohort_program_items, fork_cohort_override, guard_locked_submission_scope, item_out, items_out,
-    next_position, program_roster, renumber_program_items, sync_cohort_assignments, validate_item_payload, validate_item_refs,
+    next_position, program_roster, program_roster_paged, renumber_program_items, sync_cohort_assignments, validate_item_payload, validate_item_refs,
 )
 from app.services.missions.cohort_access import instructor_cohort_ids, is_cohort_lms_editor, require_cohort_access
 from app.services.sessions.registration import ACTIVE_REGISTRATION_STATUSES
@@ -87,6 +88,29 @@ async def my_reachable_programs(
         query = query.where(LmsProgram.program_id.in_(list(program_ids)))
     programs = (await db.execute(query.order_by(LmsProgram.name))).scalars().all()
     return [await program_out(db, p) for p in programs]
+
+
+@router.get("/cohorts/{cohort_id}/program-progress/paged", response_model=PaginatedResponse[LmsProgramRosterRowOut])
+async def cohort_program_progress_paged(
+    cohort_id: uuid.UUID,
+    mode: Literal["participant", "observer", "all"] = "participant",
+    q: str | None = Query(default=None),
+    sort_by: Literal["progress_desc", "progress_asc", "name_asc", "name_desc"] = "progress_desc",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_active_user),
+):
+    await require_cohort_access(db, cohort_id=cohort_id, user=current)
+    return await cohort_program_roster_paged(
+        db,
+        cohort_id=cohort_id,
+        mode=mode,
+        q=q,
+        sort_by=sort_by,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.get("/cohorts/{cohort_id}/program-progress", response_model=list[LmsProgramRosterRowOut])
@@ -154,6 +178,30 @@ async def update_cohort_submission_windows_instructor(
     from app.routers.competitions.admin import update_cohort_submission_windows as admin_update_cohort_submission_windows
     await require_cohort_access(db, cohort_id=cohort_id, user=current)
     return await admin_update_cohort_submission_windows(cohort_id, body=body, checkpoint_id=checkpoint_id, db=db)
+
+
+@router.get("/programs/{lms_program_id}/progress/paged", response_model=PaginatedResponse[LmsProgramRosterRowOut])
+async def program_progress_paged(
+    lms_program_id: uuid.UUID,
+    mode: Literal["participant", "observer", "all"] = "participant",
+    q: str | None = Query(default=None),
+    sort_by: Literal["progress_desc", "progress_asc", "name_asc", "name_desc"] = "progress_desc",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_active_user),
+):
+    restrict = await instructor_cohort_ids(db, user=current)
+    return await program_roster_paged(
+        db,
+        lms_program_id=lms_program_id,
+        restrict_to_cohort_ids=restrict,
+        mode=mode,
+        q=q,
+        sort_by=sort_by,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.get("/programs/{lms_program_id}/progress", response_model=list[LmsProgramRosterRowOut])

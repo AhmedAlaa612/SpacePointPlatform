@@ -2,7 +2,9 @@ import { useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { Plus, ChevronRight, CloudUpload, Eye, Lock } from "lucide-react"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { PageHeader, EmptyState, Spinner } from "@/components/ui/primitives"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Modal, Field, ModalActions, ConfirmDialog } from "@/pages/admin/components/common"
 import { useToast } from "@/components/ui/toast"
 import { useAuth } from "@/context/AuthContext"
@@ -31,6 +33,8 @@ export default function LmsCourses() {
   const [deleteTarget, setDeleteTarget] = useState<AdminCourse | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [submittedCourseIds, setSubmittedCourseIds] = useState<Set<string>>(new Set())
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   const { data: courses = [], isLoading } = useQuery<AdminCourse[]>({
     queryKey: ["lms-admin-courses"],
@@ -87,6 +91,10 @@ export default function LmsCourses() {
 
   if (isLoading) return <Spinner />
 
+  const totalPages = Math.max(1, Math.ceil(courses.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedCourses = courses.slice((safePage - 1) * pageSize, safePage * pageSize)
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -107,7 +115,7 @@ export default function LmsCourses() {
         <EmptyState title="No courses yet" hint="Create one to start building content." />
       ) : (
         <div className="flex flex-col gap-2">
-          {courses.map((course) => (
+          {pagedCourses.map((course) => (
             <div
               key={course.id}
               onClick={() => void navigate({ to: `/lms-authoring/courses/${course.id}` })}
@@ -271,6 +279,15 @@ export default function LmsCourses() {
               </div>
             </div>
           ))}
+          <PaginationBar
+            page={safePage}
+            pageSize={pageSize}
+            total={courses.length}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="courses"
+          />
         </div>
       )}
 

@@ -3,9 +3,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.apply_config import CONFIGURABLE_APPLY_ROLES
@@ -30,6 +30,13 @@ from app.services.apply_form_config import (
 )
 from app.services.documents.id_card import ensure_card_number
 from app.schemas.internship import InternshipApprove
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PaginatedResponse,
+    build_page,
+    clamp_pagination,
+)
 from app.services.email import send_application_approved_email, send_moved_to_onboarding_email
 from app.services.internship.approval import approve_internship, resolve_internship_request_fields
 from app.services.notification import create_notification as notify
@@ -61,6 +68,41 @@ class OnboardApplicationBody(ReviewBody):
 
 
 # ── Applications ──────────────────────────────────────────────────────────────
+
+@router.get("/applications/paged", response_model=PaginatedResponse[dict])
+async def list_applications_paged(
+    role: Optional[str] = None,
+    status: Optional[str] = None,
+    q: Optional[str] = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    stmt = select(Application)
+    if role:
+        stmt = stmt.where(Application.role == role)
+    if status:
+        stmt = stmt.where(Application.status == status)
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Application.full_name.ilike(pat),
+                Application.email.ilike(pat),
+                Application.phone.ilike(pat),
+            )
+        )
+    total = int((await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0)
+    rows = (
+        await db.execute(
+            stmt.order_by(Application.created_at.desc()).offset(offset).limit(safe_size)
+        )
+    ).scalars().all()
+    items = [await _app_out(db, a) for a in rows]
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
+
 
 @router.get("/applications")
 async def list_applications(

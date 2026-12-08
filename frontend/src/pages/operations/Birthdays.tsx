@@ -1,13 +1,11 @@
-import { useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Send,
   AlertTriangle,
   CheckCircle2,
   RefreshCw,
   Search,
-  ChevronLeft,
-  ChevronRight,
   Image as ImageIcon,
   X,
   Loader2,
@@ -22,8 +20,10 @@ import {
   type BirthdayEmailLog,
   type BirthdayTestSendOut,
 } from "@/api/birthdays"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { ROLE_LABEL, type Role } from "@/types/shared"
 import { ROLE_BADGE } from "@/components/ProfileStatsCards"
 
@@ -33,7 +33,10 @@ export default function Birthdays() {
   const [daysFilter, setDaysFilter] = useState<number>(30)
   const [logStatusFilter, setLogStatusFilter] = useState<string>("all")
   const [searchQuery, setSearchQuery] = useState("")
+  const [upcomingPage, setUpcomingPage] = useState(1)
+  const [upcomingPageSize, setUpcomingPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [logPage, setLogPage] = useState(1)
+  const [logPageSize, setLogPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [selectedLog, setSelectedLog] = useState<BirthdayEmailLog | null>(null)
   const [actionSuccess, setActionSuccess] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -58,14 +61,15 @@ export default function Birthdays() {
   })
 
   // 3. Dispatch logs query
-  const { data: logsData, isLoading: logsLoading } = useQuery({
-    queryKey: ["admin-birthday-logs", logPage, logStatusFilter],
+  const { data: logsData, isLoading: logsLoading, isFetching: logsFetching } = useQuery({
+    queryKey: ["admin-birthday-logs", logPage, logPageSize, logStatusFilter],
     queryFn: () =>
       getBirthdayLogsApi({
         page: logPage,
-        page_size: 15,
+        page_size: logPageSize,
         status: logStatusFilter === "all" ? undefined : logStatusFilter,
       }),
+    placeholderData: keepPreviousData,
     enabled: activeTab === "logs",
   })
 
@@ -127,6 +131,17 @@ export default function Birthdays() {
       u.roles.some((r) => r.toLowerCase().includes(q))
     )
   })
+
+  useEffect(() => {
+    setUpcomingPage(1)
+  }, [searchQuery, daysFilter])
+
+  const upcomingTotalPages = Math.max(1, Math.ceil(filteredUpcoming.length / upcomingPageSize))
+  const safeUpcomingPage = Math.min(upcomingPage, upcomingTotalPages)
+  const pagedUpcoming = filteredUpcoming.slice(
+    (safeUpcomingPage - 1) * upcomingPageSize,
+    safeUpcomingPage * upcomingPageSize,
+  )
 
   return (
     <div className="max-w-7xl mx-auto flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
@@ -366,7 +381,7 @@ export default function Birthdays() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
-                    {filteredUpcoming.map((u) => {
+                    {pagedUpcoming.map((u) => {
                       const isToday = u.days_until === 0
                       const isTomorrow = u.days_until === 1
 
@@ -463,6 +478,18 @@ export default function Birthdays() {
                     })}
                   </tbody>
                 </table>
+              </div>
+              <div className="px-4 py-3 border-t border-border">
+                <PaginationBar
+                  page={safeUpcomingPage}
+                  pageSize={upcomingPageSize}
+                  total={filteredUpcoming.length}
+                  totalPages={upcomingTotalPages}
+                  onPageChange={setUpcomingPage}
+                  onPageSizeChange={setUpcomingPageSize}
+                  itemLabel="birthdays"
+                  className="pt-0"
+                />
               </div>
             </div>
           )}
@@ -665,34 +692,19 @@ export default function Birthdays() {
               </div>
 
               {/* Pagination */}
-              {logsData.total_pages > 1 && (
-                <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-muted/10 text-xs">
-                  <span className="text-muted-foreground">
-                    Showing page <strong className="text-foreground">{logsData.page}</strong> of{" "}
-                    <strong className="text-foreground">{logsData.total_pages}</strong> ({logsData.total} total logs)
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={logPage <= 1}
-                      onClick={() => setLogPage((p) => Math.max(1, p - 1))}
-                      className="h-7 w-7 p-0 rounded-lg"
-                    >
-                      <ChevronLeft size={14} />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={logPage >= logsData.total_pages}
-                      onClick={() => setLogPage((p) => p + 1)}
-                      className="h-7 w-7 p-0 rounded-lg"
-                    >
-                      <ChevronRight size={14} />
-                    </Button>
-                  </div>
-                </div>
-              )}
+              <div className="px-4 py-3 border-t border-border bg-muted/10">
+                <PaginationBar
+                  page={logPage}
+                  pageSize={logPageSize}
+                  total={logsData.total}
+                  totalPages={logsData.total_pages}
+                  onPageChange={setLogPage}
+                  onPageSizeChange={setLogPageSize}
+                  itemLabel="logs"
+                  isFetching={logsFetching}
+                  className="pt-0"
+                />
+              </div>
             </div>
           )}
         </div>

@@ -21,9 +21,16 @@ No `/api` prefix — nginx strips it before the app sees the request.
 import uuid
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PaginatedResponse,
+    build_page,
+    clamp_pagination,
+)
 
 from app.core.dependencies import (
     get_current_active_user,
@@ -1368,6 +1375,44 @@ async def delete_subcategory(
 
 
 # ── items ───────────────────────────────────────────────────────────────────
+
+@router.get("/items/paged", response_model=PaginatedResponse[ItemOut])
+async def list_items_paged(
+    category: str | None = None,
+    subcategory: str | None = None,
+    q: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_storekeeper),
+):
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    stmt = select(Item)
+    if category:
+        stmt = stmt.where(Item.category == category)
+    if subcategory:
+        stmt = stmt.where(Item.subcategory == subcategory)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Item.name.ilike(like),
+                Item.category.ilike(like),
+                Item.subcategory.ilike(like),
+                Item.variant_group.ilike(like),
+            )
+        )
+    total = int((await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0)
+    rows = (
+        await db.execute(
+            stmt.order_by(Item.category, Item.subcategory, Item.name)
+            .offset(offset)
+            .limit(safe_size)
+        )
+    ).scalars().all()
+    items = [await _item_out(i) for i in rows]
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
+
 
 @router.get("/items", response_model=list[ItemOut])
 async def list_items(

@@ -1,18 +1,21 @@
-import { useEffect, useMemo, useState } from "react"
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useSearch } from "@tanstack/react-router"
 import { Trash2, UserPlus, FileText, Pencil, UserX, UserCheck } from "lucide-react"
 import type { Role, User } from "@/types/shared"
 import { ROLE_LABEL } from "@/types/shared"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { UserProfileModal } from "@/components/UserProfileModal"
 import { AVATAR_PRESETS } from "@/components/games/avatarPresets"
 import type { Team } from "@/types/interns"
-import { getUsersApi, createUserApi, updateUserApi, deleteUserApi, getUserPasswordResetLinkApi } from "@/api/admin/users"
+import { getUsersPagedApi, createUserApi, updateUserApi, deleteUserApi, getUserPasswordResetLinkApi } from "@/api/admin/users"
 import { getTeamsApi, addTeamMemberApi } from "@/api/interns/teams"
 import { listAdminTemplatesApi, adminGenerateDocumentApi } from "@/api/documents"
 import { getSettingsApi } from "@/api/admin/settings"
 import { cn } from "@/lib/utils"
 import { Modal, Field, ModalActions, Spinner } from "@/pages/admin/components/common"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import { PasswordInput } from "@/components/ui/PasswordInput"
 import { CountrySelect } from "@/components/ui/CountrySelect"
 import { CityNameSelect } from "@/components/ui/CitySelect"
@@ -60,12 +63,15 @@ export default function Users() {
   const [editUser, setEditUser] = useState<User | null>(null)
   const [profileUserId, setProfileUserId] = useState<string | null>(searchUserId ?? null)
   const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [roleFilter, setRoleFilter] = useState<Role | "all">(searchRole ?? "all")
   const [view, setView] = useState<"staff" | "students" | "organizations">(
     searchView === "students" || searchView === "organizations"
       ? searchView
       : "staff"
   )
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   useEffect(() => {
     if (searchUserId) setProfileUserId(searchUserId)
@@ -80,40 +86,30 @@ export default function Users() {
   useEffect(() => {
     if (searchRole) setRoleFilter(searchRole)
   }, [searchRole])
+
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, roleFilter, view, pageSize])
+
   const studentsOnly = view === "students"
   const organizationsOnly = view === "organizations"
 
-  const { data: users = [], isLoading } = useQuery<User[]>({
-    queryKey: ["users"],
-    queryFn: getUsersApi,
+  const { data: usersPage, isLoading, isFetching } = useQuery({
+    queryKey: ["users", "paged", view, roleFilter, debouncedSearch, page, pageSize],
+    queryFn: () =>
+      getUsersPagedApi({
+        view,
+        role: !studentsOnly && roleFilter !== "all" ? roleFilter : undefined,
+        q: debouncedSearch.trim() || undefined,
+        page,
+        page_size: pageSize,
+      }),
+    placeholderData: keepPreviousData,
   })
 
-  const filteredUsers = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return users.filter((u) => {
-      // An "organization user" is an ACCOUNT with the organization role —
-      // NOT any student/staff merely linked to a school via organization_id
-      // (every student with a school carries that field from their contact,
-      // which used to leak SP-ST- students with Student badges into this tab).
-      const isOrgUser = u.roles.includes("organization")
-      if (q) {
-        const matchesName = u.full_name.toLowerCase().includes(q)
-        const matchesEmail = u.email.toLowerCase().includes(q)
-        const matchesOrg = !!u.organization_name && u.organization_name.toLowerCase().includes(q)
-        // Matches "SP-0005", "sp-0005-uae", or a bare "0005" against card_id.
-        const matchesId = !!u.card_id && u.card_id.toLowerCase().includes(q)
-        if (!matchesName && !matchesEmail && !matchesOrg && !matchesId) return false
-      }
-      if (studentsOnly) return u.roles.includes("student")
-      if (organizationsOnly) return isOrgUser
-      if (u.roles.includes("student")) return false
-      // If admin explicitly filtered by "organization" role in the dropdown, show org users
-      if (roleFilter === "organization") return isOrgUser
-      if (u.roles.length === 1 && u.roles[0] === "organization") return false
-      if (roleFilter !== "all" && !u.roles.includes(roleFilter)) return false
-      return true
-    })
-  }, [users, search, roleFilter, studentsOnly, organizationsOnly])
+  const filteredUsers = usersPage?.items ?? []
+  const totalUsers = usersPage?.total ?? 0
+  const totalPages = usersPage?.total_pages ?? 1
 
 
   const deleteMutation = useMutation({
@@ -151,9 +147,8 @@ export default function Users() {
     <div className="flex flex-col gap-5">
       <div className="flex items-baseline gap-3">
         <h1 className="text-xl font-bold text-foreground tracking-tight">Users</h1>
-        <p className="text-sm text-muted-foreground">
-          {filteredUsers.length} {organizationsOnly ? "organization" : "user"}{filteredUsers.length !== 1 ? "s" : ""}
-          {filteredUsers.length !== users.length ? ` of ${users.length}` : ""}
+        <p className="text-sm text-muted-foreground tabular-nums">
+          {totalUsers} {organizationsOnly ? "organization" : "user"}{totalUsers !== 1 ? "s" : ""}
         </p>
       </div>
 
@@ -339,11 +334,24 @@ export default function Users() {
           {filteredUsers.length === 0 && (
             <div className="flex items-center justify-center h-32 border border-dashed border-border rounded-2xl">
               <p className="text-sm text-muted-foreground">
-                {users.length === 0 ? "No users yet" : "No users match your search/filter"}
+                {debouncedSearch.trim() || roleFilter !== "all"
+                  ? "No users match your search/filter"
+                  : "No users yet"}
               </p>
             </div>
           )}
         </div>
+
+        <PaginationBar
+          page={page}
+          pageSize={pageSize}
+          total={totalUsers}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          itemLabel={organizationsOnly ? "organizations" : "users"}
+          isFetching={isFetching}
+        />
 
         {createOpen && (
           <CreateUserModal

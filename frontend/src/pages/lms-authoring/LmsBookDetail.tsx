@@ -17,7 +17,9 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { EmptyState, Spinner } from "@/components/ui/primitives";
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination";
 import { ConfirmDialog, Field } from "@/pages/admin/components/common";
 import { useToast } from "@/components/ui/toast";
 import { useAuth } from "@/context/AuthContext";
@@ -88,6 +90,10 @@ export default function LmsBookDetail() {
 
   const [tab, setTab] = useState<BookTab>(isOrgContext ? "editions" : "details");
   const [expandedChapters, setExpandedChapters] = useState<Record<string, boolean>>({});
+  const [enrollPage, setEnrollPage] = useState(1);
+  const [enrollPageSize, setEnrollPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [learnersPage, setLearnersPage] = useState(1);
+  const [learnersPageSize, setLearnersPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [cohortId, setCohortId] = useState("");
   const [editionAnalyticsId, setEditionAnalyticsId] = useState("");
   const [bulkResult, setBulkResult] = useState<{ granted: number; already_enrolled: number } | null>(null);
@@ -1057,7 +1063,12 @@ export default function LmsBookDetail() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {enrollments.map((row) => (
+                    {enrollments
+                      .slice(
+                        (Math.min(enrollPage, Math.max(1, Math.ceil(enrollments.length / enrollPageSize))) - 1) * enrollPageSize,
+                        Math.min(enrollPage, Math.max(1, Math.ceil(enrollments.length / enrollPageSize))) * enrollPageSize,
+                      )
+                      .map((row) => (
                       <tr key={row.id}>
                         <td className="px-4 py-3">
                           <div className="font-medium text-foreground">{row.full_name}</div>
@@ -1101,6 +1112,17 @@ export default function LmsBookDetail() {
                     ))}
                   </tbody>
                 </table>
+                <div className="px-4 py-3 border-t border-border">
+                  <PaginationBar
+                    page={Math.min(enrollPage, Math.max(1, Math.ceil(enrollments.length / enrollPageSize)))}
+                    pageSize={enrollPageSize}
+                    total={enrollments.length}
+                    onPageChange={setEnrollPage}
+                    onPageSizeChange={setEnrollPageSize}
+                    itemLabel="enrollments"
+                    className="pt-0"
+                  />
+                </div>
               </div>
             )}
           </div>
@@ -1221,7 +1243,12 @@ export default function LmsBookDetail() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {analytics.learners.map((l) => (
+                        {analytics.learners
+                          .slice(
+                            (Math.min(learnersPage, Math.max(1, Math.ceil(analytics.learners.length / learnersPageSize))) - 1) * learnersPageSize,
+                            Math.min(learnersPage, Math.max(1, Math.ceil(analytics.learners.length / learnersPageSize))) * learnersPageSize,
+                          )
+                          .map((l) => (
                           <tr key={l.user_id}>
                             <td className="px-4 py-2.5 font-medium text-foreground">{l.full_name}</td>
                             <td className="px-4 py-2.5 text-xs text-muted-foreground">{l.email}</td>
@@ -1239,6 +1266,17 @@ export default function LmsBookDetail() {
                         ))}
                       </tbody>
                     </table>
+                    <div className="px-4 py-3 border-t border-border">
+                      <PaginationBar
+                        page={Math.min(learnersPage, Math.max(1, Math.ceil(analytics.learners.length / learnersPageSize)))}
+                        pageSize={learnersPageSize}
+                        total={analytics.learners.length}
+                        onPageChange={setLearnersPage}
+                        onPageSizeChange={setLearnersPageSize}
+                        itemLabel="learners"
+                        className="pt-0"
+                      />
+                    </div>
                   </div>
                 )}
               </div>

@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { isAxiosError } from "axios"
 import { Check, ChevronDown, ChevronUp, Gift, Link2, Plus, Users, X } from "lucide-react"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { PageHeader, EmptyState, Spinner } from "@/components/ui/primitives"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Modal, Field, ModalActions, ConfirmDialog } from "@/pages/admin/components/common"
 import {
   listInviteCodesApi, createInviteCodeApi, updateInviteCodeApi, deleteInviteCodeApi,
@@ -35,6 +37,8 @@ export default function LmsInviteCodes() {
   const [actionError, setActionError] = useState("")
   const [grantsOpenId, setGrantsOpenId] = useState<string | null>(null)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   const handleCopyLink = (code: string) => {
     const url = `${window.location.origin}/learn/invite/${code}`
@@ -50,6 +54,9 @@ export default function LmsInviteCodes() {
     queryKey: ["lms-admin-invite-codes"],
     queryFn: listInviteCodesApi,
   })
+  const totalPages = Math.max(1, Math.ceil(codes.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedCodes = codes.slice((safePage - 1) * pageSize, safePage * pageSize)
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["lms-admin-invite-codes"] })
 
   const toggleMutation = useMutation({
@@ -89,7 +96,7 @@ export default function LmsInviteCodes() {
         />
       ) : (
         <div className="flex flex-col gap-2">
-          {codes.map((c) => {
+          {pagedCodes.map((c) => {
             const isExpired = !!c.expires_at && new Date(c.expires_at).getTime() < Date.now()
             return (
               <div key={c.id} className="flex flex-col bg-card border border-border rounded-2xl overflow-hidden">
@@ -192,6 +199,15 @@ export default function LmsInviteCodes() {
               </div>
             )
           })}
+          <PaginationBar
+            page={safePage}
+            pageSize={pageSize}
+            total={codes.length}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="invite codes"
+          />
         </div>
       )}
 

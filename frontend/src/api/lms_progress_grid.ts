@@ -56,6 +56,10 @@ export interface CourseProgressAll {
   course_id: string;
   course_title: string;
   rows: CourseProgressRow[];
+  total?: number | null;
+  page?: number | null;
+  page_size?: number | null;
+  total_pages?: number | null;
 }
 
 export interface MissionProgressRow {
@@ -85,6 +89,10 @@ export interface MissionProgressAll {
   step_labels: MissionStepLabel[];
   has_steps: boolean;
   rows: MissionProgressRow[];
+  total?: number | null;
+  page?: number | null;
+  page_size?: number | null;
+  total_pages?: number | null;
 }
 
 export const getCourseProgressApi = (courseId: string, cohortId?: string) =>
@@ -92,8 +100,26 @@ export const getCourseProgressApi = (courseId: string, cohortId?: string) =>
     params: { course_id: courseId, cohort_id: cohortId || undefined },
   }).then((r) => r.data);
 
+export const getCourseProgressPagedApi = (
+  courseId: string,
+  params: { cohort_id?: string; q?: string; page?: number; page_size?: number } = {},
+) =>
+  api
+    .get<CourseProgressAll>("/lms/admin/progress/courses/paged", {
+      params: { course_id: courseId, ...params },
+    })
+    .then((r) => r.data);
+
 export const getMissionProgressApi = (missionId: string) =>
   api.get<MissionProgressAll>(`/lms/admin/progress/missions/${missionId}`).then((r) => r.data);
+
+export const getMissionProgressPagedApi = (
+  missionId: string,
+  params: { q?: string; page?: number; page_size?: number } = {},
+) =>
+  api
+    .get<MissionProgressAll>(`/lms/admin/progress/missions/${missionId}/paged`, { params })
+    .then((r) => r.data);
 
 // ── overview lists (2026-08-14) — the landing view for each tab ────────────
 

@@ -1,7 +1,10 @@
-import { useState } from "react"
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Search, Pencil, Link2, X, History } from "lucide-react"
 import { Modal, Field, ModalActions, Spinner } from "@/pages/admin/components/common"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { cn, formatDate } from "@/lib/utils"
 import {
   searchContactsApi,
@@ -40,34 +43,35 @@ const LIFECYCLE_BADGE_COLOR: Record<string, string> = {
   alumni: "bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-400",
 }
 
-const LIMIT = 20
-
-/* ================================================================== */
-/* Contacts page                                                      */
-/* ================================================================== */
 export default function Contacts() {
   const queryClient = useQueryClient()
   const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [roleFilter, setRoleFilter] = useState<ContactRole | "all">("all")
-  const [offset, setOffset] = useState(0)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["spine-contacts", search, roleFilter, offset],
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, roleFilter, pageSize])
+
+  const { data, isLoading, isFetching } = useQuery({
+    queryKey: ["spine-contacts", debouncedSearch, roleFilter, page, pageSize],
     queryFn: () =>
       searchContactsApi({
-        q: search.trim() || undefined,
+        q: debouncedSearch.trim() || undefined,
         role: roleFilter === "all" ? undefined : roleFilter,
-        limit: LIMIT,
-        offset,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
       }),
-    placeholderData: (prev) => prev,
+    placeholderData: keepPreviousData,
   })
 
   const contacts = data?.items ?? []
   const total = data?.total ?? 0
 
-  const resetPaging = () => setOffset(0)
+  const resetPaging = () => setPage(1)
 
   if (isLoading && !data) return <Spinner />
 
@@ -145,27 +149,15 @@ export default function Contacts() {
           )}
         </div>
 
-        {total > LIMIT && (
-          <div className="flex items-center justify-between">
-            <button
-              onClick={() => setOffset((o) => Math.max(0, o - LIMIT))}
-              disabled={offset === 0}
-              className="h-9 px-4 border border-border rounded-xl text-sm text-muted-foreground hover:bg-muted transition-colors disabled:opacity-40"
-            >
-              Previous
-            </button>
-            <p className="text-xs text-muted-foreground">
-              {offset + 1}–{Math.min(offset + LIMIT, total)} of {total}
-            </p>
-            <button
-              onClick={() => setOffset((o) => o + LIMIT)}
-              disabled={offset + LIMIT >= total}
-              className="h-9 px-4 border border-border rounded-xl text-sm text-muted-foreground hover:bg-muted transition-colors disabled:opacity-40"
-            >
-              Next
-            </button>
-          </div>
-        )}
+        <PaginationBar
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          itemLabel="contacts"
+          isFetching={isFetching}
+        />
       </div>
 
       {selectedId && (

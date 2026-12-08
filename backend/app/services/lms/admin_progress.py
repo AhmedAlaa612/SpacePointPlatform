@@ -348,6 +348,234 @@ async def mission_progress_all(db: AsyncSession, *, mission_id: uuid.UUID) -> di
     }
 
 
+async def course_progress_paged(
+    db: AsyncSession,
+    *,
+    course_id: uuid.UUID,
+    cohort_id: uuid.UUID | None = None,
+    q: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> dict | None:
+    from sqlalchemy import func, or_
+    from app.schemas.pagination import clamp_pagination, total_pages_for
+
+    course = await db.get(Course, course_id)
+    if course is None:
+        return None
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+
+    user_stmt = (
+        select(User)
+        .join(Enrollment, Enrollment.user_id == User.id)
+        .where(Enrollment.course_id == course_id)
+    )
+    if cohort_id is not None:
+        contact_ids = (
+            await db.execute(
+                select(Registration.contact_id).where(
+                    Registration.cohort_id == cohort_id,
+                    Registration.status.in_(ACTIVE_REGISTRATION_STATUSES),
+                )
+            )
+        ).scalars().all()
+        if not contact_ids:
+            return {
+                "course_id": course_id,
+                "course_title": course.title,
+                "rows": [],
+                "total": 0,
+                "page": safe_page,
+                "page_size": safe_size,
+                "total_pages": 1,
+            }
+        user_stmt = user_stmt.where(User.contact_id.in_(contact_ids))
+
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        user_stmt = user_stmt.where(or_(User.full_name.ilike(like), User.email.ilike(like)))
+
+    total = int(
+        (await db.execute(select(func.count()).select_from(user_stmt.subquery()))).scalar() or 0
+    )
+    users = (
+        await db.execute(user_stmt.order_by(User.full_name).offset(offset).limit(safe_size))
+    ).scalars().all()
+    completion = (
+        await batch_course_completion(db, user_ids=[u.id for u in users], course_id=course_id)
+        if users
+        else {}
+    )
+    return {
+        "course_id": course_id,
+        "course_title": course.title,
+        "rows": [
+            {"user_id": u.id, "full_name": u.full_name, "pct": completion.get(u.id, {"pct": 0})["pct"]}
+            for u in users
+        ],
+        "total": total,
+        "page": safe_page,
+        "page_size": safe_size,
+        "total_pages": total_pages_for(total, safe_size),
+    }
+
+
+async def mission_progress_paged(
+    db: AsyncSession,
+    *,
+    mission_id: uuid.UUID,
+    q: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> dict | None:
+    from sqlalchemy import func, or_
+    from app.schemas.pagination import clamp_pagination, total_pages_for
+    from app.services.missions.step_registry import analytics_steps_for_kind
+    from app.services.missions.step_runtime import compute_attempt_runtime_map
+
+    mission = await db.get(Mission, mission_id)
+    if mission is None:
+        return None
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+
+    attempts = (
+        await db.execute(select(MissionAttempt).where(MissionAttempt.mission_id == mission_id))
+    ).scalars().all()
+
+    by_user: dict[uuid.UUID, list[MissionAttempt]] = {}
+    for a in attempts:
+        if a.user_id is not None:
+            by_user.setdefault(a.user_id, []).append(a)
+
+    team_attempt_ids = [a.id for a in attempts if a.team_id is not None]
+    if team_attempt_ids:
+        attempts_by_id = {a.id: a for a in attempts}
+        members = (
+            await db.execute(
+                select(MissionAttemptMember).where(MissionAttemptMember.attempt_id.in_(team_attempt_ids))
+            )
+        ).scalars().all()
+        for m in members:
+            by_user.setdefault(m.user_id, []).append(attempts_by_id[m.attempt_id])
+
+    labels_for_mission = (
+        [(s.key, s.label) for s in analytics_steps_for_kind(mission.kind)]
+        if mission.kind in ("drone", "rocketlab")
+        else DESIGN_STEP_LABELS
+    )
+
+    all_user_ids = list(by_user)
+    if not all_user_ids:
+        return {
+            "mission_id": mission_id,
+            "mission_title": mission.title,
+            "step_labels": [{"key": key, "label": label} for key, label in labels_for_mission],
+            "has_steps": False,
+            "rows": [],
+            "total": 0,
+            "page": safe_page,
+            "page_size": safe_size,
+            "total_pages": 1,
+        }
+
+    user_stmt = select(User).where(User.id.in_(all_user_ids))
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        user_stmt = user_stmt.where(
+            or_(
+                User.full_name.ilike(like),
+                User.email.ilike(like),
+                User.invitation_code_used.ilike(like),
+            )
+        )
+    total = int(
+        (await db.execute(select(func.count()).select_from(user_stmt.subquery()))).scalar() or 0
+    )
+    page_users = (
+        await db.execute(user_stmt.order_by(User.full_name).offset(offset).limit(safe_size))
+    ).scalars().all()
+
+    if not page_users:
+        return {
+            "mission_id": mission_id,
+            "mission_title": mission.title,
+            "step_labels": [{"key": key, "label": label} for key, label in labels_for_mission],
+            "has_steps": False,
+            "rows": [],
+            "total": total,
+            "page": safe_page,
+            "page_size": safe_size,
+            "total_pages": total_pages_for(total, safe_size),
+        }
+
+    contact_ids = [u.contact_id for u in page_users if u.contact_id]
+    contacts_by_id = {
+        c.id: c
+        for c in (
+            (await db.execute(select(Contact).where(Contact.id.in_(contact_ids)))).scalars().all()
+            if contact_ids
+            else []
+        )
+    }
+    org_ids = {c.organization_id for c in contacts_by_id.values() if c.organization_id}
+    orgs_by_id = {
+        o.id: o
+        for o in (
+            (await db.execute(select(Organization).where(Organization.id.in_(org_ids)))).scalars().all()
+            if org_ids
+            else []
+        )
+    }
+
+    page_attempt_ids = list({a.id for u in page_users for a in by_user.get(u.id, [])})
+    if mission.kind in ("drone", "rocketlab"):
+        runtime_map = await compute_attempt_runtime_map(db, page_attempt_ids)
+        steps_by_attempt = {aid: (rt.get("steps") or {}) for aid, rt in runtime_map.items()}
+    else:
+        steps_by_attempt = await design_steps_for_attempts(db, page_attempt_ids)
+
+    rows = []
+    for user in page_users:
+        group = by_user.get(user.id, [])
+        if not group:
+            continue
+        attempt = best_attempt(group)
+        contact = contacts_by_id.get(user.contact_id) if user.contact_id else None
+        org = orgs_by_id.get(contact.organization_id) if contact and contact.organization_id else None
+        step_sets = [steps_by_attempt[a.id] for a in group if a.id in steps_by_attempt]
+        steps = max(
+            step_sets,
+            key=lambda st: sum(1 for key, _ in labels_for_mission if st.get(key)),
+            default=None,
+        )
+        rows.append(
+            {
+                "user_id": user.id,
+                "full_name": user.full_name,
+                "status": attempt.status,
+                "score": float(attempt.score) if attempt.score is not None else None,
+                "attempt_no": attempt.attempt_no,
+                "school_name": org.name_latin if org else None,
+                "grade": contact.grade if contact else None,
+                "invitation_code_used": user.invitation_code_used,
+                "started_at": attempt.started_at.isoformat() if attempt.started_at else None,
+                "steps": steps,
+            }
+        )
+
+    return {
+        "mission_id": mission_id,
+        "mission_title": mission.title,
+        "step_labels": [{"key": key, "label": label} for key, label in labels_for_mission],
+        "has_steps": any(r["steps"] for r in rows),
+        "rows": rows,
+        "total": total,
+        "page": safe_page,
+        "page_size": safe_size,
+        "total_pages": total_pages_for(total, safe_size),
+    }
+
+
 async def courses_overview(db: AsyncSession) -> list[dict]:
     """Every course with how many students are enrolled and how many have
     finished it — the landing list for the progress page's Courses tab, so

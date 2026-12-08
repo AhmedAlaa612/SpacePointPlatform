@@ -30,6 +30,7 @@ from app.schemas.inventory.procurement import (
     ProcurementSummaryOut,
     ProcurementUpdateIn,
 )
+from app.schemas.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse, slice_page
 from app.services.inventory import procurement as svc
 
 router = APIRouter(prefix="/inventory/procurement", tags=["inventory-procurement"])
@@ -139,6 +140,38 @@ async def import_procurement_xlsx_route(
 
 
 # ── Requests CRUD & Lifecycle Transitions ─────────────────────────────────────
+
+
+@router.get("/paged", response_model=PaginatedResponse[ProcurementRequestListOut])
+async def list_requests_paged_route(
+    status_filter: str | None = Query(default=None, alias="status"),
+    warehouse_id: uuid.UUID | None = None,
+    fulfillment_mode: str | None = None,
+    request_type: str | None = None,
+    mine: bool = False,
+    q: str | None = None,
+    label: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_storekeeper),
+):
+    rows = await svc.list_requests(
+        db,
+        status=status_filter,
+        warehouse_id=warehouse_id,
+        fulfillment_mode=fulfillment_mode,
+        request_type=request_type,
+        mine_user_id=current_user.id if mine else None,
+        q=q,
+    )
+    if label and label.strip():
+        needle = label.strip().lower()
+        rows = [
+            r for r in rows
+            if any(str(lb).lower() == needle for lb in (r.get("labels") or []))
+        ]
+    return slice_page(rows, page=page, page_size=page_size)
 
 
 @router.get("", response_model=list[ProcurementRequestListOut])

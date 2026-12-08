@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  ChevronLeft,
-  ChevronRight,
   FileText,
   GraduationCap,
   LifeBuoy,
@@ -23,13 +21,16 @@ import {
 import {
   deleteClientIndividualApi,
   getClientIndividualApi,
-  getClientIndividualsApi,
+  getClientIndividualsPagedApi,
   getLogisticsSettingsApi,
   openCommercialDocPdfApi,
   updateClientIndividualApi,
 } from "@/api/inventory"
 import { getShopOrder } from "@/api/shop"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useToast } from "@/components/ui/toast"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { useAuth } from "@/context/AuthContext"
 import { Modal, Spinner } from "@/pages/admin/components/common"
 import { ClientFormModal } from "@/components/inventory/ClientFormModal"
@@ -43,8 +44,6 @@ import type {
 } from "@/types/inventory"
 import type { ShopOrder } from "@/types/shop"
 import { cn } from "@/lib/utils"
-
-const PAGE_SIZE = 25
 
 function errMsg(err: unknown, fallback: string): string {
   const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
@@ -74,8 +73,10 @@ export default function ClientsPage() {
   const isAdmin = activeRole === "admin"
 
   const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [stageFilter, setStageFilter] = useState<"all" | "client" | "lead">("all")
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [selectedClientId, setSelectedClientId] = useState("")
   const [deleteModalClient, setDeleteModalClient] = useState<ClientIndividualDetail | null>(null)
   const [clientModal, setClientModal] = useState<{ open: boolean; client: ClientIndividual | null }>({
@@ -97,14 +98,21 @@ export default function ClientsPage() {
     clientAddress?: string | null
   } | null>(null)
 
-  const { data: clients = [], isLoading: loadingClients } = useQuery({
-    queryKey: ["inv-client-individuals", search, stageFilter],
+  const {
+    data: clientsPage,
+    isLoading: loadingClients,
+    isFetching: fetchingClients,
+  } = useQuery({
+    queryKey: ["inv-client-individuals", debouncedSearch, stageFilter, page, pageSize],
     queryFn: () =>
-      getClientIndividualsApi({
-        q: search.trim() || undefined,
+      getClientIndividualsPagedApi({
+        q: debouncedSearch.trim() || undefined,
         clients_only: true,
         stage: stageFilter === "all" ? undefined : stageFilter,
+        page,
+        page_size: pageSize,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const { data: logistics } = useQuery({
@@ -114,11 +122,11 @@ export default function ClientsPage() {
 
   useEffect(() => {
     setPage(1)
-  }, [search, stageFilter])
+  }, [debouncedSearch, stageFilter])
 
-  const totalPages = Math.max(1, Math.ceil(clients.length / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages)
-  const pagedClients = clients.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+  const pagedClients = clientsPage?.items ?? []
+  const totalClients = clientsPage?.total ?? 0
+  const totalPages = clientsPage?.total_pages ?? 1
 
   const { data: detail, isLoading: loadingDetail } = useQuery({
     queryKey: ["inv-client-individual", selectedClientId],
@@ -708,7 +716,7 @@ export default function ClientsPage() {
         <div className="flex items-center gap-3 flex-wrap">
           <h1 className="text-2xl font-bold text-foreground tracking-tight">Clients</h1>
           <span className="px-2.5 py-0.5 rounded-[10px] border-[3px] border-border bg-transparent text-xs font-bold text-muted-foreground tabular-nums">
-            {clients.length}
+            {totalClients}
           </span>
         </div>
 
@@ -763,11 +771,11 @@ export default function ClientsPage() {
       </div>
 
       {/* Full-Width Paginated Clients Table (Desktop) + Compact Cards (Mobile) */}
-      {loadingClients ? (
+      {loadingClients && !clientsPage ? (
         <div className="py-12 flex justify-center">
           <Spinner />
         </div>
-      ) : clients.length === 0 ? (
+      ) : pagedClients.length === 0 ? (
         <div className="rounded-[10px] border border-border bg-card p-10 text-center">
           <UserIcon size={32} className="mx-auto text-muted-foreground mb-2" />
           <p className="text-sm font-medium text-foreground">No clients found</p>
@@ -890,36 +898,16 @@ export default function ClientsPage() {
             ))}
           </div>
 
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between gap-3 flex-wrap pt-1 text-xs text-muted-foreground">
-              <span className="tabular-nums">
-                Showing {(safePage - 1) * PAGE_SIZE + 1}–
-                {Math.min(safePage * PAGE_SIZE, clients.length)} of {clients.length}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="h-8 px-3 rounded-[10px] border-[3px] border-border bg-transparent text-foreground font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                >
-                  <ChevronLeft size={13} /> Prev
-                </button>
-                <span className="font-semibold text-foreground tabular-nums">
-                  {safePage} / {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="h-8 px-3 rounded-[10px] border-[3px] border-border bg-transparent text-foreground font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                >
-                  Next <ChevronRight size={13} />
-                </button>
-              </div>
-            </div>
-          )}
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalClients}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="clients"
+            isFetching={fetchingClients}
+          />
         </>
       )}
 

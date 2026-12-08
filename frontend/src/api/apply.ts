@@ -1,4 +1,5 @@
 import { api } from "./client"
+import type { PaginatedResponse } from "@/types/pagination"
 import type { InternProfile } from "@/types/internship"
 import type { InternshipApproveBody } from "./internship"
 
@@ -168,6 +169,14 @@ export const submitApplicationApi = (role: string, form: FormData) =>
 // Admin
 export const listApplicationsApi = (params?: { role?: string; status?: string }) =>
   api.get<ApplicationOut[]>("/admin/applications", { params }).then((r) => r.data)
+
+export const listApplicationsPagedApi = (params?: {
+  role?: string
+  status?: string
+  q?: string
+  page?: number
+  page_size?: number
+}) => api.get<PaginatedResponse<ApplicationOut>>("/admin/applications/paged", { params }).then((r) => r.data)
 
 export const getApplicationApi = (id: string) =>
   api.get<ApplicationOut>(`/admin/applications/${id}`).then((r) => r.data)

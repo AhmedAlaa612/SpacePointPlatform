@@ -11,7 +11,9 @@ import {
   updateMentorStatus,
 } from "@/api/mentors"
 import type { MentorDomain, MentorProfile } from "@/types/mentors"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { Spinner, EmptyState } from "@/components/ui/primitives"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Button } from "@/components/ui/button"
 import { CountrySelect } from "@/components/ui/CountrySelect"
 import { PasswordInput } from "@/components/ui/PasswordInput"
@@ -137,10 +139,14 @@ export default function MentorsManagement({ initialTab = "roster" }: MentorsMana
   // Applications State
   const [applications, setApplications] = useState<MentorProfile[]>([])
   const [loadingApps, setLoadingApps] = useState<boolean>(false)
+  const [appsPage, setAppsPage] = useState(1)
+  const [appsPageSize, setAppsPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   // Roster State
   const [roster, setRoster] = useState<MentorProfile[]>([])
   const [loadingRoster, setLoadingRoster] = useState<boolean>(false)
+  const [rosterPage, setRosterPage] = useState(1)
+  const [rosterPageSize, setRosterPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   // Load functions
   const loadDomains = async () => {
@@ -390,7 +396,12 @@ export default function MentorsManagement({ initialTab = "roster" }: MentorsMana
             />
           ) : (
             <div className="flex flex-col gap-5">
-              {roster.map((mentor) => (
+              {roster
+                .slice(
+                  (Math.min(rosterPage, Math.max(1, Math.ceil(roster.length / rosterPageSize))) - 1) * rosterPageSize,
+                  Math.min(rosterPage, Math.max(1, Math.ceil(roster.length / rosterPageSize))) * rosterPageSize,
+                )
+                .map((mentor) => (
                 <div
                     key={mentor.id}
                     className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-sm hover:border-primary/50 transition-all duration-300 flex flex-col lg:flex-row gap-6 justify-between items-start"
@@ -567,6 +578,14 @@ export default function MentorsManagement({ initialTab = "roster" }: MentorsMana
                     </div>
                   </div>
                 ))}
+              <PaginationBar
+                page={Math.min(rosterPage, Math.max(1, Math.ceil(roster.length / rosterPageSize)))}
+                pageSize={rosterPageSize}
+                total={roster.length}
+                onPageChange={setRosterPage}
+                onPageSizeChange={setRosterPageSize}
+                itemLabel="mentors"
+              />
             </div>
           )}
         </div>
@@ -598,7 +617,12 @@ export default function MentorsManagement({ initialTab = "roster" }: MentorsMana
             />
           ) : (
             <div className="flex flex-col gap-5">
-              {applications.map((app) => (
+              {applications
+                .slice(
+                  (Math.min(appsPage, Math.max(1, Math.ceil(applications.length / appsPageSize))) - 1) * appsPageSize,
+                  Math.min(appsPage, Math.max(1, Math.ceil(applications.length / appsPageSize))) * appsPageSize,
+                )
+                .map((app) => (
                 <div
                     key={app.id}
                     className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-sm hover:border-primary/50 transition-all duration-300 flex flex-col lg:flex-row gap-6 justify-between items-start"
@@ -715,6 +739,14 @@ export default function MentorsManagement({ initialTab = "roster" }: MentorsMana
                     </div>
                   </div>
                 ))}
+              <PaginationBar
+                page={Math.min(appsPage, Math.max(1, Math.ceil(applications.length / appsPageSize)))}
+                pageSize={appsPageSize}
+                total={applications.length}
+                onPageChange={setAppsPage}
+                onPageSizeChange={setAppsPageSize}
+                itemLabel="applications"
+              />
             </div>
           )}
         </div>

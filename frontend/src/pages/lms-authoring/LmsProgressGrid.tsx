@@ -1,11 +1,14 @@
-import { useMemo, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
-import { ArrowLeft } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { ArrowLeft, Search } from "lucide-react"
 import { PageHeader, EmptyState, Spinner } from "@/components/ui/primitives"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { getProgramsApi } from "@/api/sessions/programs"
 import { getCohortsApi } from "@/api/sessions/cohorts"
 import {
-  getCourseProgressApi, getCoursesOverviewApi, getMissionProgressApi, getMissionsOverviewApi,
+  getCourseProgressPagedApi, getCoursesOverviewApi, getMissionProgressPagedApi, getMissionsOverviewApi,
   type CourseOverviewRow, type MissionOverviewRow, type MissionStatus,
 } from "@/api/lms_progress_grid"
 import type { Program, Cohort } from "@/types/sessions"
@@ -74,6 +77,16 @@ function CoursesProgressTab() {
   const [courseId, setCourseId] = useState<string | null>(null)
   const [programId, setProgramId] = useState("")
   const [cohortId, setCohortId] = useState("")
+  const [studentQuery, setStudentQuery] = useState("")
+  const debouncedStudentQuery = useDebouncedValue(studentQuery, 250)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const [overviewPage, setOverviewPage] = useState(1)
+  const [overviewPageSize, setOverviewPageSize] = useState(DEFAULT_PAGE_SIZE)
+
+  useEffect(() => {
+    setPage(1)
+  }, [courseId, cohortId, debouncedStudentQuery, pageSize])
 
   const { data: overview, isLoading: overviewLoading } = useQuery({
     queryKey: ["lms-admin-courses-overview"],
@@ -88,10 +101,17 @@ function CoursesProgressTab() {
     queryFn: () => getCohortsApi(programId),
     enabled: courseId !== null && !!programId,
   })
-  const { data: progress, isLoading } = useQuery({
-    queryKey: ["lms-admin-course-progress", courseId, cohortId],
-    queryFn: () => getCourseProgressApi(courseId!, cohortId || undefined),
+  const { data: progress, isLoading, isFetching } = useQuery({
+    queryKey: ["lms-admin-course-progress", "paged", courseId, cohortId, debouncedStudentQuery, page, pageSize],
+    queryFn: () =>
+      getCourseProgressPagedApi(courseId!, {
+        cohort_id: cohortId || undefined,
+        q: debouncedStudentQuery.trim() || undefined,
+        page,
+        page_size: pageSize,
+      }),
     enabled: !!courseId,
+    placeholderData: keepPreviousData,
   })
 
   const sortedStudentRows = useMemo(() => {
@@ -99,9 +119,17 @@ function CoursesProgressTab() {
     return [...progress.rows].sort((a, b) => b.pct - a.pct || a.full_name.localeCompare(b.full_name))
   }, [progress?.rows])
 
+  const pagedOverview = useMemo(() => {
+    if (!overview) return []
+    const start = (overviewPage - 1) * overviewPageSize
+    return overview.slice(start, start + overviewPageSize)
+  }, [overview, overviewPage, overviewPageSize])
+
   const openCourse = (row: CourseOverviewRow) => {
     setProgramId("")
     setCohortId("")
+    setStudentQuery("")
+    setPage(1)
     setCourseId(row.course_id)
   }
 
@@ -113,32 +141,42 @@ function CoursesProgressTab() {
         ) : overview.length === 0 ? (
           <EmptyState title="No courses yet" hint="Create a course to see its progress here." />
         ) : (
-          <div className="overflow-x-auto rounded-xl ring-1 ring-border">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/40">
-                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Course</th>
-                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Students</th>
-                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Completion rate</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.map((row) => (
-                  <tr
-                    key={row.course_id}
-                    onClick={() => openCourse(row)}
-                    className="border-b border-border last:border-0 hover:bg-muted/20 transition-colors cursor-pointer"
-                  >
-                    <td className="px-4 py-2.5 font-medium text-foreground">{row.title}</td>
-                    <td className="px-4 py-2.5 text-muted-foreground">
-                      {row.completed_count}/{row.enrolled_count} completed
-                    </td>
-                    <td className="px-4 py-2.5"><CompletionBar pct={row.completion_pct} /></td>
+          <>
+            <div className="overflow-x-auto rounded-xl ring-1 ring-border">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/40">
+                    <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Course</th>
+                    <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Students</th>
+                    <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Completion rate</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {pagedOverview.map((row) => (
+                    <tr
+                      key={row.course_id}
+                      onClick={() => openCourse(row)}
+                      className="border-b border-border last:border-0 hover:bg-muted/20 transition-colors cursor-pointer"
+                    >
+                      <td className="px-4 py-2.5 font-medium text-foreground">{row.title}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground">
+                        {row.completed_count}/{row.enrolled_count} completed
+                      </td>
+                      <td className="px-4 py-2.5"><CompletionBar pct={row.completion_pct} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar
+              page={overviewPage}
+              pageSize={overviewPageSize}
+              total={overview.length}
+              onPageChange={setOverviewPage}
+              onPageSizeChange={setOverviewPageSize}
+              itemLabel="courses"
+            />
+          </>
         )}
       </div>
     )
@@ -150,8 +188,17 @@ function CoursesProgressTab() {
 
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-sm font-medium text-foreground">
-          {overview?.find((c) => c.course_id === courseId)?.title ?? "Course"}
+          {overview?.find((c) => c.course_id === courseId)?.title ?? progress?.course_title ?? "Course"}
         </span>
+        <div className="relative w-full sm:w-56">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={studentQuery}
+            onChange={(e) => setStudentQuery(e.target.value)}
+            placeholder="Search student..."
+            className="w-full h-10 pl-8 pr-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary"
+          />
+        </div>
         <span className="text-xs text-muted-foreground">filter by cohort:</span>
         <select
           value={programId}
@@ -172,29 +219,41 @@ function CoursesProgressTab() {
         </select>
       </div>
 
-      {isLoading || !progress ? (
+      {isLoading && !progress ? (
         <Spinner />
-      ) : progress.rows.length === 0 ? (
-        <EmptyState title="No enrolled students" hint="Nobody is actively enrolled in this course yet (or this cohort)." />
+      ) : !progress || progress.rows.length === 0 ? (
+        <EmptyState title="No enrolled students" hint="Nobody matches this course/cohort filter." />
       ) : (
-        <div className="overflow-x-auto rounded-xl ring-1 ring-border">
-          <table className="min-w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-muted/40">
-                <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Student</th>
-                <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Progress</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sortedStudentRows.map((row) => (
-                <tr key={row.user_id} className="border-b border-border last:border-0">
-                  <StudentNameCell userId={row.user_id} name={row.full_name} onOpen={setProfileUserId} />
-                  <td className="px-4 py-2.5"><CompletionBar pct={row.pct} /></td>
+        <>
+          <div className="overflow-x-auto rounded-xl ring-1 ring-border">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="border-b border-border bg-muted/40">
+                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Student</th>
+                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Progress</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {sortedStudentRows.map((row) => (
+                  <tr key={row.user_id} className="border-b border-border last:border-0">
+                    <StudentNameCell userId={row.user_id} name={row.full_name} onOpen={setProfileUserId} />
+                    <td className="px-4 py-2.5"><CompletionBar pct={row.pct} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={progress.total ?? progress.rows.length}
+            totalPages={progress.total_pages ?? undefined}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="students"
+            isFetching={isFetching}
+          />
+        </>
       )}
       {profileUserId && (
         <UserProfileModal userId={profileUserId} onClose={() => setProfileUserId(null)} />
@@ -209,17 +268,39 @@ function CoursesProgressTab() {
 function MissionsProgressTab() {
   const [profileUserId, setProfileUserId] = useState<string | null>(null)
   const [missionId, setMissionId] = useState<string | null>(null)
+  const [studentQuery, setStudentQuery] = useState("")
+  const debouncedStudentQuery = useDebouncedValue(studentQuery, 250)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const [overviewPage, setOverviewPage] = useState(1)
+  const [overviewPageSize, setOverviewPageSize] = useState(DEFAULT_PAGE_SIZE)
+
+  useEffect(() => {
+    setPage(1)
+  }, [missionId, debouncedStudentQuery, pageSize])
 
   const { data: overview, isLoading: overviewLoading } = useQuery({
     queryKey: ["lms-admin-missions-overview"],
     queryFn: getMissionsOverviewApi,
     enabled: missionId === null,
   })
-  const { data: progress, isLoading } = useQuery({
-    queryKey: ["lms-admin-mission-progress", missionId],
-    queryFn: () => getMissionProgressApi(missionId!),
+  const { data: progress, isLoading, isFetching } = useQuery({
+    queryKey: ["lms-admin-mission-progress", "paged", missionId, debouncedStudentQuery, page, pageSize],
+    queryFn: () =>
+      getMissionProgressPagedApi(missionId!, {
+        q: debouncedStudentQuery.trim() || undefined,
+        page,
+        page_size: pageSize,
+      }),
     enabled: !!missionId,
+    placeholderData: keepPreviousData,
   })
+
+  const pagedOverview = useMemo(() => {
+    if (!overview) return []
+    const start = (overviewPage - 1) * overviewPageSize
+    return overview.slice(start, start + overviewPageSize)
+  }, [overview, overviewPage, overviewPageSize])
 
   if (missionId === null) {
     return (
@@ -229,34 +310,48 @@ function MissionsProgressTab() {
         ) : overview.length === 0 ? (
           <EmptyState title="No missions yet" hint="Create a mission to see its progress here." />
         ) : (
-          <div className="overflow-x-auto rounded-xl ring-1 ring-border">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/40">
-                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Mission</th>
-                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Kind</th>
-                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Students</th>
-                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Pass rate</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.map((row: MissionOverviewRow) => (
-                  <tr
-                    key={row.mission_id}
-                    onClick={() => setMissionId(row.mission_id)}
-                    className="border-b border-border last:border-0 hover:bg-muted/20 transition-colors cursor-pointer"
-                  >
-                    <td className="px-4 py-2.5 font-medium text-foreground">{row.title}</td>
-                    <td className="px-4 py-2.5 text-muted-foreground capitalize">{row.kind}</td>
-                    <td className="px-4 py-2.5 text-muted-foreground">
-                      {row.passed_count}/{row.attempted_count} passed
-                    </td>
-                    <td className="px-4 py-2.5"><CompletionBar pct={row.completion_pct} /></td>
+          <>
+            <div className="overflow-x-auto rounded-xl ring-1 ring-border">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-muted/40">
+                    <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Mission</th>
+                    <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Kind</th>
+                    <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Students</th>
+                    <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Pass rate</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {pagedOverview.map((row: MissionOverviewRow) => (
+                    <tr
+                      key={row.mission_id}
+                      onClick={() => {
+                        setStudentQuery("")
+                        setPage(1)
+                        setMissionId(row.mission_id)
+                      }}
+                      className="border-b border-border last:border-0 hover:bg-muted/20 transition-colors cursor-pointer"
+                    >
+                      <td className="px-4 py-2.5 font-medium text-foreground">{row.title}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground capitalize">{row.kind}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground">
+                        {row.passed_count}/{row.attempted_count} passed
+                      </td>
+                      <td className="px-4 py-2.5"><CompletionBar pct={row.completion_pct} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar
+              page={overviewPage}
+              pageSize={overviewPageSize}
+              total={overview.length}
+              onPageChange={setOverviewPage}
+              onPageSizeChange={setOverviewPageSize}
+              itemLabel="missions"
+            />
+          </>
         )}
       </div>
     )
@@ -264,70 +359,89 @@ function MissionsProgressTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      <BackButton label="Missions" onClick={() => setMissionId(null)} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <BackButton label="Missions" onClick={() => setMissionId(null)} />
+        <div className="relative w-full sm:w-64">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={studentQuery}
+            onChange={(e) => setStudentQuery(e.target.value)}
+            placeholder="Search student, email, or code..."
+            className="w-full h-10 pl-8 pr-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary"
+          />
+        </div>
+      </div>
 
-      {isLoading || !progress ? (
+      {isLoading && !progress ? (
         <Spinner />
-      ) : progress.rows.length === 0 ? (
-        <EmptyState title="No attempts yet" hint="Nobody has attempted this mission (solo or as a team member) yet." />
+      ) : !progress || progress.rows.length === 0 ? (
+        <EmptyState title="No attempts yet" hint="Nobody matches this mission filter yet." />
       ) : (
-        <div className="overflow-x-auto rounded-xl ring-1 ring-border">
-          <table className="min-w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-muted/40">
-                <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Student</th>
-                <th className="text-left font-medium text-muted-foreground px-4 py-2.5">School</th>
-                <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Code</th>
-                <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Best attempt</th>
-                {/* One column per phase. A single "in progress" badge says a
-                    student is somewhere in the middle; the columns say
-                    where, which is the difference between knowing someone is
-                    stuck and knowing what they're stuck on. */}
-                {progress.has_steps && progress.step_labels.map((step) => (
-                  <th key={step.key} className="font-medium text-muted-foreground px-3 py-2.5 text-center whitespace-nowrap">
-                    {step.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {progress.rows.map((row) => (
-                <tr key={row.user_id} className="border-b border-border last:border-0">
-                  <StudentNameCell userId={row.user_id} name={row.full_name} onOpen={setProfileUserId} />
-                  <td className="px-4 py-2.5 text-muted-foreground whitespace-nowrap">
-                    {row.school_name ?? "—"}
-                    {row.grade && <span className="text-xs"> ({row.grade})</span>}
-                  </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap">
-                    {row.invitation_code_used
-                      ? <span className="text-xs font-semibold text-primary">{row.invitation_code_used}</span>
-                      : <span className="text-muted-foreground">—</span>}
-                  </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap">
-                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium ${MISSION_STATUS_STYLE[row.status]}`}>
-                      {MISSION_STATUS_LABEL[row.status]}
-                      {row.score !== null && <span className="opacity-70">· {row.score}%</span>}
-                    </span>
-                    {row.started_at && (
-                      <span className="block text-[10px] text-muted-foreground mt-0.5">
-                        {new Date(row.started_at).toLocaleDateString()}
-                      </span>
-                    )}
-                  </td>
+        <>
+          <div className="overflow-x-auto rounded-xl ring-1 ring-border">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="border-b border-border bg-muted/40">
+                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Student</th>
+                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">School</th>
+                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Code</th>
+                  <th className="text-left font-medium text-muted-foreground px-4 py-2.5">Best attempt</th>
                   {progress.has_steps && progress.step_labels.map((step) => (
-                    <td key={step.key} className="px-3 py-2.5 text-center">
-                      <span
-                        title={`${step.label}: ${row.steps?.[step.key] ? "done" : "not started"}`}
-                        className={`inline-block size-2.5 rounded-full ${
-                          row.steps?.[step.key] ? "bg-emerald-500" : "bg-muted-foreground/25"}`}
-                      />
-                    </td>
+                    <th key={step.key} className="font-medium text-muted-foreground px-3 py-2.5 text-center whitespace-nowrap">
+                      {step.label}
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {progress.rows.map((row) => (
+                  <tr key={row.user_id} className="border-b border-border last:border-0">
+                    <StudentNameCell userId={row.user_id} name={row.full_name} onOpen={setProfileUserId} />
+                    <td className="px-4 py-2.5 text-muted-foreground whitespace-nowrap">
+                      {row.school_name ?? "—"}
+                      {row.grade && <span className="text-xs"> ({row.grade})</span>}
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">
+                      {row.invitation_code_used
+                        ? <span className="text-xs font-semibold text-primary">{row.invitation_code_used}</span>
+                        : <span className="text-muted-foreground">—</span>}
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium ${MISSION_STATUS_STYLE[row.status]}`}>
+                        {MISSION_STATUS_LABEL[row.status]}
+                        {row.score !== null && <span className="opacity-70">· {row.score}%</span>}
+                      </span>
+                      {row.started_at && (
+                        <span className="block text-[10px] text-muted-foreground mt-0.5">
+                          {new Date(row.started_at).toLocaleDateString()}
+                        </span>
+                      )}
+                    </td>
+                    {progress.has_steps && progress.step_labels.map((step) => (
+                      <td key={step.key} className="px-3 py-2.5 text-center">
+                        <span
+                          title={`${step.label}: ${row.steps?.[step.key] ? "done" : "not started"}`}
+                          className={`inline-block size-2.5 rounded-full ${
+                            row.steps?.[step.key] ? "bg-emerald-500" : "bg-muted-foreground/25"}`}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={progress.total ?? progress.rows.length}
+            totalPages={progress.total_pages ?? undefined}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="students"
+            isFetching={isFetching}
+          />
+        </>
       )}
       {profileUserId && (
         <UserProfileModal userId={profileUserId} onClose={() => setProfileUserId(null)} />

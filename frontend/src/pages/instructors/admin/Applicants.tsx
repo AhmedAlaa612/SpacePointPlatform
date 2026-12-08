@@ -3,9 +3,9 @@ import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { Search } from "lucide-react"
 import { listApplicantsApi } from "@/api/instructors/admin"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { EmptyState, PageHeader, PhaseDeadlineBadge, Spinner, StatusPill } from "@/pages/instructors/components/common"
-
-const PAGE_SIZE = 10
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 
 // Order/labels mirror the legacy admin console's status filter dropdown.
 const STATUS_FILTERS: { value: string; label: string }[] = [
@@ -32,6 +32,7 @@ export default function InstructorsAdminApplicants() {
   const [statusFilter, setStatusFilter] = useState(searchStatus || "all")
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   useEffect(() => {
     if (searchStatus) {
@@ -55,11 +56,9 @@ export default function InstructorsAdminApplicants() {
   }, [applicants, statusFilter, search])
 
   const total = filtered.length
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const pageCount = Math.max(1, Math.ceil(total / pageSize))
   const currentPage = Math.min(page, pageCount)
-  const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
-  const startNode = total === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1
-  const endNode = Math.min(currentPage * PAGE_SIZE, total)
+  const pageRows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 
   if (isLoading) return <Spinner />
 
@@ -157,28 +156,17 @@ export default function InstructorsAdminApplicants() {
             </table>
           </div>
 
-          <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-border/60 flex-wrap">
-            <p className="text-xs text-muted-foreground">
-              Showing {startNode}-{endNode} of {total}
-            </p>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                className="rounded-lg border border-border bg-background text-foreground text-sm px-3 py-1.5 hover:bg-muted/40 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-              >
-                Prev
-              </button>
-              <button
-                type="button"
-                className="rounded-lg border border-border bg-background text-foreground text-sm px-3 py-1.5 hover:bg-muted/40 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-                disabled={currentPage >= pageCount}
-              >
-                Next
-              </button>
-            </div>
+          <div className="px-4 py-3 border-t border-border/60">
+            <PaginationBar
+              page={currentPage}
+              pageSize={pageSize}
+              total={total}
+              totalPages={pageCount}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="applicants"
+              className="pt-0"
+            />
           </div>
         </div>
       )}

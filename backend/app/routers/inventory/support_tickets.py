@@ -18,6 +18,7 @@ from app.schemas.inventory.support_tickets import (
     SupportTicketRmaIn,
     SupportTicketUpdate,
 )
+from app.schemas.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse, slice_page
 from app.services.inventory import support_tickets as svc
 
 router = APIRouter(prefix="/inventory/tickets", tags=["inventory-support-tickets"])
@@ -28,6 +29,27 @@ async def _get_ticket_or_404(db: AsyncSession, ticket_id: uuid.UUID) -> SupportT
     if row is None:
         raise HTTPException(status_code=404, detail="Support ticket not found")
     return row
+
+
+@router.get("/paged", response_model=PaginatedResponse[SupportTicketOut])
+async def list_tickets_paged_route(
+    status_filter: str | None = Query(default=None, alias="status"),
+    priority: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    label: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_storekeeper),
+):
+    rows = await svc.list_tickets(db, status=status_filter, priority=priority, q=q)
+    if label and label.strip():
+        needle = label.strip().lower()
+        rows = [
+            r for r in rows
+            if any(str(lb).lower() == needle for lb in (r.get("labels") or []))
+        ]
+    return slice_page(rows, page=page, page_size=page_size)
 
 
 @router.get("", response_model=list[SupportTicketOut])

@@ -1,11 +1,14 @@
-import { useMemo, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useMemo, useState } from "react"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import {
   Plus, X, BookOpen, Rocket, ChevronDown, ChevronRight, RotateCcw, Clock, CheckCircle2, XCircle,
   Award, Circle, ExternalLink, Eye, Play, Search, Users, Trash2, Gamepad2, Table, Download,
 } from "lucide-react"
 import { EmptyState, Spinner } from "@/components/ui/primitives"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/pages/admin/components/common"
 import { observerResetProgressApi, observerResetTeamApi, observerUnassignApi } from "@/api/lms"
@@ -26,7 +29,7 @@ import {
   addCohortOverrideItemApi, addCohortOverrideItemInstructorApi,
   updateCohortOverrideItemApi, updateCohortOverrideItemInstructorApi,
   deleteCohortOverrideItemApi, deleteCohortOverrideItemInstructorApi,
-  getProgramProgressApi, getCohortProgramProgressApi, confirmChecklistItemApi, getAssignmentItemsApi,
+  getProgramProgressPagedApi, getCohortProgramProgressPagedApi, confirmChecklistItemApi, getAssignmentItemsApi,
   getMyReachableProgramsApi,
   downloadCohortItemsSubmissionsWorkbookApi, downloadProgramItemsSubmissionsWorkbookApi,
   stepLabelForAnyKind,
@@ -783,49 +786,53 @@ export function ProgressPanel({
   cohortId, lmsProgramId, scopeLabel,
 }: { cohortId?: string; lmsProgramId?: string; scopeLabel: string }) {
   const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [sortBy, setSortBy] = useState<"progress_desc" | "progress_asc" | "name_asc" | "name_desc">("progress_desc")
-  // Observer mode (2026-10) — `[Students | Observers]` toggle. The default
-  // slice is real students; observers are inspected separately so staff
-  // testing never mixes into official completion data.
   const [rosterMode, setRosterMode] = useState<RosterMode>("participant")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const queryClient = useQueryClient()
+
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, sortBy, rosterMode, pageSize, cohortId, lmsProgramId])
+
   const queryKey = cohortId
-    ? ["instructor-program-progress", cohortId, rosterMode]
-    : ["instructor-program-wide-progress", lmsProgramId, rosterMode]
-  const { data: rows, isLoading } = useQuery({
+    ? ["instructor-program-progress", cohortId, rosterMode, debouncedSearch, sortBy, page, pageSize]
+    : ["instructor-program-wide-progress", lmsProgramId, rosterMode, debouncedSearch, sortBy, page, pageSize]
+  const { data: rosterPage, isLoading, isFetching } = useQuery({
     queryKey,
-    queryFn: () => (cohortId ? getCohortProgramProgressApi(cohortId, rosterMode) : getProgramProgressApi(lmsProgramId as string, rosterMode)),
+    queryFn: () =>
+      cohortId
+        ? getCohortProgramProgressPagedApi(cohortId, {
+            mode: rosterMode,
+            q: debouncedSearch.trim() || undefined,
+            sort_by: sortBy,
+            page,
+            page_size: pageSize,
+          })
+        : getProgramProgressPagedApi(lmsProgramId as string, {
+            mode: rosterMode,
+            q: debouncedSearch.trim() || undefined,
+            sort_by: sortBy,
+            page,
+            page_size: pageSize,
+          }),
+    placeholderData: keepPreviousData,
   })
 
   const confirmMutation = useMutation({
     mutationFn: (vars: { assignmentCohortId: string; assignmentId: string; itemId: string }) =>
       confirmChecklistItemApi(vars.assignmentCohortId, vars.assignmentId, vars.itemId),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: cohortId ? ["instructor-program-progress", cohortId] : ["instructor-program-wide-progress", lmsProgramId] }),
   })
 
-  const sortedRows = useMemo(() => {
-    if (!rows) return []
-    let list = rows
-    if (search.trim()) {
-      const q = search.toLowerCase()
-      list = list.filter((r) => r.student_name.toLowerCase().includes(q) || (r.name && r.name.toLowerCase().includes(q)))
-    }
-    return [...list].sort((a, b) => {
-      if (sortBy === "progress_desc") {
-        return (b.pct ?? 0) - (a.pct ?? 0) || (b.items_done ?? 0) - (a.items_done ?? 0) || a.student_name.localeCompare(b.student_name)
-      }
-      if (sortBy === "progress_asc") {
-        return (a.pct ?? 0) - (b.pct ?? 0) || (a.items_done ?? 0) - (b.items_done ?? 0) || a.student_name.localeCompare(b.student_name)
-      }
-      if (sortBy === "name_desc") {
-        return b.student_name.localeCompare(a.student_name)
-      }
-      return a.student_name.localeCompare(b.student_name)
-    })
-  }, [rows, search, sortBy])
+  const sortedRows = rosterPage?.items ?? []
+  const totalRows = rosterPage?.total ?? 0
+  const totalPages = rosterPage?.total_pages ?? 1
 
-  if (isLoading) return <Spinner />
-  if (!rows || rows.length === 0) {
+  if (isLoading && !rosterPage) return <Spinner />
+  if (totalRows === 0 && !debouncedSearch.trim()) {
     return (
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -850,30 +857,26 @@ export function ProgressPanel({
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <RosterModeToggle mode={rosterMode} onChange={setRosterMode} />
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-          {rows.length > 0 && (
-            <>
-              <div className="relative w-full sm:w-64">
-                <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={rosterMode === "observer" ? "Search by observer name…" : "Search by student name…"}
-                  className="h-8 w-full pl-8 pr-3 border border-border bg-background text-foreground rounded-lg text-xs focus:outline-none focus:border-primary transition-colors"
-                />
-              </div>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-                className="h-8 w-auto max-w-fit shrink-0 px-2.5 border border-border bg-background text-foreground rounded-[10px] text-xs font-medium cursor-pointer focus:outline-none focus:border-primary"
-                aria-label="Sort individual progress"
-              >
-                <option value="progress_desc">Sort: Highest progress</option>
-                <option value="progress_asc">Sort: Lowest progress</option>
-                <option value="name_asc">Sort: Name (A-Z)</option>
-                <option value="name_desc">Sort: Name (Z-A)</option>
-              </select>
-            </>
-          )}
+          <div className="relative w-full sm:w-64">
+            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={rosterMode === "observer" ? "Search by observer name…" : "Search by student name…"}
+              className="h-8 w-full pl-8 pr-3 border border-border bg-background text-foreground rounded-lg text-xs focus:outline-none focus:border-primary transition-colors"
+            />
+          </div>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as any)}
+            className="h-8 w-auto max-w-fit shrink-0 px-2.5 border border-border bg-background text-foreground rounded-[10px] text-xs font-medium cursor-pointer focus:outline-none focus:border-primary"
+            aria-label="Sort individual progress"
+          >
+            <option value="progress_desc">Sort: Highest progress</option>
+            <option value="progress_asc">Sort: Lowest progress</option>
+            <option value="name_asc">Sort: Name (A-Z)</option>
+            <option value="name_desc">Sort: Name (Z-A)</option>
+          </select>
           <ExportSubmissionsMenu
             cohortId={cohortId}
             lmsProgramId={lmsProgramId}
@@ -898,6 +901,17 @@ export function ProgressPanel({
           ))}
         </div>
       )}
+
+      <PaginationBar
+        page={page}
+        pageSize={pageSize}
+        total={totalRows}
+        totalPages={totalPages}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel={rosterMode === "observer" ? "observers" : "students"}
+        isFetching={isFetching}
+      />
     </div>
   )
 }

@@ -20,6 +20,7 @@ from app.schemas.inventory.coverage import (
     HardwareCoverageOut,
     HardwareCoverageUpdate,
 )
+from app.schemas.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse, slice_page
 from app.services.inventory import coverage as svc
 
 router = APIRouter(prefix="/inventory/coverages", tags=["inventory-coverages"])
@@ -40,6 +41,27 @@ async def update_coverage_tiers_route(
     _: User = Depends(require_inventory_manage),
 ):
     return await svc.update_coverage_tiers_config(db, tiers=body.tiers)
+
+
+@router.get("/paged", response_model=PaginatedResponse[HardwareCoverageOut])
+async def list_coverages_paged_route(
+    plan_tier: str | None = Query(default=None),
+    status_filter: str | None = Query(default=None, alias="status"),
+    expiring_days: int | None = Query(default=None, ge=1, le=365),
+    q: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_storekeeper),
+):
+    rows = await svc.list_coverages(
+        db,
+        plan_tier=plan_tier,
+        status=status_filter,
+        expiring_days=expiring_days,
+        q=q,
+    )
+    return slice_page(rows, page=page, page_size=page_size)
 
 
 @router.get("", response_model=list[HardwareCoverageOut])

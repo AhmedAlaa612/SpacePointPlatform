@@ -3,8 +3,8 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
-from sqlalchemy import func
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
+from sqlalchemy import func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
@@ -20,6 +20,13 @@ from app.models.instructors.payment import (
     PaymentBatch,
     PaymentLetter,
     PaymentSession,
+)
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PaginatedResponse,
+    build_page,
+    clamp_pagination,
 )
 from app.services.settings import get_portal_setting as _get_setting
 from app.models.user import User
@@ -155,6 +162,41 @@ async def preview_pending_payment_lines(
 
 
 # ── Letters ────────────────────────────────────────────────────
+
+@router.get("/letters/paged", response_model=PaginatedResponse[PaymentLetterOut])
+async def list_letters_paged(
+    batch_id: uuid.UUID | None = None,
+    status: PaymentLetterStatus | None = None,
+    q: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    stmt = select(PaymentLetter).outerjoin(User, User.id == PaymentLetter.instructor_user_id)
+    if batch_id:
+        stmt = stmt.where(PaymentLetter.batch_id == batch_id)
+    if status:
+        stmt = stmt.where(PaymentLetter.status == status)
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                User.full_name.ilike(pat),
+                User.email.ilike(pat),
+                PaymentLetter.notes.ilike(pat),
+            )
+        )
+    total = int((await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0)
+    letters = (
+        await db.execute(
+            stmt.order_by(PaymentLetter.created_at.desc()).offset(offset).limit(safe_size)
+        )
+    ).scalars().all()
+    items = [await _letter_with_children(db, l) for l in letters]
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
+
 
 @router.get("/letters", response_model=list[PaymentLetterOut])
 async def list_letters(

@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react"
+import { useEffect, useState, useMemo } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import {
@@ -26,7 +26,9 @@ import { getProgramsApi } from "@/api/sessions/programs"
 import { getCohortsApi, deleteCohortApi } from "@/api/sessions/cohorts"
 import { Spinner } from "@/pages/admin/components/common"
 import { CohortModal } from "@/pages/admin/Cohorts"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useToast } from "@/components/ui/toast"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { useMyAccessGrants } from "@/hooks/useMyAccessGrants"
 import { getErrorMessage } from "@/lib/utils"
 
@@ -48,6 +50,8 @@ export default function Programs() {
   const [search, setSearch] = useState("")
   const [typeFilter, setTypeFilter] = useState<string>("")
   const [statusFilter, setStatusFilter] = useState<string>("")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   const [editingCohort, setEditingCohort] = useState<Cohort | null>(null)
   const [expandedPastMap, setExpandedPastMap] = useState<Record<string, boolean>>({})
@@ -128,6 +132,21 @@ export default function Programs() {
       )
     })
   }, [cohorts, statusFilter, search])
+
+  useEffect(() => {
+    setPage(1)
+  }, [viewMode, search, typeFilter, statusFilter])
+
+  const progTotalPages = Math.max(1, Math.ceil(filteredPrograms.length / pageSize))
+  const safeProgPage = Math.min(page, progTotalPages)
+  const pagedPrograms = filteredPrograms.slice((safeProgPage - 1) * pageSize, safeProgPage * pageSize)
+
+  const worklistTotalPages = Math.max(1, Math.ceil(filteredWorklist.length / pageSize))
+  const safeWorklistPage = Math.min(page, worklistTotalPages)
+  const pagedWorklist = filteredWorklist.slice(
+    (safeWorklistPage - 1) * pageSize,
+    safeWorklistPage * pageSize,
+  )
 
   const togglePast = (programId: string) => {
     setExpandedPastMap((prev) => ({
@@ -252,7 +271,8 @@ export default function Programs() {
               </p>
             </div>
           ) : (
-            filteredPrograms.map((program) => {
+            <>
+            {pagedPrograms.map((program) => {
               const programCohorts = cohortsByProgramId.get(program.id) ?? []
               const runningCohorts = programCohorts.filter((c) => c.status === "running")
               const openCohorts = programCohorts.filter(
@@ -439,7 +459,17 @@ export default function Programs() {
                   </div>
                 </div>
               )
-            })
+            })}
+            <PaginationBar
+              page={safeProgPage}
+              pageSize={pageSize}
+              total={filteredPrograms.length}
+              totalPages={progTotalPages}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="programs"
+            />
+            </>
           )}
         </div>
       )}
@@ -461,7 +491,7 @@ export default function Programs() {
                 No cohorts match the selected filters.
               </div>
             ) : (
-              filteredWorklist.map((c) => {
+              pagedWorklist.map((c) => {
                 const registered = c.registrations_count ?? 0
                 const unstaffed = c.unstaffed_count ?? 0
 
@@ -538,6 +568,20 @@ export default function Programs() {
               })
             )}
           </div>
+          {filteredWorklist.length > 0 && (
+            <div className="px-4 py-3 border-t border-border">
+              <PaginationBar
+                page={safeWorklistPage}
+                pageSize={pageSize}
+                total={filteredWorklist.length}
+                totalPages={worklistTotalPages}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                itemLabel="cohorts"
+                className="pt-0"
+              />
+            </div>
+          )}
         </div>
       )}
 

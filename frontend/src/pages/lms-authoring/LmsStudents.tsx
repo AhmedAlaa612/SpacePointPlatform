@@ -1,9 +1,12 @@
-import { useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { Search } from "lucide-react"
 import { PageHeader, EmptyState, Spinner } from "@/components/ui/primitives"
-import { listInviteCodesApi, searchStudentsApi } from "@/api/lms_admin"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
+import { listInviteCodesApi, searchStudentsPagedApi } from "@/api/lms_admin"
 import { UserProfileModal } from "@/components/UserProfileModal"
 
 /** Student management list (2026-08-12) — the operator's ask was somewhere
@@ -29,15 +32,34 @@ export default function LmsStudents() {
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as { invite_code?: string }
   const [query, setQuery] = useState("")
+  const debouncedQuery = useDebouncedValue(query, 250)
   const [profileUserId, setProfileUserId] = useState<string | null>(null)
   const [loginStatus, setLoginStatus] = useState<"all" | "never" | "has_logged_in">("all")
   const [rosterMode, setRosterMode] = useState<"student" | "observer">("student")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const inviteCode = search.invite_code ?? ""
 
-  const { data: students = [], isLoading } = useQuery({
-    queryKey: ["lms-admin-students", query, inviteCode, loginStatus, rosterMode],
-    queryFn: () => searchStudentsApi({ q: query || undefined, invite_code: inviteCode || undefined, login_status: loginStatus, mode: rosterMode }),
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedQuery, inviteCode, loginStatus, rosterMode, pageSize])
+
+  const { data: studentsPage, isLoading, isFetching } = useQuery({
+    queryKey: ["lms-admin-students", "paged", debouncedQuery, inviteCode, loginStatus, rosterMode, page, pageSize],
+    queryFn: () =>
+      searchStudentsPagedApi({
+        q: debouncedQuery.trim() || undefined,
+        invite_code: inviteCode || undefined,
+        login_status: loginStatus,
+        mode: rosterMode,
+        page,
+        page_size: pageSize,
+      }),
+    placeholderData: keepPreviousData,
   })
+  const students = studentsPage?.items ?? []
+  const totalStudents = studentsPage?.total ?? 0
+  const totalPages = studentsPage?.total_pages ?? 1
   const { data: codes = [] } = useQuery({
     queryKey: ["lms-admin-invite-codes"],
     queryFn: listInviteCodesApi,
@@ -204,6 +226,17 @@ export default function LmsStudents() {
           </table>
         </div>
       )}
+
+      <PaginationBar
+        page={page}
+        pageSize={pageSize}
+        total={totalStudents}
+        totalPages={totalPages}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel={rosterMode === "observer" ? "observers" : "students"}
+        isFetching={isFetching}
+      />
 
       {profileUserId && (
         <UserProfileModal userId={profileUserId} onClose={() => setProfileUserId(null)} />

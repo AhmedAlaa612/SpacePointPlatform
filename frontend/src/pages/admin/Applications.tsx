@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useSearch } from "@tanstack/react-router"
 import { ArrowDown, ArrowUp, ArrowUpRight, FileText, Pencil, Plus, Save, Search, SlidersHorizontal, Trash2, Users, X } from "lucide-react"
 import {
-  listApplicationsApi, getApplicationApi, getApplicationCountsApi, approveApplicationApi, rejectApplicationApi, sendToOnboardingApi,
+  listApplicationsPagedApi, getApplicationApi, getApplicationCountsApi, approveApplicationApi, rejectApplicationApi, sendToOnboardingApi,
   getAdminFormConfigApi, updateAdminFormConfigApi, createQuestionApi, updateQuestionApi, reorderQuestionsApi, deleteQuestionApi,
   type ApplyQuestion, type ApplyQuestionType, type FormFieldConfig,
 } from "@/api/apply"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { PlatformFootprintSection, ResolvedAnswersSection } from "@/components/apply/ApplicationFootprintPanel"
 import { ApplicationLivePreview } from "@/components/apply/ApplicationLivePreview"
 import { Button } from "@/components/ui/button"
@@ -175,38 +178,34 @@ function ApplicationsTab() {
   const [roleFilter, setRoleFilter] = useState<string>("all")
   const [statusFilter, setStatusFilter] = useState<string>("pending")
   const [searchQuery, setSearchQuery] = useState("")
+  const debouncedSearch = useDebouncedValue(searchQuery, 250)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [selected, setSelected] = useState<string | null>(searchId ?? null)
 
   useEffect(() => {
     if (searchId) setSelected(searchId)
   }, [searchId])
 
-  const { data: apps = [], isLoading } = useQuery({
-    queryKey: ["admin-applications", roleFilter, statusFilter],
-    queryFn: () => listApplicationsApi({
+  useEffect(() => {
+    setPage(1)
+  }, [roleFilter, statusFilter, debouncedSearch])
+
+  const { data: appsPage, isLoading, isFetching } = useQuery({
+    queryKey: ["admin-applications", roleFilter, statusFilter, debouncedSearch, page, pageSize],
+    queryFn: () => listApplicationsPagedApi({
       role: roleFilter !== "all" ? roleFilter : undefined,
       status: statusFilter !== "all" ? statusFilter : undefined,
+      q: debouncedSearch.trim() || undefined,
+      page,
+      page_size: pageSize,
     }),
+    placeholderData: keepPreviousData,
   })
 
-  const q = searchQuery.trim().toLowerCase()
-  const filteredApps = q
-    ? apps.filter((app) => {
-      const hay = [
-        app.full_name,
-        app.email,
-        app.phone,
-        app.country ? countryName(app.country) : "",
-        app.city,
-        app.invite_code,
-        app.organization_details?.organization_name,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-      return hay.includes(q)
-    })
-    : apps
+  const filteredApps = appsPage?.items ?? []
+  const totalApps = appsPage?.total ?? 0
+  const totalPages = appsPage?.total_pages ?? 1
 
   return (
     <div className="flex flex-col gap-4">
@@ -244,17 +243,18 @@ function ApplicationsTab() {
             <option key={s.value} value={s.value}>{s.label}</option>
           ))}
         </select>
-        <span className="text-xs text-muted-foreground ml-auto">{filteredApps.length} application(s)</span>
+        <span className="text-xs text-muted-foreground ml-auto tabular-nums">{totalApps} application(s)</span>
       </div>
 
       {/* List */}
-      {isLoading ? (
+      {isLoading && !appsPage ? (
         <div className="flex justify-center py-12"><div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" /></div>
       ) : filteredApps.length === 0 ? (
         <div className="text-center py-12 text-muted-foreground text-sm">No applications found</div>
       ) : (
-        <div className="flex flex-col gap-2">
-          {filteredApps.map((app) => (
+        <>
+          <div className="flex flex-col gap-2">
+            {filteredApps.map((app) => (
             <button
               key={app.id}
               onClick={() => setSelected(app.id)}
@@ -291,7 +291,18 @@ function ApplicationsTab() {
               </p>
             </button>
           ))}
-        </div>
+          </div>
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalApps}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="applications"
+            isFetching={isFetching}
+          />
+        </>
       )}
 
       {selected && (

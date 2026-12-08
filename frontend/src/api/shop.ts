@@ -1,4 +1,5 @@
 import { api } from "./client"
+import type { PaginatedResponse } from "@/types/pagination"
 import type {
   ShopAllocationMode,
   ShopItem,
@@ -47,6 +48,27 @@ export const getShopOrders = (params?: { status?: string; channel?: string; q?: 
         ...(params?.status ? { status: params.status } : {}),
         ...(params?.channel ? { channel: params.channel } : {}),
         ...(params?.q ? { q: params.q } : {}),
+      },
+    })
+    .then((r) => r.data)
+
+export const getShopOrdersPagedApi = (params?: {
+  status?: string
+  channel?: string
+  q?: string
+  label?: string
+  page?: number
+  page_size?: number
+}) =>
+  api
+    .get<PaginatedResponse<ShopOrder>>("/admin/shop/orders/paged", {
+      params: {
+        ...(params?.status ? { status: params.status } : {}),
+        ...(params?.channel ? { channel: params.channel } : {}),
+        ...(params?.q ? { q: params.q } : {}),
+        ...(params?.label ? { label: params.label } : {}),
+        page: params?.page ?? 1,
+        page_size: params?.page_size ?? 20,
       },
     })
     .then((r) => r.data)

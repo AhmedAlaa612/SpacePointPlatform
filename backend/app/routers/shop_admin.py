@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_inventory_manage, require_storekeeper
@@ -15,6 +15,13 @@ from app.models.inventory.shop_order import ShopOrder
 from app.models.inventory.warehouse import Warehouse
 from app.models.user import User
 from app.schemas.inventory.commercial_docs import CommercialDocDetailOut
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PaginatedResponse,
+    build_page,
+    clamp_pagination,
+)
 from app.schemas.shop import (
     ShopItemAdminOut,
     ShopItemAllocationsUpdate,
@@ -169,6 +176,58 @@ async def delete_shop_item(
     await db.delete(row)
     await db.commit()
     return None
+
+
+@router.get("/orders/paged", response_model=PaginatedResponse[ShopOrderOut])
+async def list_shop_orders_paged(
+    status: str | None = Query(default=None),
+    channel: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    label: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_storekeeper),
+):
+    if status is not None and status not in SHOP_ORDER_STATUSES:
+        raise HTTPException(status_code=400, detail=f"Unknown status: {status}")
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    stmt = select(ShopOrder)
+    if status is not None:
+        stmt = stmt.where(ShopOrder.status == status)
+    if channel is not None:
+        stmt = stmt.where(ShopOrder.checkout_channel == channel)
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                ShopOrder.order_number.ilike(pat),
+                ShopOrder.customer_name.ilike(pat),
+                ShopOrder.customer_email.ilike(pat),
+                ShopOrder.organization_name.ilike(pat),
+            )
+        )
+    if label and label.strip():
+        want = label.strip().lower()
+        all_rows = (
+            await db.execute(stmt.order_by(ShopOrder.created_at.desc()))
+        ).scalars().all()
+        filtered = [
+            o for o in all_rows if any((lbl or "").lower() == want for lbl in (o.labels or []))
+        ]
+        total = len(filtered)
+        rows = filtered[offset : offset + safe_size]
+    else:
+        total = int(
+            (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0
+        )
+        rows = (
+            await db.execute(
+                stmt.order_by(ShopOrder.created_at.desc()).offset(offset).limit(safe_size)
+            )
+        ).scalars().all()
+    items = [await serialize_shop_order_out(o) for o in rows]
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
 
 
 @router.get("/orders", response_model=list[ShopOrderOut])

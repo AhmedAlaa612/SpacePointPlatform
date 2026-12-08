@@ -2,6 +2,7 @@
  * and the `/competitions/admin/*` + `/competitions/judge/*` routers. */
 import { api } from "@/api/client"
 import type { DesignState } from "@/api/missionsDesign"
+import type { PaginatedResponse } from "@/types/pagination"
 
 export interface CompetitionRubricSubCriterion {
   key: string
@@ -771,6 +772,21 @@ export const downloadMyExcuseLetterApi = (
 
 export const getCohortTeamsApi = (cohortId: string) =>
   api.get<CompetitionTeam[]>(`/competitions/admin/cohorts/${cohortId}/teams`).then((r) => r.data)
+
+export const getCohortTeamsPagedApi = (
+  cohortId: string,
+  params: {
+    q?: string
+    team_filter?: "all" | "student" | "observer"
+    page?: number
+    page_size?: number
+  } = {},
+) =>
+  api
+    .get<PaginatedResponse<CompetitionTeam>>(`/competitions/admin/cohorts/${cohortId}/teams/paged`, {
+      params,
+    })
+    .then((r) => r.data)
 
 export const createCohortTeamApi = (cohortId: string, name: string, is_observer?: boolean) =>
   api.post<CompetitionTeam>(`/competitions/admin/cohorts/${cohortId}/teams`, { name, is_observer: !!is_observer }).then((r) => r.data)

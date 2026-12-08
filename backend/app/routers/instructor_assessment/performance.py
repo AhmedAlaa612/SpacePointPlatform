@@ -10,7 +10,7 @@ import base64
 from datetime import datetime, timezone
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,14 +31,62 @@ from app.schemas.instructor_assessment import (
     RatingHistoryEntryOut,
 )
 from app.schemas.instructors.instructor import IdCardOut
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PaginatedResponse,
+    build_page,
+    clamp_pagination,
+)
 from app.services.documents.id_card import ensure_card_id, render_card_back_png, render_card_png
-from app.services.instructor_assessment.performance import get_performance, list_ops_instructors
+from app.services.instructor_assessment.performance import (
+    get_performance,
+    list_ops_instructors,
+    list_ops_instructors_paged,
+)
 
 router = APIRouter(
     prefix="/instructor-assessment/performance",
     tags=["instructor-assessment-performance"],
     dependencies=[Depends(require_operations)],
 )
+
+
+@router.get("/paged", response_model=PaginatedResponse[OpsInstructorRosterItemOut])
+async def list_instructors_for_ops_paged(
+    q: str | None = None,
+    city_id: str | None = None,
+    deliver_city_id: str | None = None,
+    certified: bool | None = None,
+    docs_complete: bool | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+):
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    rows, total = await list_ops_instructors_paged(
+        db,
+        q=q,
+        city_id=city_id,
+        deliver_city_id=deliver_city_id,
+        certified=certified,
+        docs_complete=docs_complete,
+        offset=offset,
+        limit=safe_size,
+    )
+    items = [
+        OpsInstructorRosterItemOut(
+            **{
+                **row,
+                "certifications": [
+                    CertificationTagOut(id=c.id, label=c.label, created_at=c.created_at)
+                    for c in row["certifications"]
+                ],
+            }
+        )
+        for row in rows
+    ]
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
 
 
 @router.get("", response_model=list[OpsInstructorRosterItemOut])

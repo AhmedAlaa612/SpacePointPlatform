@@ -26,6 +26,7 @@ from app.schemas.inventory.vendors import (
     VendorOut,
     VendorUpdate,
 )
+from app.schemas.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse, slice_page
 from app.services.inventory.vendors import (
     attach_vendor_item,
     create_vendor,
@@ -42,6 +43,20 @@ from app.services.inventory.vendors import (
 )
 
 router = APIRouter(prefix="/inventory", tags=["inventory-vendors"])
+
+
+@router.get("/vendors/paged", response_model=PaginatedResponse[VendorOut])
+async def list_vendors_paged_route(
+    q: str | None = None,
+    category: str | None = None,
+    active_only: bool = False,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_storekeeper),
+):
+    rows = await list_vendors(db, q=q, category=category, active_only=active_only)
+    return slice_page(rows, page=page, page_size=page_size)
 
 
 @router.get("/vendors", response_model=list[VendorOut])

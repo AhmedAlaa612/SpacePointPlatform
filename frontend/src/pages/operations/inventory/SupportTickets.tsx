@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Building2,
-  ChevronLeft,
-  ChevronRight,
   Columns3,
   ExternalLink,
   LifeBuoy,
@@ -32,6 +30,7 @@ import {
   getLogisticsSettingsApi,
   getSupportTicketApi,
   getSupportTicketsApi,
+  getSupportTicketsPagedApi,
   getWarehousesApi,
   postSupportTicketMessageApi,
   processSupportTicketRmaApi,
@@ -39,8 +38,11 @@ import {
   uploadSupportTicketAttachmentApi,
 } from "@/api/inventory"
 import { getShopOrder } from "@/api/shop"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useToast } from "@/components/ui/toast"
 import { useAuth } from "@/context/AuthContext"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { cn, getErrorMessage } from "@/lib/utils"
 import { ConfirmDialog, Modal, ModalActions, Spinner } from "@/pages/admin/components/common"
 import {
@@ -56,8 +58,6 @@ import type {
   TicketStatus,
 } from "@/types/inventory"
 import type { ShopOrder } from "@/types/shop"
-
-const PAGE_SIZE = 25
 
 const TICKET_BOARD_COLUMNS = [
   {
@@ -132,8 +132,10 @@ export default function SupportTickets() {
 
   const [viewMode, setViewMode] = useState<"board" | "list">("board")
   const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [labelFilter, setLabelFilter] = useState("all")
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [rmaOpen, setRmaOpen] = useState(false)
@@ -141,13 +143,40 @@ export default function SupportTickets() {
   const [openedOrder, setOpenedOrder] = useState<ShopOrder | null>(null)
   const [loadingOrder, setLoadingOrder] = useState(false)
 
-  const { data: tickets = [], isLoading, isError } = useQuery({
-    queryKey: ["inv-tickets", search],
+  const {
+    data: boardTickets = [],
+    isLoading: loadingBoard,
+    isError: errorBoard,
+  } = useQuery({
+    queryKey: ["inv-tickets", "board", debouncedSearch],
     queryFn: () =>
       getSupportTicketsApi({
-        q: search.trim() || undefined,
+        q: debouncedSearch.trim() || undefined,
       }),
+    enabled: viewMode === "board",
   })
+
+  const {
+    data: pagedData,
+    isLoading: loadingPaged,
+    isFetching: fetchingPaged,
+    isError: errorPaged,
+  } = useQuery({
+    queryKey: ["inv-tickets", "list", debouncedSearch, labelFilter, page, pageSize],
+    queryFn: () =>
+      getSupportTicketsPagedApi({
+        q: debouncedSearch.trim() || undefined,
+        label: labelFilter === "all" ? undefined : labelFilter,
+        page,
+        page_size: pageSize,
+      }),
+    enabled: viewMode === "list",
+    placeholderData: keepPreviousData,
+  })
+
+  const isLoading = viewMode === "board" ? loadingBoard : loadingPaged && !pagedData
+  const isError = viewMode === "board" ? errorBoard : errorPaged
+  const tickets = viewMode === "board" ? boardTickets : (pagedData?.items ?? [])
 
   const { data: logistics } = useQuery({
     queryKey: ["inv-logistics", "settings"],
@@ -156,14 +185,15 @@ export default function SupportTickets() {
 
   useEffect(() => {
     setPage(1)
-  }, [search, labelFilter, viewMode])
+  }, [debouncedSearch, labelFilter, viewMode])
 
   const allLabels = useMemo(
     () =>
       Array.from(
-        new Set(
-          tickets.flatMap((t) => t.labels ?? []).map((l) => l.trim()).filter(Boolean),
-        ),
+        new Set([
+          ...DEFAULT_TICKET_LABELS,
+          ...tickets.flatMap((t) => t.labels ?? []).map((l) => l.trim()).filter(Boolean),
+        ]),
       ).sort((a, b) => a.localeCompare(b)),
     [tickets],
   )
@@ -171,19 +201,16 @@ export default function SupportTickets() {
   const visibleTickets = useMemo(
     () =>
       labelFilter === "all"
-        ? tickets
-        : tickets.filter((t) =>
+        ? boardTickets
+        : boardTickets.filter((t) =>
             (t.labels ?? []).some((l) => l.toLowerCase() === labelFilter.toLowerCase()),
           ),
-    [tickets, labelFilter],
+    [boardTickets, labelFilter],
   )
 
-  const totalPages = Math.max(1, Math.ceil(visibleTickets.length / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages)
-  const pageTickets = useMemo(
-    () => visibleTickets.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [visibleTickets, safePage],
-  )
+  const pageTickets = pagedData?.items ?? []
+  const totalTickets = pagedData?.total ?? 0
+  const totalPages = pagedData?.total_pages ?? 1
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => deleteSupportTicketApi(id),
@@ -405,7 +432,7 @@ export default function SupportTickets() {
             )
           })}
         </div>
-      ) : visibleTickets.length === 0 ? (
+      ) : pageTickets.length === 0 ? (
         <div className="rounded-[10px] border border-dashed border-border p-12 text-center flex flex-col items-center gap-2">
           <LifeBuoy size={22} className="text-muted-foreground" />
           <p className="text-sm font-semibold text-foreground">No support tickets found</p>
@@ -471,36 +498,16 @@ export default function SupportTickets() {
             </button>
           ))}
 
-          {visibleTickets.length > PAGE_SIZE && (
-            <div className="flex items-center justify-between gap-3 flex-wrap pt-1 text-xs text-muted-foreground">
-              <span className="tabular-nums">
-                Showing {(safePage - 1) * PAGE_SIZE + 1}–
-                {Math.min(safePage * PAGE_SIZE, visibleTickets.length)} of {visibleTickets.length}{" "}
-                tickets
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center gap-1 h-8 px-3 rounded-[10px] border border-border bg-card text-foreground font-semibold hover:bg-muted disabled:opacity-40 cursor-pointer"
-                >
-                  <ChevronLeft size={14} /> Prev
-                </button>
-                <span className="tabular-nums font-medium text-foreground">
-                  Page {safePage} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="inline-flex items-center gap-1 h-8 px-3 rounded-[10px] border border-border bg-card text-foreground font-semibold hover:bg-muted disabled:opacity-40 cursor-pointer"
-                >
-                  Next <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-          )}
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalTickets}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="tickets"
+            isFetching={fetchingPaged}
+          />
         </div>
       )}
 

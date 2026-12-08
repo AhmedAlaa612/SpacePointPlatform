@@ -1,8 +1,18 @@
 import { api } from "@/api/client"
+import type { PaginatedResponse } from "@/types/pagination"
 import type { User } from "@/types/shared"
 
 export const getUsersApi = () =>
   api.get<User[]>("/admin/users").then((r) => r.data)
+
+export const getUsersPagedApi = (params: {
+  view?: "staff" | "students" | "organizations" | "all"
+  role?: string
+  q?: string
+  page?: number
+  page_size?: number
+}) =>
+  api.get<PaginatedResponse<User>>("/admin/users/paged", { params }).then((r) => r.data)
 
 export const createUserApi = (data: {
   full_name: string

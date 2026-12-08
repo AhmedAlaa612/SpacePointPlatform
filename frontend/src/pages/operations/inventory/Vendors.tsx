@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowDownRight,
   ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
   Download,
   ExternalLink,
   FileSpreadsheet,
@@ -38,21 +36,22 @@ import {
   getVendorApi,
   getVendorCategoriesApi,
   getVendorItemPriceLogsApi,
-  getVendorsApi,
+  getVendorsPagedApi,
   importVendorItemsApi,
   updateVendorApi,
   updateVendorCategoryApi,
   updateVendorItemApi,
 } from "@/api/inventory"
 import { useAuth } from "@/context/AuthContext"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useToast } from "@/components/ui/toast"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { CountrySelect } from "@/components/ui/CountrySelect"
 import { LogoAvatar, LogoField } from "@/components/inventory/LogoField"
 import { ConfirmDialog, Field, Modal, ModalActions, Spinner } from "@/pages/admin/components/common"
 import type { Vendor, VendorImportResult, VendorItem } from "@/types/inventory"
 import { cn, ensureAbsoluteUrl } from "@/lib/utils"
-
-const PAGE_SIZE = 25
 
 function apiErrorMessage(err: unknown, fallback: string): string {
   const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
@@ -68,9 +67,11 @@ export default function VendorsPage({ embedded = false }: { embedded?: boolean }
   const canManage = activeRole !== "storekeeper"
 
   const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [categoryFilter, setCategoryFilter] = useState("")
   const [activeOnly, setActiveOnly] = useState(false)
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [selectedVendorId, setSelectedVendorId] = useState<string>("")
 
   const [vendorModal, setVendorModal] = useState<{ open: boolean; vendor: Vendor | null }>({
@@ -87,15 +88,26 @@ export default function VendorsPage({ embedded = false }: { embedded?: boolean }
   const [importOpen, setImportOpen] = useState(false)
   const [categoriesOpen, setCategoriesOpen] = useState(false)
 
-  const { data: vendors = [], isLoading } = useQuery({
-    queryKey: ["inv-vendors", search, categoryFilter, activeOnly],
+  const {
+    data: vendorsPage,
+    isLoading,
+    isFetching,
+  } = useQuery({
+    queryKey: ["inv-vendors", debouncedSearch, categoryFilter, activeOnly, page, pageSize],
     queryFn: () =>
-      getVendorsApi({
-        q: search.trim() || undefined,
+      getVendorsPagedApi({
+        q: debouncedSearch.trim() || undefined,
         category: categoryFilter || undefined,
         active_only: activeOnly,
+        page,
+        page_size: pageSize,
       }),
+    placeholderData: keepPreviousData,
   })
+
+  const pageVendors = vendorsPage?.items ?? []
+  const totalVendors = vendorsPage?.total ?? 0
+  const totalPages = vendorsPage?.total_pages ?? 1
 
   const { data: vendorCategoryDefs = [] } = useQuery({
     queryKey: ["inv-vendor-categories"],
@@ -104,15 +116,15 @@ export default function VendorsPage({ embedded = false }: { embedded?: boolean }
 
   const categories = useMemo(() => {
     const set = new Set<string>(vendorCategoryDefs.map((c) => c.name))
-    for (const v of vendors) {
+    for (const v of pageVendors) {
       if (v.category) set.add(v.category)
     }
     return Array.from(set).sort()
-  }, [vendors, vendorCategoryDefs])
+  }, [pageVendors, vendorCategoryDefs])
 
   useEffect(() => {
     setPage(1)
-  }, [search, categoryFilter, activeOnly])
+  }, [debouncedSearch, categoryFilter, activeOnly])
 
   const hasNestedModal =
     vendorModal.open ||
@@ -130,13 +142,6 @@ export default function VendorsPage({ embedded = false }: { embedded?: boolean }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [selectedVendorId, hasNestedModal])
-
-  const totalPages = Math.max(1, Math.ceil(vendors.length / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages)
-  const pageVendors = useMemo(
-    () => vendors.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [vendors, safePage],
-  )
 
   const { data: vendorDetail, isLoading: loadingDetail } = useQuery({
     queryKey: ["inv-vendor", selectedVendorId],
@@ -173,7 +178,7 @@ export default function VendorsPage({ embedded = false }: { embedded?: boolean }
       <div className="flex items-center justify-between gap-4 flex-wrap">
         {embedded ? (
           <div className="text-sm text-muted-foreground tabular-nums">
-            {vendors.length} {vendors.length === 1 ? "vendor" : "vendors"}
+            {totalVendors} {totalVendors === 1 ? "vendor" : "vendors"}
           </div>
         ) : (
           <h1 className="text-2xl font-bold text-foreground tracking-tight">Vendors</h1>
@@ -255,9 +260,9 @@ export default function VendorsPage({ embedded = false }: { embedded?: boolean }
         </button>
       </div>
 
-      {isLoading ? (
+      {isLoading && !vendorsPage ? (
         <Spinner />
-      ) : vendors.length === 0 ? (
+      ) : pageVendors.length === 0 ? (
         <div className="rounded-[10px] border border-dashed border-border p-12 text-center flex flex-col items-center gap-2">
           <Truck size={24} className="text-muted-foreground" />
           <p className="text-sm font-semibold text-foreground">No vendors found</p>
@@ -345,36 +350,16 @@ export default function VendorsPage({ embedded = false }: { embedded?: boolean }
             )
           })}
 
-          {/* Pagination */}
-          {vendors.length > PAGE_SIZE && (
-            <div className="flex items-center justify-between gap-3 flex-wrap pt-1 text-xs text-muted-foreground">
-              <span className="tabular-nums">
-                Showing {(safePage - 1) * PAGE_SIZE + 1}–
-                {Math.min(safePage * PAGE_SIZE, vendors.length)} of {vendors.length} vendors
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center gap-1 h-8 px-3 rounded-[10px] border border-border bg-card text-foreground font-semibold hover:bg-muted disabled:opacity-40 cursor-pointer"
-                >
-                  <ChevronLeft size={14} /> Prev
-                </button>
-                <span className="tabular-nums font-medium text-foreground">
-                  Page {safePage} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="inline-flex items-center gap-1 h-8 px-3 rounded-[10px] border border-border bg-card text-foreground font-semibold hover:bg-muted disabled:opacity-40 cursor-pointer"
-                >
-                  Next <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-          )}
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalVendors}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="vendors"
+            isFetching={isFetching}
+          />
         </div>
       )}
 

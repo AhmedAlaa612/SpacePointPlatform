@@ -19,6 +19,7 @@ from app.schemas.inventory.commercial_docs import (
     CommercialSettingsOut,
     CommercialSettingsUpdate,
 )
+from app.schemas.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse, slice_page
 from app.services.inventory.commercial_docs import (
     convert_commercial_document,
     create_commercial_document,
@@ -90,6 +91,35 @@ async def delete_commercial_signature_route(
     _: User = Depends(require_inventory_manage),
 ):
     return await delete_commercial_branding_asset(db, kind="signature")
+
+
+@router.get("/paged", response_model=PaginatedResponse[CommercialDocOut])
+async def list_commercial_docs_paged_route(
+    doc_type: str | None = None,
+    status: str | None = None,
+    q: str | None = None,
+    contact_id: uuid.UUID | None = None,
+    organization_id: uuid.UUID | None = None,
+    shop_order_id: uuid.UUID | None = None,
+    website_lead_id: uuid.UUID | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_inventory_manage),
+):
+    rows = await list_commercial_documents(
+        db,
+        doc_type=doc_type,
+        status=status,
+        q=q,
+        contact_id=contact_id,
+        organization_id=organization_id,
+        shop_order_id=shop_order_id,
+        website_lead_id=website_lead_id,
+        limit=5000,
+        offset=0,
+    )
+    return slice_page(rows, page=page, page_size=page_size)
 
 
 @router.get("", response_model=list[CommercialDocOut])

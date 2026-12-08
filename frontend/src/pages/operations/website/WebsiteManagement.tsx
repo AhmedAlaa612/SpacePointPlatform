@@ -5,7 +5,9 @@ import { ChevronDown, ChevronUp, Globe, Pencil, Plus, Save, Trash2, Upload } fro
 import { cn } from "@/lib/utils"
 import { apiBaseUrl } from "@/api/client"
 import { ImageCropModal } from "@/components/ui/ImageCropModal"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { PageHeader, Spinner } from "@/components/ui/primitives"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { useToast } from "@/components/ui/toast"
 import { Modal, ModalActions } from "@/pages/admin/components/common"
 import {
@@ -1681,6 +1683,8 @@ function NewslettersSection() {
     open: false,
     issue: null,
   })
+  const [leadsPage, setLeadsPage] = useState(1)
+  const [leadsPageSize, setLeadsPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   const {
     data: issues = [],
@@ -1788,8 +1792,13 @@ function NewslettersSection() {
             Export CSV
           </button>
         </div>
-        <div className="flex flex-col gap-1.5 max-h-96 overflow-y-auto">
-          {leads.map((l: WebsiteLead) => (
+        <div className="flex flex-col gap-1.5">
+          {leads
+            .slice(
+              (Math.min(leadsPage, Math.max(1, Math.ceil(leads.length / leadsPageSize))) - 1) * leadsPageSize,
+              Math.min(leadsPage, Math.max(1, Math.ceil(leads.length / leadsPageSize))) * leadsPageSize,
+            )
+            .map((l: WebsiteLead) => (
             <div
               key={l.id}
               className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-border/60 text-sm"
@@ -1806,6 +1815,14 @@ function NewslettersSection() {
             </p>
           )}
         </div>
+        <PaginationBar
+          page={Math.min(leadsPage, Math.max(1, Math.ceil(leads.length / leadsPageSize)))}
+          pageSize={leadsPageSize}
+          total={leads.length}
+          onPageChange={setLeadsPage}
+          onPageSizeChange={setLeadsPageSize}
+          itemLabel="subscribers"
+        />
       </section>
 
       {modal.open && (

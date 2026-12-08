@@ -1,4 +1,5 @@
 import { api } from "@/api/client"
+import type { PaginatedResponse } from "@/types/pagination"
 import type {
   City,
   ClientIndividual,
@@ -207,6 +208,15 @@ export const getItemsApi = (category?: string, subcategory?: string) => {
   if (subcategory) params.subcategory = subcategory
   return api.get<Item[]>("/inventory/items", { params }).then((r) => r.data)
 }
+
+export const getItemsPagedApi = (params: {
+  category?: string
+  subcategory?: string
+  q?: string
+  page?: number
+  page_size?: number
+} = {}) =>
+  api.get<PaginatedResponse<Item>>("/inventory/items/paged", { params }).then((r) => r.data)
 
 export const createItemApi = (body: {
   name: string
@@ -773,6 +783,15 @@ export const getVendorsApi = (params: {
   active_only?: boolean
 } = {}) => api.get<Vendor[]>("/inventory/vendors", { params }).then((r) => r.data)
 
+export const getVendorsPagedApi = (params: {
+  q?: string
+  category?: string
+  active_only?: boolean
+  page?: number
+  page_size?: number
+} = {}) =>
+  api.get<PaginatedResponse<Vendor>>("/inventory/vendors/paged", { params }).then((r) => r.data)
+
 export const getVendorApi = (vendorId: string) =>
   api.get<VendorDetail>(`/inventory/vendors/${vendorId}`).then((r) => r.data)
 
@@ -913,6 +932,21 @@ export const getProcurementRequestsApi = (params: {
   q?: string
 } = {}) =>
   api.get<ProcurementRequestListItem[]>("/inventory/procurement", { params }).then((r) => r.data)
+
+export const getProcurementRequestsPagedApi = (params: {
+  status?: string
+  warehouse_id?: string
+  fulfillment_mode?: string
+  request_type?: string
+  mine?: boolean
+  q?: string
+  label?: string
+  page?: number
+  page_size?: number
+} = {}) =>
+  api
+    .get<PaginatedResponse<ProcurementRequestListItem>>("/inventory/procurement/paged", { params })
+    .then((r) => r.data)
 
 export const getProcurementRequestApi = (requestId: string) =>
   api.get<ProcurementRequestDetail>(`/inventory/procurement/${requestId}`).then((r) => r.data)
@@ -1127,6 +1161,17 @@ export const getClientIndividualsApi = (params: {
 } = {}) =>
   api.get<ClientIndividual[]>("/inventory/clients/individuals", { params }).then((r) => r.data)
 
+export const getClientIndividualsPagedApi = (params: {
+  q?: string
+  clients_only?: boolean
+  stage?: "all" | "client" | "lead"
+  page?: number
+  page_size?: number
+} = {}) =>
+  api
+    .get<PaginatedResponse<ClientIndividual>>("/inventory/clients/individuals/paged", { params })
+    .then((r) => r.data)
+
 export const getClientIndividualApi = (contactId: string) =>
   api.get<ClientIndividualDetail>(`/inventory/clients/individuals/${contactId}`).then((r) => r.data)
 
@@ -1252,6 +1297,21 @@ export const getCommercialDocsApi = (params: {
   website_lead_id?: string
 } = {}) =>
   api.get<CommercialDocument[]>("/inventory/commercial-docs", { params }).then((r) => r.data)
+
+export const getCommercialDocsPagedApi = (params: {
+  doc_type?: string
+  status?: string
+  q?: string
+  contact_id?: string
+  organization_id?: string
+  shop_order_id?: string
+  website_lead_id?: string
+  page?: number
+  page_size?: number
+} = {}) =>
+  api
+    .get<PaginatedResponse<CommercialDocument>>("/inventory/commercial-docs/paged", { params })
+    .then((r) => r.data)
 
 export const getCommercialDocApi = (docId: string) =>
   api.get<CommercialDocumentDetail>(`/inventory/commercial-docs/${docId}`).then((r) => r.data)
@@ -1432,6 +1492,18 @@ export const getCoveragesApi = (params: {
 } = {}) =>
   api.get<HardwareCoverage[]>("/inventory/coverages", { params }).then((r) => r.data)
 
+export const getCoveragesPagedApi = (params: {
+  plan_tier?: string
+  status?: string
+  expiring_days?: number
+  q?: string
+  page?: number
+  page_size?: number
+} = {}) =>
+  api
+    .get<PaginatedResponse<HardwareCoverage>>("/inventory/coverages/paged", { params })
+    .then((r) => r.data)
+
 export const getCoverageApi = (id: string) =>
   api.get<HardwareCoverageDetail>(`/inventory/coverages/${id}`).then((r) => r.data)
 
@@ -1524,6 +1596,18 @@ export const getSupportTicketsApi = (params: {
   q?: string
 } = {}) =>
   api.get<SupportTicket[]>("/inventory/tickets", { params }).then((r) => r.data)
+
+export const getSupportTicketsPagedApi = (params: {
+  status?: string
+  priority?: string
+  q?: string
+  label?: string
+  page?: number
+  page_size?: number
+} = {}) =>
+  api
+    .get<PaginatedResponse<SupportTicket>>("/inventory/tickets/paged", { params })
+    .then((r) => r.data)
 
 export const getSupportTicketApi = (id: string) =>
   api.get<SupportTicketDetail>(`/inventory/tickets/${id}`).then((r) => r.data)

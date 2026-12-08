@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
   ArrowUp,
@@ -33,7 +33,7 @@ import {
   getAnnouncementApi,
   getAnnouncementRecipientsApi,
   getTargetingOptionsApi,
-  listAnnouncementsApi,
+  listAnnouncementsPagedApi,
   previewAnnouncementRecipientsApi,
   publishAnnouncementApi,
   renderAnnouncementPreviewApi,
@@ -48,8 +48,11 @@ import {
   type AudienceFilter,
   type CalloutTone,
 } from "@/api/admin/announcements";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { useAuth } from "@/context/AuthContext";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { EmptyState, Spinner } from "@/pages/admin/components/common";
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination";
 import { ROLE_LABEL, type Role } from "@/types/shared";
 
 const ALL_ROLES: Role[] = [
@@ -206,7 +209,13 @@ function DeliveryLogsModal({
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "sent" | "failed">("all");
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter, debouncedSearch]);
 
   const { data: announcement } = useQuery({
     queryKey: ["admin-announcement", announcementId],
@@ -215,15 +224,16 @@ function DeliveryLogsModal({
     refetchOnMount: "always",
   });
 
-  const { data: logsPage, isLoading } = useQuery({
-    queryKey: ["admin-announcement-recipients", announcementId, statusFilter, search, page],
+  const { data: logsPage, isLoading, isFetching } = useQuery({
+    queryKey: ["admin-announcement-recipients", announcementId, statusFilter, debouncedSearch, page, pageSize],
     queryFn: () =>
       getAnnouncementRecipientsApi(announcementId, {
         status: statusFilter,
-        search,
+        search: debouncedSearch,
         page,
-        page_size: 50,
+        page_size: pageSize,
       }),
+    placeholderData: keepPreviousData,
     refetchInterval: (q) =>
       announcement?.status === "sending" || (q.state.data?.counts?.pending ?? 0) > 0 ? 1500 : false,
     refetchOnMount: "always",
@@ -376,30 +386,17 @@ function DeliveryLogsModal({
         </div>
 
         {/* Pagination */}
-        {logsPage && logsPage.total_pages > 1 && (
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>
-              Page {logsPage.page} of {logsPage.total_pages}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className={BTN_SECONDARY}
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={page >= logsPage.total_pages}
-                onClick={() => setPage((p) => p + 1)}
-                className={BTN_SECONDARY}
-              >
-                Next
-              </button>
-            </div>
-          </div>
+        {logsPage && (
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={logsPage.total_filtered}
+            totalPages={logsPage.total_pages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="recipients"
+            isFetching={isFetching}
+          />
         )}
       </div>
     </div>
@@ -1702,13 +1699,31 @@ export default function AdminAnnouncements() {
   const [logsAnnouncementId, setLogsAnnouncementId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<AnnouncementStatus | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearch = useDebouncedValue(searchQuery, 250);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
-  const { data: items = [], isLoading } = useQuery({
-    queryKey: ["admin-announcements", statusFilter, searchQuery],
-    queryFn: () => listAnnouncementsApi({ status: statusFilter, search: searchQuery }),
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter, debouncedSearch]);
+
+  const { data: announcementsPage, isLoading, isFetching } = useQuery({
+    queryKey: ["admin-announcements", statusFilter, debouncedSearch, page, pageSize],
+    queryFn: () =>
+      listAnnouncementsPagedApi({
+        status: statusFilter,
+        search: debouncedSearch,
+        page,
+        page_size: pageSize,
+      }),
+    placeholderData: keepPreviousData,
     refetchInterval: (q) =>
-      q.state.data?.some((a) => a.status === "sending") ? 2500 : false,
+      q.state.data?.items?.some((a) => a.status === "sending") ? 2500 : false,
   });
+
+  const items = announcementsPage?.items ?? [];
+  const totalAnnouncements = announcementsPage?.total ?? 0;
+  const totalPages = announcementsPage?.total_pages ?? 1;
 
   const createMutation = useMutation({
     mutationFn: () => createAnnouncementApi(blankDraftPayload()),
@@ -1774,7 +1789,7 @@ export default function AdminAnnouncements() {
           </div>
 
           <div className="rounded-[10px] border border-border bg-card overflow-x-auto">
-            {isLoading ? (
+            {isLoading && !announcementsPage ? (
               <Spinner />
             ) : items.length === 0 ? (
               <div className="py-6 flex flex-col items-center">
@@ -1866,6 +1881,17 @@ export default function AdminAnnouncements() {
               </table>
             )}
           </div>
+
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalAnnouncements}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="announcements"
+            isFetching={isFetching}
+          />
         </div>
       )}
 

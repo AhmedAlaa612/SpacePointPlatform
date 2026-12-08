@@ -59,7 +59,9 @@ import {
 } from "@/api/instructors/payments_admin"
 import { getDeliveryRolesApi } from "@/api/sessions/openings"
 import { UserProfileModal } from "@/components/UserProfileModal"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { Button } from "@/components/ui/button"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import {
   Dialog,
   DialogContent,
@@ -123,6 +125,20 @@ export default function InstructorsAdminPayments() {
     signed: true,
     paid: false,
   })
+  const [settledPage, setSettledPage] = useState(1)
+  const [settledPageSize, setSettledPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const [stagePages, setStagePages] = useState<Record<PaymentLetterStatus, number>>({
+    draft: 1,
+    published: 1,
+    signed: 1,
+    paid: 1,
+  })
+  const [stagePageSize, setStagePageSize] = useState(DEFAULT_PAGE_SIZE)
+
+  useEffect(() => {
+    setSettledPage(1)
+    setStagePages({ draft: 1, published: 1, signed: 1, paid: 1 })
+  }, [search, batchFilter])
 
   // Queries
   const { data: letters = [], isLoading: loadingLetters } = useQuery({
@@ -770,7 +786,13 @@ export default function InstructorsAdminPayments() {
                     No settled cohorts yet
                   </div>
                 ) : (
-                  settledCohorts.map((c) => {
+                  <>
+                    {settledCohorts
+                      .slice(
+                        (Math.min(settledPage, Math.max(1, Math.ceil(settledCohorts.length / settledPageSize))) - 1) * settledPageSize,
+                        Math.min(settledPage, Math.max(1, Math.ceil(settledCohorts.length / settledPageSize))) * settledPageSize,
+                      )
+                      .map((c) => {
                     const added = c.instructors.filter((i) => i.outcome === "added").length
                     const ignored = c.instructors.filter((i) => i.outcome === "ignored").length
                     const billedAed = c.instructors
@@ -821,7 +843,21 @@ export default function InstructorsAdminPayments() {
                         </div>
                       </div>
                     )
-                  })
+                  })}
+                    {settledCohorts.length > DEFAULT_PAGE_SIZE && (
+                      <div className="px-4 py-3">
+                        <PaginationBar
+                          page={Math.min(settledPage, Math.max(1, Math.ceil(settledCohorts.length / settledPageSize)))}
+                          pageSize={settledPageSize}
+                          total={settledCohorts.length}
+                          onPageChange={setSettledPage}
+                          onPageSizeChange={setSettledPageSize}
+                          itemLabel="cohorts"
+                          className="pt-0"
+                        />
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -867,14 +903,22 @@ export default function InstructorsAdminPayments() {
                   </div>
                 </button>
 
-                {isOpen && (
+                {isOpen && (() => {
+                  const stageTotalPages = Math.max(1, Math.ceil(group.items.length / stagePageSize))
+                  const stageSafePage = Math.min(stagePages[group.status] ?? 1, stageTotalPages)
+                  const pagedGroupItems = group.items.slice(
+                    (stageSafePage - 1) * stagePageSize,
+                    stageSafePage * stagePageSize,
+                  )
+                  return (
                   <div className="border-t border-border divide-y divide-border">
                     {group.items.length === 0 ? (
                       <div className="p-6 text-center text-sm text-muted-foreground">
                         No {group.title.toLowerCase()}
                       </div>
                     ) : (
-                      group.items.map((l) => {
+                      <>
+                      {pagedGroupItems.map((l) => {
                         const total = letterTotal(l)
                         const isTouched = touchedLetterIds.has(l.id)
                         const locked = l.status === "signed" || l.status === "paid"
@@ -1060,10 +1104,28 @@ export default function InstructorsAdminPayments() {
                             </div>
                           </div>
                         )
-                      })
+                      })}
+                      {group.items.length > DEFAULT_PAGE_SIZE && (
+                        <div className="px-4 py-3">
+                          <PaginationBar
+                            page={stageSafePage}
+                            pageSize={stagePageSize}
+                            total={group.items.length}
+                            totalPages={stageTotalPages}
+                            onPageChange={(next) =>
+                              setStagePages((prev) => ({ ...prev, [group.status]: next }))
+                            }
+                            onPageSizeChange={setStagePageSize}
+                            itemLabel="letters"
+                            className="pt-0"
+                          />
+                        </div>
+                      )}
+                      </>
                     )}
                   </div>
-                )}
+                  )
+                })()}
               </div>
             )
           })}

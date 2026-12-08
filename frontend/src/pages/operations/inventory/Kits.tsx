@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   AlertTriangle,
@@ -27,6 +27,8 @@ import { KitQrCode, downloadKitQrLabel } from "@/components/ui/KitQrCode"
 import { KitModal } from "@/pages/operations/inventory/KitModal"
 import { LocationModal } from "@/pages/operations/inventory/LocationModal"
 import { cn } from "@/lib/utils"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { useAuth } from "@/context/AuthContext"
 
 const STATUS_LABEL: Record<KitStatus, string> = {
@@ -76,6 +78,8 @@ export default function Kits() {
   const [availableOnly, setAvailableOnly] = useState(false)
   const [completeOnly, setCompleteOnly] = useState(false)
   const [search, setSearch] = useState("")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [bulkOpen, setBulkOpen] = useState(false)
   const [selectedKitId, setSelectedKitId] = useState<string | null>(null)
   const [selectedLocationId, setSelectedLocationId] = useState<string | null>(null)
@@ -101,6 +105,14 @@ export default function Kits() {
     .filter((k) => !term ||
       k.label.toLowerCase().includes(term) ||
       (k.holder_name ?? "").toLowerCase().includes(term))
+
+  useEffect(() => {
+    setPage(1)
+  }, [locationId, warehouseId, status, availableOnly, completeOnly, search])
+
+  const totalPages = Math.max(1, Math.ceil(visible.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedKits = visible.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   const out = kits.filter((k) => k.current_holder_user_id).length
   const short = kits.filter((k) => k.shortage_count > 0).length
@@ -236,7 +248,7 @@ export default function Kits() {
         <div className="py-12 flex justify-center"><Spinner /></div>
       ) : (
         <div className="flex flex-col gap-3">
-          {visible.map((k) => (
+          {pagedKits.map((k) => (
             <div
               key={k.id}
               onClick={() => setSelectedKitId(k.id)}
@@ -412,7 +424,7 @@ export default function Kits() {
             </div>
           ))}
 
-          {visible.length === 0 && (
+          {visible.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 h-40 border border-dashed border-border rounded-2xl text-center px-6">
               <Layers size={20} className="text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
@@ -421,6 +433,16 @@ export default function Kits() {
                   : "No kits match those filters."}
               </p>
             </div>
+          ) : (
+            <PaginationBar
+              page={safePage}
+              pageSize={pageSize}
+              total={visible.length}
+              totalPages={totalPages}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="kits"
+            />
           )}
         </div>
       )}

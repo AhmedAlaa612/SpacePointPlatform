@@ -22,6 +22,13 @@ from app.models.spine.organization import Organization
 from app.models.website_case_study import WebsiteCaseStudy
 from app.models.website_estimator import WebsiteAudienceGroup, WebsiteEstimatorProgram
 from app.models.website_newsletter import WebsiteLead
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PaginatedResponse,
+    build_page,
+    clamp_pagination,
+)
 from app.schemas.website_case_study import WebsiteCaseStudyOut
 from app.schemas.website_estimator import (
     AudienceGroupCreate,
@@ -94,6 +101,79 @@ async def get_estimator_analytics(
         days=days,
         audience_slugs=clean_slugs or None,
     )
+
+
+@router.get(
+    "/requests/paged",
+    response_model=PaginatedResponse[LeadOut],
+    dependencies=[Depends(require_inventory_manage)],
+)
+async def list_estimator_requests_paged(
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    request_mode: Optional[str] = Query(default=None),
+    audience_slug: Optional[str] = Query(default=None),
+    contact_id: Optional[UUID] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    label: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+):
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    stmt = select(WebsiteLead).where(WebsiteLead.lead_type == "estimator")
+    if status_filter:
+        stmt = stmt.where(WebsiteLead.status == status_filter)
+    if request_mode:
+        stmt = stmt.where(WebsiteLead.request_mode == request_mode)
+    if audience_slug:
+        stmt = stmt.where(WebsiteLead.audience_slug == audience_slug)
+    if contact_id:
+        stmt = stmt.where(WebsiteLead.contact_id == contact_id)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                WebsiteLead.organization_name.ilike(term),
+                WebsiteLead.contact_name.ilike(term),
+                WebsiteLead.email.ilike(term),
+                WebsiteLead.reference_code.ilike(term),
+                WebsiteLead.program_name.ilike(term),
+            )
+        )
+    if label and label.strip():
+        want = label.strip().lower()
+        all_rows = list(
+            (await db.execute(stmt.order_by(WebsiteLead.created_at.desc()))).scalars().all()
+        )
+        filtered = [
+            r for r in all_rows if any((lbl or "").lower() == want for lbl in (r.labels or []))
+        ]
+        total = len(filtered)
+        rows = filtered[offset : offset + safe_size]
+    else:
+        total = int(
+            (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0
+        )
+        rows = list(
+            (
+                await db.execute(
+                    stmt.order_by(WebsiteLead.created_at.desc()).offset(offset).limit(safe_size)
+                )
+            ).scalars().all()
+        )
+    doc_counts: dict[UUID, int] = {}
+    if rows:
+        lead_ids = [r.id for r in rows]
+        counts_rows = (
+            await db.execute(
+                select(CommercialDocument.website_lead_id, func.count(CommercialDocument.id))
+                .where(CommercialDocument.website_lead_id.in_(lead_ids))
+                .group_by(CommercialDocument.website_lead_id)
+            )
+        ).all()
+        doc_counts = {lid: int(cnt) for lid, cnt in counts_rows if lid}
+    items = [_serialize_lead(r, doc_counts.get(r.id, 0)) for r in rows]
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
 
 
 @router.get(

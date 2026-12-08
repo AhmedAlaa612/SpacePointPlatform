@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowRightLeft,
   Calendar,
-  ChevronLeft,
-  ChevronRight,
   Download,
   FileText,
   Mail,
@@ -24,7 +22,7 @@ import {
   deleteCommercialSignatureApi,
   deleteCommercialStampApi,
   getCommercialDocApi,
-  getCommercialDocsApi,
+  getCommercialDocsPagedApi,
   getCommercialSettingsApi,
   openCommercialDocPdfApi,
   updateCommercialDocApi,
@@ -32,7 +30,10 @@ import {
   uploadCommercialSignatureApi,
   uploadCommercialStampApi,
 } from "@/api/inventory"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useToast } from "@/components/ui/toast"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { ConfirmDialog, Field, Modal, ModalActions, Spinner } from "@/pages/admin/components/common"
 import { CommercialDocModal } from "@/pages/operations/inventory/CommercialDocModal"
 import type {
@@ -57,8 +58,6 @@ const DOC_STATUS_META: Record<CommercialDocStatus, { label: string; border: stri
   void: { label: "Void", border: "border-rose-600/50 text-rose-700 dark:text-rose-400" },
 }
 
-const PAGE_SIZE = 25
-
 function errMsg(err: unknown, fallback: string): string {
   const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
   if (typeof detail === "string" && detail) return detail
@@ -73,7 +72,9 @@ export default function CommercialDocsPage() {
   const [docTypeFilter, setDocTypeFilter] = useState<string>("")
   const [statusFilter, setStatusFilter] = useState<string>("")
   const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [selectedId, setSelectedId] = useState("")
 
   const [createType, setCreateType] = useState<CommercialDocType | null>(null)
@@ -85,23 +86,30 @@ export default function CommercialDocsPage() {
     target: "invoice" | "receipt"
   } | null>(null)
 
-  const { data: docs = [], isLoading } = useQuery({
-    queryKey: ["inv-commercial-docs", docTypeFilter, statusFilter, search],
+  const {
+    data: docsPage,
+    isLoading,
+    isFetching,
+  } = useQuery({
+    queryKey: ["inv-commercial-docs", docTypeFilter, statusFilter, debouncedSearch, page, pageSize],
     queryFn: () =>
-      getCommercialDocsApi({
+      getCommercialDocsPagedApi({
         doc_type: docTypeFilter || undefined,
         status: statusFilter || undefined,
-        q: search.trim() || undefined,
+        q: debouncedSearch.trim() || undefined,
+        page,
+        page_size: pageSize,
       }),
+    placeholderData: keepPreviousData,
   })
 
   useEffect(() => {
     setPage(1)
-  }, [docTypeFilter, statusFilter, search])
+  }, [docTypeFilter, statusFilter, debouncedSearch])
 
-  const totalPages = Math.max(1, Math.ceil(docs.length / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages)
-  const pagedDocs = docs.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+  const pagedDocs = docsPage?.items ?? []
+  const totalDocs = docsPage?.total ?? 0
+  const totalPages = docsPage?.total_pages ?? 1
 
   const { data: detail, isLoading: loadingDetail } = useQuery({
     queryKey: ["inv-commercial-doc", selectedId],
@@ -236,11 +244,11 @@ export default function CommercialDocsPage() {
       </div>
 
       {/* Full-Width Paginated Table (Desktop) + Compact Cards (Mobile) */}
-      {isLoading ? (
+      {isLoading && !docsPage ? (
         <div className="py-12 flex justify-center">
           <Spinner />
         </div>
-      ) : docs.length === 0 ? (
+      ) : pagedDocs.length === 0 ? (
         <div className="rounded-[10px] border border-border bg-card p-10 text-center">
           <FileText size={32} className="mx-auto text-muted-foreground mb-2" />
           <p className="text-sm font-medium text-foreground">No commercial documents found</p>
@@ -397,36 +405,16 @@ export default function CommercialDocsPage() {
             })}
           </div>
 
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between gap-3 flex-wrap pt-1 text-xs text-muted-foreground">
-              <span className="tabular-nums">
-                Showing {(safePage - 1) * PAGE_SIZE + 1}–
-                {Math.min(safePage * PAGE_SIZE, docs.length)} of {docs.length}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="h-8 px-3 rounded-[10px] border-[3px] border-border bg-transparent text-foreground font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                >
-                  <ChevronLeft size={13} /> Prev
-                </button>
-                <span className="font-semibold text-foreground tabular-nums">
-                  {safePage} / {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="h-8 px-3 rounded-[10px] border-[3px] border-border bg-transparent text-foreground font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                >
-                  Next <ChevronRight size={13} />
-                </button>
-              </div>
-            </div>
-          )}
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalDocs}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="documents"
+            isFetching={isFetching}
+          />
         </>
       )}
 

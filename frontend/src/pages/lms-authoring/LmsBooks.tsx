@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { BookOpen, Eye, Plus, Search, Trash2 } from "lucide-react";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { PageHeader, EmptyState, Spinner } from "@/components/ui/primitives";
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination";
 import { Modal, Field, ModalActions, ConfirmDialog } from "@/pages/admin/components/common";
 import { useToast } from "@/components/ui/toast";
 import { useAuth } from "@/context/AuthContext";
@@ -42,6 +44,8 @@ export default function LmsBooks() {
   const isOrgContext = activeRole === "organization";
 
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AdminBook | null>(null);
   const [deleteError, setDeleteError] = useState("");
@@ -156,6 +160,14 @@ export default function LmsBooks() {
     );
   }, [books, query]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [query]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedBooks = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
       <PageHeader
@@ -205,7 +217,7 @@ export default function LmsBooks() {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          {filtered.map((book) => (
+          {pagedBooks.map((book) => (
             <div
               key={book.id}
               className="border border-border rounded-[10px] bg-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
@@ -356,6 +368,15 @@ export default function LmsBooks() {
               </div>
             </div>
           ))}
+          <PaginationBar
+            page={safePage}
+            pageSize={pageSize}
+            total={filtered.length}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="books"
+          />
         </div>
       )}
 

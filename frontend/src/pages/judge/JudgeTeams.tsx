@@ -4,6 +4,8 @@ import { Link } from "@tanstack/react-router"
 import { CheckCircle2, ChevronRight, Circle, Lock, Search } from "lucide-react"
 import { getMyJudgeCohortsApi, getMyJudgeTeamsApi, type CompetitionJudgeCohort, type CompetitionJudgeTeam } from "@/api/competitions"
 import { PageHeader, Spinner, EmptyState } from "@/components/ui/primitives"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 
 function formatLockTimestamp(iso: string | null | undefined): string {
   if (!iso) return ""
@@ -30,6 +32,12 @@ export default function JudgeTeams() {
   const [search, setSearch] = useState("")
   const [lockedFilter, setLockedFilter] = useState<LockedFilter>("all")
   const [sort, setSort] = useState<SortKey>("submissions")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+
+  useEffect(() => {
+    setPage(1)
+  }, [cohortId, mode, search, lockedFilter, sort, pageSize])
 
   useEffect(() => {
     if (!cohortId && cohorts.length > 0) setCohortId(cohorts[0].id)
@@ -265,8 +273,9 @@ export default function JudgeTeams() {
             </button>
           </div>
         ) : (
-            <div className="flex flex-col gap-2">
-              {rows.map((team) => {
+            <>
+              <div className="flex flex-col gap-2">
+                {rows.slice((page - 1) * pageSize, page * pageSize).map((team) => {
                 const done = team.items_done ?? 0
                 const total = team.items_total ?? 0
                 const pct = team.pct ?? (total > 0 ? Math.round((done / total) * 100) : 0)
@@ -353,7 +362,16 @@ export default function JudgeTeams() {
                   </Link>
                 )
               })}
-            </div>
+              </div>
+              <PaginationBar
+                page={page}
+                pageSize={pageSize}
+                total={rows.length}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                itemLabel="teams"
+              />
+            </>
           )}
         </div>
       </div>

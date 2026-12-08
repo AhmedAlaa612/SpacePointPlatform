@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -31,8 +31,10 @@ import {
   formatOrgType,
   quotaPct,
 } from "@/components/operations/OrgManagementModals"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { Button } from "@/components/ui/button"
 import { PageHeader, Spinner, SubCard } from "@/components/ui/primitives"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { useToast } from "@/components/ui/toast"
 import { cn, getErrorMessage } from "@/lib/utils"
 
@@ -67,6 +69,8 @@ export default function OpsOrganizations() {
   const [typeFilter, setTypeFilter] = useState<string>("all")
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all")
   const [sortKey, setSortKey] = useState<SortKey>("pending_first")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   const [modalMode, setModalMode] = useState<"closed" | "create" | "edit">("closed")
   const [editingOrg, setEditingOrg] = useState<OrganizationAccountSummary | null>(null)
@@ -149,6 +153,14 @@ export default function OpsOrganizations() {
     })
     return list
   }, [orgs, search, approvalFilter, typeFilter, activityFilter, sortKey])
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, approvalFilter, typeFilter, activityFilter, sortKey])
+
+  const totalPages = Math.max(1, Math.ceil(filteredOrgs.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedOrgs = filteredOrgs.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   const hasFilters =
     search.trim().length > 0 ||
@@ -322,7 +334,7 @@ export default function OpsOrganizations() {
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredOrgs.map((org) => {
+          {pagedOrgs.map((org) => {
             const pendingCourses = org.pending_review_courses_count ?? 0
 
             return (
@@ -579,6 +591,15 @@ export default function OpsOrganizations() {
               </div>
             )
           })}
+          <PaginationBar
+            page={safePage}
+            pageSize={pageSize}
+            total={filteredOrgs.length}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="organizations"
+          />
         </div>
       )}
 

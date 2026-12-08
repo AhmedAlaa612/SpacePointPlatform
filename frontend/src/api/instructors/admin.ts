@@ -1,4 +1,5 @@
 import { api } from "@/api/client"
+import type { PaginatedResponse } from "@/types/pagination"
 import type { PlatformFootprint, ResolvedAnswer } from "@/api/apply"
 import type { BankDetails } from "@/types/instructors"
 
@@ -200,6 +201,20 @@ export const createFacilitatorApi = (data: { full_name: string; email: string; p
 
 export const listAdminInstructorsApi = () =>
   api.get<InstructorListItem[]>("/instructors/admin/instructors").then((r) => r.data)
+
+export const listAdminInstructorsPagedApi = (params?: {
+  q?: string
+  status?: string
+  city_id?: string
+  deliver_city_id?: string
+  bank_complete?: boolean
+  docs_complete?: boolean
+  page?: number
+  page_size?: number
+}) =>
+  api
+    .get<PaginatedResponse<InstructorListItem>>("/instructors/admin/instructors/paged", { params })
+    .then((r) => r.data)
 
 export const getAdminInstructorDetailApi = (userId: string) =>
   api.get(`/instructors/admin/instructors/${userId}`).then((r) => r.data)

@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from "react"
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { Plus, Pencil, Trash2, Search, X, Layers, Calendar, MapPin, Clock, Users } from "lucide-react"
 import type { Cohort, CohortStatus, CohortVisibility, Program, ProgramVariation } from "@/types/sessions"
 import { getProgramsApi, listProgramVariationsApi } from "@/api/sessions/programs"
 import { getLocationsApi, getWarehousesApi, getCitiesApi, createLocationApi } from "@/api/inventory"
 import {
-  getCohortsApi, createCohortApi, updateCohortApi, deleteCohortApi,
+  getCohortsPagedApi, createCohortApi, updateCohortApi, deleteCohortApi,
 } from "@/api/sessions/cohorts"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Modal, Field, ModalActions, ConfirmDialog, Spinner, PageHeader, EmptyState } from "@/pages/admin/components/common"
 import { CoordinatorAccessPicker } from "@/components/organization/CoordinatorAccessPicker"
 import { useToast } from "@/components/ui/toast"
@@ -82,6 +85,9 @@ export default function Cohorts() {
   const [statusFilter, setStatusFilter] = useState<CohortStatus | "">("")
   const [managementModeFilter, setManagementModeFilter] = useState<"spacepoint" | "partner" | "all">("spacepoint")
   const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 250)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [showPast, setShowPast] = useState(false)
   const [editCohort, setEditCohort] = useState<Cohort | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Cohort | null>(null)
@@ -100,15 +106,27 @@ export default function Cohorts() {
     onError: (e: any) => setDeleteError(getErrorMessage(e, "Failed to delete cohort")),
   })
 
+  useEffect(() => {
+    setPage(1)
+  }, [programFilter, statusFilter, managementModeFilter, debouncedSearch])
+
   const { data: programs = [] } = useQuery<Program[]>({ queryKey: ["sessions-programs"], queryFn: getProgramsApi })
-  const { data: rawCohorts = [], isLoading } = useQuery<Cohort[]>({
-    queryKey: ["sessions-cohorts", programFilter, managementModeFilter],
+  const { data: cohortsPage, isLoading, isFetching } = useQuery({
+    queryKey: ["sessions-cohorts", programFilter, statusFilter, managementModeFilter, debouncedSearch, page, pageSize],
     queryFn: () =>
-      getCohortsApi({
+      getCohortsPagedApi({
         ...(programFilter ? { program_id: programFilter } : {}),
+        ...(statusFilter ? { status: statusFilter } : {}),
         management_mode: managementModeFilter,
+        q: debouncedSearch.trim() || undefined,
+        page,
+        page_size: pageSize,
       }),
+    placeholderData: keepPreviousData,
   })
+  const rawCohorts = cohortsPage?.items ?? []
+  const totalCohorts = cohortsPage?.total ?? 0
+  const totalPages = cohortsPage?.total_pages ?? 1
   const cohorts = useMemo(
     () =>
       rawCohorts.filter((c) => {
@@ -120,25 +138,15 @@ export default function Cohorts() {
   )
 
   const grouped = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    const matching = cohorts.filter((c) => {
-      if (statusFilter && c.status !== statusFilter) return false
-      if (!q) return true
-      return [c.name, c.program_name, c.location_name, c.location, c.organization_name].some(
-        (v) => (v ?? "").toString().toLowerCase().includes(q),
-      )
-    })
     const buckets = { running: [], registration_open: [], upcoming: [], past: [] } as Record<CohortGroup, Cohort[]>
-    for (const c of matching) buckets[groupOf(c)].push(c)
-    // Soonest first inside the live groups — the next thing to happen is the
-    // thing you're most likely looking for. Past stays newest-first.
+    for (const c of cohorts) buckets[groupOf(c)].push(c)
     for (const key of ["running", "registration_open", "upcoming"] as const) {
       buckets[key].sort((a, b) => (a.starts_on ?? "9999").localeCompare(b.starts_on ?? "9999"))
     }
-    return { buckets, total: matching.length }
-  }, [cohorts, search, statusFilter])
+    return { buckets, total: cohorts.length }
+  }, [cohorts])
 
-  if (isLoading) return <Spinner />
+  if (isLoading && !cohortsPage) return <Spinner />
 
   return (
     <div className="flex flex-col gap-6">
@@ -207,9 +215,8 @@ export default function Cohorts() {
           {GROUP_ORDER.map((group) => {
             const rows = grouped.buckets[group]
             if (rows.length === 0) return null
-            // Past is collapsed by default — it's the group that used to bury
-            // everything live, and it's the one you least often want.
-            const collapsed = group === "past" && !showPast
+            // Past is collapsed by default on page 1 unless explicitly filtering to completed/cancelled
+            const collapsed = group === "past" && !showPast && page === 1 && statusFilter !== "completed" && statusFilter !== "cancelled"
             return (
               <div key={group} className="flex flex-col gap-2">
                 {group === "past" ? (
@@ -237,6 +244,16 @@ export default function Cohorts() {
               </div>
             )
           })}
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalCohorts}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="cohorts"
+            isFetching={isFetching}
+          />
         </div>
       )}
 

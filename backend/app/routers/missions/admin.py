@@ -26,9 +26,16 @@ from app.models.missions.design import Design, DesignCustomComponent
 from app.models.missions.manager import MissionManager
 from app.models.missions.mission import Mission, MissionAttempt, MissionVariant
 from app.models.sessions.cohort import Cohort
-from app.models.team import Team
+from app.models.team import Team, TeamMember
 from app.models.user import User
 from app.schemas.lms_admin import AdminContentQuiz
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PaginatedResponse,
+    build_page,
+    clamp_pagination,
+)
 from app.schemas.missions_admin import (
     MissionAdminOut,
     MissionAssignmentGrantIn,
@@ -142,13 +149,74 @@ async def _team_admin_out(db: AsyncSession, team: Team) -> MissionTeamAdminOut:
     )
 
 
+async def _batch_team_admin_out(db: AsyncSession, teams: list[Team]) -> list[MissionTeamAdminOut]:
+    if not teams:
+        return []
+    team_ids = [t.id for t in teams]
+    links = (
+        await db.execute(
+            select(TeamMember.team_id, TeamMember.user_id)
+            .where(TeamMember.team_id.in_(team_ids))
+            .order_by(TeamMember.user_id)
+        )
+    ).all()
+    user_ids = {uid for _, uid in links}
+    users_by_id = {
+        u.id: u
+        for u in (
+            (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all()
+            if user_ids
+            else []
+        )
+    }
+    member_ids_by_team: dict[uuid.UUID, list[uuid.UUID]] = {}
+    member_names_by_team: dict[uuid.UUID, list[str]] = {}
+    for tid, uid in links:
+        member_ids_by_team.setdefault(tid, []).append(uid)
+        u = users_by_id.get(uid)
+        if u is not None:
+            member_names_by_team.setdefault(tid, []).append(u.full_name)
+    return [
+        MissionTeamAdminOut(
+            id=t.id,
+            name=t.name,
+            cohort_id=t.cohort_id,
+            member_ids=member_ids_by_team.get(t.id, []),
+            member_names=member_names_by_team.get(t.id, []),
+        )
+        for t in teams
+    ]
+
+
+@router.get("/teams/paged", response_model=PaginatedResponse[MissionTeamAdminOut])
+async def list_teams_paged(
+    cohort_id: uuid.UUID | None = None,
+    q: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+):
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    query = select(Team)
+    if cohort_id is not None:
+        query = query.where(Team.cohort_id == cohort_id)
+    if q and q.strip():
+        query = query.where(Team.name.ilike(f"%{q.strip()}%"))
+    total = int((await db.execute(select(func.count()).select_from(query.subquery()))).scalar() or 0)
+    teams = (
+        await db.execute(query.order_by(Team.created_at.desc()).offset(offset).limit(safe_size))
+    ).scalars().all()
+    items = await _batch_team_admin_out(db, list(teams))
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
+
+
 @router.get("/teams", response_model=list[MissionTeamAdminOut])
 async def list_teams(cohort_id: uuid.UUID | None = None, db: AsyncSession = Depends(get_db)):
     query = select(Team).order_by(Team.created_at.desc())
     if cohort_id is not None:
         query = query.where(Team.cohort_id == cohort_id)
     teams = (await db.execute(query)).scalars().all()
-    return [await _team_admin_out(db, t) for t in teams]
+    return await _batch_team_admin_out(db, list(teams))
 
 
 @router.post("/teams", response_model=MissionTeamAdminOut, status_code=status.HTTP_201_CREATED)

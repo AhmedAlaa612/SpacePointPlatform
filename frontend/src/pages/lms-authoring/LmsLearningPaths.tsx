@@ -3,7 +3,9 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { isAxiosError } from "axios"
 import { Plus, ChevronRight, Lock } from "lucide-react"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { PageHeader, EmptyState, Spinner } from "@/components/ui/primitives"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Modal, Field, ModalActions } from "@/pages/admin/components/common"
 import { listLearningPathsApi, createLearningPathApi, updateLearningPathApi, type AdminLearningPath } from "@/api/lms_admin"
 import { useAuth } from "@/context/AuthContext"
@@ -25,12 +27,18 @@ export default function LmsLearningPaths() {
   const canViewAudit = activeRole === "admin" || activeRole === "operations"
   const [createOpen, setCreateOpen] = useState(false)
   const [accessTarget, setAccessTarget] = useState<AdminLearningPath | null>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
 
   const { data: paths = [], isLoading } = useQuery<AdminLearningPath[]>({
     queryKey: ["lms-admin-learning-paths"],
     queryFn: listLearningPathsApi,
   })
+
+  const totalPages = Math.max(1, Math.ceil(paths.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedPaths = paths.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   if (isLoading) return <Spinner />
 
@@ -52,7 +60,7 @@ export default function LmsLearningPaths() {
         <EmptyState title="No learning paths yet" hint="Create one to start grouping courses into a sequence." />
       ) : (
         <div className="flex flex-col gap-2">
-          {paths.map((path) => (
+          {pagedPaths.map((path) => (
             <div
               key={path.id}
               onClick={() => void navigate({ to: `/lms-authoring/learning-paths/${path.id}` })}
@@ -112,6 +120,15 @@ export default function LmsLearningPaths() {
               </div>
             </div>
           ))}
+          <PaginationBar
+            page={safePage}
+            pageSize={pageSize}
+            total={paths.length}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="paths"
+          />
         </div>
       )}
 

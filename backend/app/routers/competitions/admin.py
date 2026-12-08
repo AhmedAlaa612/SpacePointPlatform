@@ -41,6 +41,7 @@ from app.schemas.competitions import (
     CohortSubmissionWindowsUpdate, TeamCheckpointStateOut, TeamTimingAdjustmentUpdate, TeamScoreBreakdownOut,
     OpsGateLockIn, OpsScoreIn, OpsScoreOut, ExcuseLetterConfig,
 )
+from app.schemas.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse
 from app.services.competitions import analytics as analytics_service
 from app.services.competitions import certificates as certificates_service
 from app.services.competitions import export as export_service
@@ -391,6 +392,28 @@ async def resend_judge_onboarding_email(cohort_id: uuid.UUID, user_id: uuid.UUID
 # for the one-off corrections after — a late signup, a team split, someone
 # switching teams — without re-uploading a whole sheet over one row.
 
+@router.get("/cohorts/{cohort_id}/teams/paged", response_model=PaginatedResponse[CompetitionTeamOut])
+async def get_cohort_teams_paged(
+    cohort_id: uuid.UUID,
+    q: str | None = Query(default=None),
+    team_filter: Literal["all", "student", "observer"] = Query(default="all"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+):
+    await _get_cohort_or_404(db, cohort_id)
+    res = await team_service.list_teams_with_members_paged(
+        db,
+        cohort_id=cohort_id,
+        q=q,
+        team_filter=team_filter,
+        page=page,
+        page_size=page_size,
+    )
+    res["items"] = [CompetitionTeamOut(**row) for row in res["items"]]
+    return res
+
+
 @router.get("/cohorts/{cohort_id}/teams", response_model=list[CompetitionTeamOut])
 async def get_cohort_teams(cohort_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
     await _get_cohort_or_404(db, cohort_id)
@@ -419,8 +442,7 @@ async def post_cohort_team(
 async def patch_team(team_id: uuid.UUID, body: CompetitionTeamRenameIn, db: AsyncSession = Depends(get_db)):
     await team_service.rename_team(db, team_id=team_id, name=body.name)
     await db.commit()
-    rows = await team_service.list_teams_with_members(db, cohort_id=(await _team_cohort_id(db, team_id)))
-    return next(CompetitionTeamOut(**r) for r in rows if r["id"] == team_id)
+    return CompetitionTeamOut(**(await team_service.get_team_with_members(db, team_id=team_id)))
 
 
 @router.delete("/teams/{team_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -446,8 +468,7 @@ async def lock_team(
         notes=body.notes if body else None,
     )
     await db.commit()
-    rows = await team_service.list_teams_with_members(db, cohort_id=(await _team_cohort_id(db, team_id)))
-    return next(CompetitionTeamOut(**r) for r in rows if r["id"] == team_id)
+    return CompetitionTeamOut(**(await team_service.get_team_with_members(db, team_id=team_id)))
 
 
 @router.post("/teams/{team_id}/unlock", response_model=CompetitionTeamOut)
@@ -458,8 +479,7 @@ async def unlock_team(team_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
     — no separate check needed here."""
     await team_service.unlock_team_submission(db, team_id=team_id)
     await db.commit()
-    rows = await team_service.list_teams_with_members(db, cohort_id=(await _team_cohort_id(db, team_id)))
-    return next(CompetitionTeamOut(**r) for r in rows if r["id"] == team_id)
+    return CompetitionTeamOut(**(await team_service.get_team_with_members(db, team_id=team_id)))
 
 
 @router.get("/teams/{team_id}/checkpoints", response_model=list[TeamCheckpointStateOut])

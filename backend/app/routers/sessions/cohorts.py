@@ -26,7 +26,7 @@ from typing import Literal
 import redis.asyncio as redis
 from arq.connections import ArqRedis
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
-from sqlalchemy import delete as sa_delete, func, or_, select
+from sqlalchemy import case, delete as sa_delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -74,6 +74,13 @@ from app.models.enums import UserRole
 from app.models.spine.contact import Contact, ContactRelationship
 from app.models.spine.organization import Organization
 from app.models.user import User
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PaginatedResponse,
+    build_page,
+    clamp_pagination,
+)
 from app.schemas.sessions.cohorts import (
     AddSessionRequest,
     AssignInstructorRequest,
@@ -255,6 +262,149 @@ def _real_cohort_clauses():
         ~Cohort.name.ilike("[Template]%"),
         func.lower(func.trim(Cohort.name)) != "template",
     )
+
+
+@router.get("/cohorts/paged", response_model=PaginatedResponse[CohortOut])
+async def list_cohorts_paged(
+    program_id: uuid.UUID | None = Query(None),
+    management_mode: Literal["spacepoint", "partner", "all"] = Query("spacepoint"),
+    organization_id: uuid.UUID | None = Query(None),
+    status_filter: str | None = Query(None, alias="status"),
+    q: str | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_session_delivery),
+):
+    is_ops = is_ops_or_admin(current_user)
+    caller_org: Organization | None = None
+    scoped_map: dict[uuid.UUID, str] = {}
+    if not is_ops:
+        if "organization" in current_user.role_values:
+            caller_org = await resolve_user_organization(db, current_user)
+            if caller_org is None:
+                raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Organization account required")
+            roles = effective_org_roles(current_user, is_owner=(caller_org.owner_user_id == current_user.id))
+            if not any(r in ("owner", "coordinator", "observer") for r in roles):
+                raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Forbidden")
+            if organization_id is not None and organization_id != caller_org.id:
+                raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Forbidden")
+        else:
+            scoped_map = await scoped_cohort_access_map(db, current_user)
+            if not scoped_map:
+                raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+
+    sessions_count = (
+        select(func.count(Session.id)).where(Session.cohort_id == Cohort.id).scalar_subquery()
+    )
+    unstaffed_count = (
+        select(func.count(Session.id))
+        .where(Session.cohort_id == Cohort.id, Session.staffing_status == "unstaffed")
+        .scalar_subquery()
+    )
+    registrations_count = (
+        select(func.count(Registration.id))
+        .where(Registration.cohort_id == Cohort.id, Registration.status != "cancelled")
+        .scalar_subquery()
+    )
+    next_session_date = (
+        select(func.min(Session.meeting_date))
+        .where(Session.cohort_id == Cohort.id, Session.meeting_date >= date.today())
+        .scalar_subquery()
+    )
+
+    base = (
+        select(Cohort.id)
+        .join(Program, Program.id == Cohort.program_id)
+        .outerjoin(Location, Location.id == Cohort.location_id)
+        .outerjoin(ProgramVariation, ProgramVariation.id == Cohort.variation_id)
+        .outerjoin(Organization, Organization.id == Cohort.organization_id)
+        .where(*_real_cohort_clauses())
+    )
+    if is_ops:
+        if management_mode != "all":
+            base = base.where(Cohort.management_mode == management_mode)
+        if organization_id is not None:
+            base = base.where(Cohort.organization_id == organization_id)
+    elif caller_org is not None:
+        base = base.where(or_(Cohort.organization_id == caller_org.id, Program.organization_id == caller_org.id))
+    else:
+        base = base.where(Cohort.id.in_(list(scoped_map.keys())))
+        if management_mode != "all":
+            base = base.where(Cohort.management_mode == management_mode)
+    if program_id is not None:
+        base = base.where(Cohort.program_id == program_id)
+    if status_filter and status_filter != "all":
+        base = base.where(Cohort.status == status_filter)
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        base = base.where(
+            or_(
+                Cohort.name.ilike(pat),
+                Program.name.ilike(pat),
+                Program.code.ilike(pat),
+                Location.name.ilike(pat),
+                Organization.name_latin.ilike(pat),
+            )
+        )
+
+    priority_order = case(
+        (Cohort.status == "running", 0),
+        (Cohort.status == "registration_open", 1),
+        (Cohort.status == "planned", 2),
+        else_=3,
+    )
+    total = int((await db.execute(select(func.count()).select_from(base.subquery()))).scalar() or 0)
+    page_ids = list(
+        (
+            await db.execute(
+                base.order_by(priority_order.asc(), Cohort.created_at.desc())
+                .offset(offset)
+                .limit(safe_size)
+            )
+        ).scalars().all()
+    )
+    if not page_ids:
+        return build_page([], total=total, page=safe_page, page_size=safe_size)
+
+    stmt = (
+        select(
+            Cohort, Program.name, Program.code, Location,
+            sessions_count, registrations_count, unstaffed_count, next_session_date,
+            Program.program_type, ProgramVariation.name, Organization.name_latin,
+        )
+        .join(Program, Program.id == Cohort.program_id)
+        .outerjoin(Location, Location.id == Cohort.location_id)
+        .outerjoin(ProgramVariation, ProgramVariation.id == Cohort.variation_id)
+        .outerjoin(Organization, Organization.id == Cohort.organization_id)
+        .where(Cohort.id.in_(page_ids))
+        .order_by(priority_order.asc(), Cohort.created_at.desc())
+    )
+    rows = (await db.execute(stmt)).all()
+    org_cohort_ids = [cohort.id for cohort, *_ in rows if cohort.organization_id is not None]
+    coords_map = await cohort_coordinators_map(db, org_cohort_ids)
+    results = [
+        await _cohort_out(
+            db, cohort, program_name, program_code, location, (sessions, regs, unstaffed, next_date),
+            program_is_competition=(program_type == "competition"),
+            variation_name=variation_name,
+            organization_name=org_name,
+            coordinators=coords_map.get(cohort.id, []),
+        )
+        for cohort, program_name, program_code, location, sessions, regs, unstaffed, next_date, program_type, variation_name, org_name in rows
+    ]
+    if not is_ops:
+        for out in results:
+            if caller_org is None and scoped_map.get(out.id) == "operations":
+                continue
+            out.warehouse_id = None
+            out.effective_warehouse_id = None
+            out.effective_warehouse_name = None
+            if out.management_mode != "partner":
+                out.unstaffed_count = 0
+    return build_page(results, total=total, page=safe_page, page_size=safe_size)
 
 
 @router.get("/cohorts", response_model=list[CohortOut])
@@ -1531,32 +1681,32 @@ async def list_cohort_reports(
 
 # ── Registrations ────────────────────────────────────────────────────────────
 
-@router.get("/cohorts/{cohort_id}/registrations", response_model=list[RegistrationOut])
-async def list_registrations(
+def _normalize_gender_key(raw: str | None) -> str:
+    s = (raw or "").strip().lower()
+    if not s:
+        return "unspecified"
+    if s in ("m", "male", "boy", "ذكر"):
+        return "male"
+    if s in ("f", "female", "girl", "أنثى", "انثى"):
+        return "female"
+    return s
+
+
+async def _hydrate_registrations(
+    db: AsyncSession,
     cohort_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_session_delivery),
-):
-    cohort = await require_cohort_read_or_ops(db, cohort_id, current_user)
+    rows: list,
+) -> list[RegistrationOut]:
+    if not rows:
+        return []
 
-    Student = aliased(Contact)
-    Guardian = aliased(Contact)
-    StudentOrg = aliased(Organization)
-
-    rows = (await db.execute(
-        select(Registration, Student, Guardian, StudentOrg)
-        .join(Student, Student.id == Registration.contact_id)
-        .outerjoin(Guardian, Guardian.id == Registration.payer_contact_id)
-        .outerjoin(StudentOrg, StudentOrg.id == Student.organization_id)
-        .where(Registration.cohort_id == cohort_id)
-        .order_by(Registration.created_at.desc())
-    )).all()
-
-    cohort_sessions = (await db.execute(
-        select(Session)
-        .where(Session.cohort_id == cohort_id)
-        .order_by(Session.meeting_date, Session.starts_at)
-    )).scalars().all()
+    cohort_sessions = (
+        await db.execute(
+            select(Session)
+            .where(Session.cohort_id == cohort_id)
+            .order_by(Session.meeting_date, Session.starts_at)
+        )
+    ).scalars().all()
     total_sessions_count = len(cohort_sessions)
 
     registration_ids = [reg.id for reg, _, _, _ in rows]
@@ -1565,19 +1715,16 @@ async def list_registrations(
     certified_ids: set[uuid.UUID] = set()
     att_by_reg: dict[uuid.UUID, dict[uuid.UUID, AttendanceRecord]] = {}
 
-    # last_login_at per registrant (2026-09-16) — same contact_id-first,
-    # email-fallback account resolution get_or_create_student_account and
-    # services/lms/students.py::_registered_cohort_users both use, so
-    # "linked account" here means the same thing it does everywhere else.
     student_contact_ids = [student.id for _, student, _, _ in rows]
     last_login_by_contact: dict[uuid.UUID, datetime | None] = {}
     user_id_by_contact: dict[uuid.UUID, uuid.UUID] = {}
     card_id_by_contact: dict[uuid.UUID, str | None] = {}
     if student_contact_ids:
-        linked_users = (await db.execute(
-            select(User)
-            .where(User.contact_id.in_(student_contact_ids))
-        )).scalars().all()
+        linked_users = (
+            await db.execute(
+                select(User).where(User.contact_id.in_(student_contact_ids))
+            )
+        ).scalars().all()
         for u in linked_users:
             if u.contact_id is not None:
                 last_login_by_contact[u.contact_id] = u.last_login_at
@@ -1588,8 +1735,10 @@ async def list_registrations(
         resolved_contact_ids = set(last_login_by_contact.keys())
 
         missing_emails = {
-            normalize_user_email(student.email) for _, student, _, _ in rows
-            if student.id not in resolved_contact_ids and student.email
+            normalize_user_email(student.email)
+            for _, student, _, _ in rows
+            if student.id not in resolved_contact_ids
+            and student.email
             and normalize_user_email(student.email)
         }
         if missing_emails:
@@ -1599,9 +1748,12 @@ async def list_registrations(
                     u.last_login_at,
                     format_card_id(u.card_number, u.role_values) if u.card_number is not None else None,
                 )
-                for u in (await db.execute(
-                    select(User).where(func.lower(User.email).in_(missing_emails))
-                )).scalars().all() if u.email
+                for u in (
+                    await db.execute(
+                        select(User).where(func.lower(User.email).in_(missing_emails))
+                    )
+                ).scalars().all()
+                if u.email
             }
             for _, student, _, _ in rows:
                 key = normalize_user_email(student.email) if student.email else ""
@@ -1612,28 +1764,25 @@ async def list_registrations(
                     card_id_by_contact[student.id] = cid
 
     if registration_ids:
-        att_records = (await db.execute(
-            select(AttendanceRecord)
-            .where(AttendanceRecord.registration_id.in_(registration_ids))
-        )).scalars().all()
+        att_records = (
+            await db.execute(
+                select(AttendanceRecord).where(
+                    AttendanceRecord.registration_id.in_(registration_ids)
+                )
+            )
+        ).scalars().all()
 
         for rec in att_records:
             checked_in_ids.add(rec.registration_id)
-            if rec.registration_id not in att_by_reg:
-                att_by_reg[rec.registration_id] = {}
-            att_by_reg[rec.registration_id][rec.session_id] = rec
+            att_by_reg.setdefault(rec.registration_id, {})[rec.session_id] = rec
 
-        certs = (await db.execute(
-            select(Certificate).where(Certificate.registration_id.in_(registration_ids))
-        )).scalars().all()
+        certs = (
+            await db.execute(
+                select(Certificate).where(Certificate.registration_id.in_(registration_ids))
+            )
+        ).scalars().all()
         for cert in certs:
             certified_ids.add(cert.registration_id)
-            # resolve_url already prefers a fresh signed URL from (bucket, path)
-            # and falls back to a stored file_url — guarding on bucket/path here
-            # defeated that fallback, hiding the URL on any row that only has
-            # file_url. Student completion certs have neither (emailed, never
-            # stored), so they correctly stay None while still being reported
-            # as issued via certified_ids.
             url = await storage.resolve_url(cert.bucket, cert.file_path, cert.file_url)
             if url:
                 certificate_urls[cert.registration_id] = url
@@ -1648,8 +1797,6 @@ async def list_registrations(
         for s in cohort_sessions:
             rec = reg_att_dict.get(s.id)
             status_val = rec.att_status if rec else "unrecorded"
-            # Attendance is present|absent; this used to also count "late",
-            # which disagreed with the certificate rule's present-only count.
             if status_val == "present":
                 attended_count += 1
             att_list.append(
@@ -1708,6 +1855,158 @@ async def list_registrations(
             )
         )
     return result_registrations
+
+
+@router.get("/cohorts/{cohort_id}/registrations/paged", response_model=PaginatedResponse[RegistrationOut])
+async def list_registrations_paged(
+    cohort_id: uuid.UUID,
+    q: str | None = Query(default=None),
+    gender: str | None = Query(default=None),
+    login_status: Literal["all", "never", "has_logged_in"] = Query(default="all"),
+    consent_status: Literal["all", "consented", "declined", "pending"] = Query(default="all"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_session_delivery),
+):
+    await require_cohort_read_or_ops(db, cohort_id, current_user)
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+
+    Student = aliased(Contact)
+    Guardian = aliased(Contact)
+    StudentOrg = aliased(Organization)
+
+    base_stmt = (
+        select(Registration, Student, Guardian, StudentOrg)
+        .join(Student, Student.id == Registration.contact_id)
+        .outerjoin(Guardian, Guardian.id == Registration.payer_contact_id)
+        .outerjoin(StudentOrg, StudentOrg.id == Student.organization_id)
+        .where(Registration.cohort_id == cohort_id)
+        .order_by(Registration.created_at.desc())
+    )
+
+    clean_q = (q or "").strip()
+    clean_gender = (gender or "").strip().lower()
+    if not clean_q and (not clean_gender or clean_gender == "all") and login_status == "all" and consent_status == "all":
+        total = int(
+            (
+                await db.execute(
+                    select(func.count(Registration.id)).where(Registration.cohort_id == cohort_id)
+                )
+            ).scalar()
+            or 0
+        )
+        page_rows = (await db.execute(base_stmt.offset(offset).limit(safe_size))).all()
+        items = await _hydrate_registrations(db, cohort_id, page_rows)
+        return build_page(items, total=total, page=safe_page, page_size=safe_size)
+
+    all_rows = (await db.execute(base_stmt)).all()
+    if not all_rows:
+        return build_page([], total=0, page=safe_page, page_size=safe_size)
+
+    need_login_or_card = login_status != "all" or bool(clean_q)
+    last_login_by_contact: dict[uuid.UUID, datetime | None] = {}
+    card_id_by_contact: dict[uuid.UUID, str | None] = {}
+    if need_login_or_card:
+        cids = [st.id for _, st, _, _ in all_rows]
+        for u in (await db.execute(select(User).where(User.contact_id.in_(cids)))).scalars().all():
+            if u.contact_id is not None:
+                last_login_by_contact[u.contact_id] = u.last_login_at
+                card_id_by_contact[u.contact_id] = (
+                    format_card_id(u.card_number, u.role_values) if u.card_number is not None else None
+                )
+        missing_emails = {
+            normalize_user_email(st.email)
+            for _, st, _, _ in all_rows
+            if st.id not in last_login_by_contact and st.email and normalize_user_email(st.email)
+        }
+        if missing_emails:
+            by_email = {
+                normalize_user_email(u.email): (
+                    u.last_login_at,
+                    format_card_id(u.card_number, u.role_values) if u.card_number is not None else None,
+                )
+                for u in (
+                    await db.execute(select(User).where(func.lower(User.email).in_(missing_emails)))
+                ).scalars().all()
+                if u.email
+            }
+            for _, st, _, _ in all_rows:
+                key = normalize_user_email(st.email) if st.email else ""
+                if st.id not in last_login_by_contact and key in by_email:
+                    last_login_by_contact[st.id], card_id_by_contact[st.id] = by_email[key]
+
+    need_consent = consent_status != "all" or bool(clean_q)
+    latest_consents = (
+        await get_latest_consents_for_registrations(db, [reg.id for reg, _, _, _ in all_rows])
+        if need_consent
+        else {}
+    )
+
+    q_lower = clean_q.lower()
+    matched_rows = []
+    for row in all_rows:
+        reg, student, guardian, student_org = row
+        if clean_gender and clean_gender != "all":
+            if _normalize_gender_key(student.gender) != clean_gender:
+                continue
+        if login_status == "never" and last_login_by_contact.get(student.id) is not None:
+            continue
+        if login_status == "has_logged_in" and last_login_by_contact.get(student.id) is None:
+            continue
+        consent = latest_consents.get(reg.id)
+        c_status = consent.consent_choice if consent else "pending"
+        if consent_status != "all" and c_status != consent_status:
+            continue
+        if q_lower:
+            haystack = [
+                student.full_name,
+                card_id_by_contact.get(student.id),
+                student.primary_phone_e164,
+                student.email,
+                student.grade,
+                student.gender,
+                student_org.name_latin if student_org else None,
+                guardian.full_name if guardian else None,
+                guardian.primary_phone_e164 if guardian else None,
+                consent.parent_name if consent else None,
+                consent.parent_phone if consent else None,
+                reg.status,
+                reg.payment_status,
+            ]
+            if not any(q_lower in str(v).lower() for v in haystack if v):
+                continue
+        matched_rows.append(row)
+
+    total = len(matched_rows)
+    page_rows = matched_rows[offset : offset + safe_size]
+    items = await _hydrate_registrations(db, cohort_id, page_rows)
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
+
+
+@router.get("/cohorts/{cohort_id}/registrations", response_model=list[RegistrationOut])
+async def list_registrations(
+    cohort_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_session_delivery),
+):
+    await require_cohort_read_or_ops(db, cohort_id, current_user)
+
+    Student = aliased(Contact)
+    Guardian = aliased(Contact)
+    StudentOrg = aliased(Organization)
+
+    rows = (
+        await db.execute(
+            select(Registration, Student, Guardian, StudentOrg)
+            .join(Student, Student.id == Registration.contact_id)
+            .outerjoin(Guardian, Guardian.id == Registration.payer_contact_id)
+            .outerjoin(StudentOrg, StudentOrg.id == Student.organization_id)
+            .where(Registration.cohort_id == cohort_id)
+            .order_by(Registration.created_at.desc())
+        )
+    ).all()
+    return await _hydrate_registrations(db, cohort_id, rows)
 
 
 # ── Manual (desk) registration ───────────────────────────────────────────────

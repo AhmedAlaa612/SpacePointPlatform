@@ -3,12 +3,13 @@ table is shared across all 8 roles.
 """
 
 import base64
+import re
 from datetime import datetime, timezone
 from typing import List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import func, select
+from sqlalchemy import String, and_, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -33,6 +34,7 @@ from app.models.spine.organization import Organization
 from app.models.user import User
 from app.schemas.documents import DossierItem, UserDossierOut
 from app.schemas.instructors.instructor import IdCardOut
+from app.schemas.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse, build_page, clamp_pagination
 from app.schemas.user import UserCreate, UserOut, UserUpdate
 from app.services.documents.card_id import format_card_id
 from app.services import storage, user as user_service
@@ -97,38 +99,50 @@ async def create_user(user_in: UserCreate, db: AsyncSession = Depends(get_db), c
     return await _attach_org_and_author(db, user, row)
 
 
-@router.get("", response_model=List[UserOut])
-async def read_users(db: AsyncSession = Depends(get_db), current_user: User = Depends(require_admin)):
-    """Every account, with the school and grade behind each one.
+async def _hydrate_users(db: AsyncSession, users: list[User]) -> list[UserOut]:
+    if not users:
+        return []
 
-    School and grade live on the linked spine `Contact`, not on `users`, so
-    the students table used to have no way to show them — which is most of
-    what makes a student row identifiable at a camp. Resolved here in two
-    batched queries rather than per row.
-    """
-    users = await user_service.get_users(db)
-
+    user_ids = [u.id for u in users]
     contact_ids = [u.contact_id for u in users if u.contact_id]
     contacts = {
-        c.id: c for c in (
+        c.id: c
+        for c in (
             (await db.execute(select(Contact).where(Contact.id.in_(contact_ids)))).scalars().all()
-            if contact_ids else []
+            if contact_ids
+            else []
         )
     }
-    all_orgs = (await db.execute(select(Organization))).scalars().all()
-    orgs = {o.id: o for o in all_orgs}
-    orgs_by_owner = {o.owner_user_id: o for o in all_orgs if o.owner_user_id}
+
+    org_ids = {u.organization_id for u in users if u.organization_id}
+    for c in contacts.values():
+        if c.organization_id:
+            org_ids.add(c.organization_id)
+
+    org_filters = [Organization.owner_user_id.in_(user_ids)]
+    if org_ids:
+        org_filters.append(Organization.id.in_(org_ids))
+    matched_orgs = (await db.execute(select(Organization).where(or_(*org_filters)))).scalars().all()
+    orgs = {o.id: o for o in matched_orgs}
+    orgs_by_owner = {o.owner_user_id: o for o in matched_orgs if o.owner_user_id}
 
     author_profiles = {
-        p.user_id: p for p in (
-            (await db.execute(select(LmsAuthorProfile))).scalars().all()
-        )
+        p.user_id: p
+        for p in (
+            await db.execute(
+                select(LmsAuthorProfile).where(LmsAuthorProfile.user_id.in_(user_ids))
+            )
+        ).scalars().all()
     }
 
     out: list[UserOut] = []
     for user in users:
         contact = contacts.get(user.contact_id) if user.contact_id else None
-        org = (orgs.get(user.organization_id) if user.organization_id else None) or orgs_by_owner.get(user.id) or (orgs.get(contact.organization_id) if contact and contact.organization_id else None)
+        org = (
+            (orgs.get(user.organization_id) if user.organization_id else None)
+            or orgs_by_owner.get(user.id)
+            or (orgs.get(contact.organization_id) if contact and contact.organization_id else None)
+        )
         ap = author_profiles.get(user.id)
         row = UserOut.model_validate(user)
         row.grade = contact.grade if contact else None
@@ -158,6 +172,93 @@ async def read_users(db: AsyncSession = Depends(get_db), current_user: User = De
             row.org_max_observers_per_cohort = org.max_observers_per_cohort
         out.append(row)
     return out
+
+
+@router.get("/paged", response_model=PaginatedResponse[UserOut])
+async def read_users_paged(
+    view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),
+    role: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Server-paginated user directory — filters in SQL and only hydrates the visible page."""
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    filters = []
+
+    if view == "students":
+        filters.append(User.roles.any(UserRole.student))
+    elif view == "organizations":
+        filters.append(User.roles.any(UserRole.organization))
+    elif view == "staff":
+        filters.append(~User.roles.any(UserRole.student))
+        if role == "organization":
+            filters.append(User.roles.any(UserRole.organization))
+        else:
+            filters.append(
+                ~and_(func.cardinality(User.roles) == 1, User.roles.any(UserRole.organization))
+            )
+
+    if role and role != "all" and view != "students":
+        try:
+            role_enum = UserRole(role)
+            filters.append(User.roles.any(role_enum))
+        except ValueError:
+            return build_page([], total=0, page=safe_page, page_size=safe_size)
+
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        q_clauses = [
+            User.full_name.ilike(needle),
+            User.email.ilike(needle),
+            exists(
+                select(1).where(
+                    or_(
+                        Organization.id == User.organization_id,
+                        Organization.owner_user_id == User.id,
+                    ),
+                    Organization.name_latin.ilike(needle),
+                )
+            ),
+            exists(
+                select(1)
+                .select_from(Contact)
+                .join(Organization, Organization.id == Contact.organization_id)
+                .where(
+                    Contact.id == User.contact_id,
+                    Organization.name_latin.ilike(needle),
+                )
+            ),
+        ]
+        digits_match = re.findall(r"\d+", q.strip())
+        if digits_match:
+            raw_digits = digits_match[0]
+            try:
+                q_clauses.append(User.card_number == int(raw_digits))
+            except ValueError:
+                pass
+            q_clauses.append(cast(User.card_number, String).ilike(f"%{raw_digits.lstrip('0') or '0'}%"))
+        filters.append(or_(*q_clauses))
+
+    count_stmt = select(func.count(User.id))
+    list_stmt = select(User).order_by(User.created_at.desc(), User.full_name.asc())
+    if filters:
+        count_stmt = count_stmt.where(*filters)
+        list_stmt = list_stmt.where(*filters)
+
+    total = int((await db.execute(count_stmt)).scalar() or 0)
+    rows = (await db.execute(list_stmt.offset(offset).limit(safe_size))).scalars().all()
+    hydrated = await _hydrate_users(db, list(rows))
+    return build_page(hydrated, total=total, page=safe_page, page_size=safe_size)
+
+
+@router.get("", response_model=List[UserOut])
+async def read_users(db: AsyncSession = Depends(get_db), current_user: User = Depends(require_admin)):
+    """Every account, with the school and grade behind each one."""
+    users = list(await user_service.get_users(db))
+    return await _hydrate_users(db, users)
 
 
 @router.patch("/{id}", response_model=UserOut)

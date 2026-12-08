@@ -51,6 +51,8 @@ import VendorsPage from "@/pages/operations/inventory/Vendors"
 import { CountrySelect } from "@/components/ui/CountrySelect"
 import { cn, ensureAbsoluteUrl } from "@/lib/utils"
 import { getCountries } from "@/lib/countries"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { useAuth } from "@/context/AuthContext"
 import { useToast } from "@/components/ui/toast"
 
@@ -377,6 +379,8 @@ function Items() {
   const [search, setSearch] = useState("")
   const [category, setCategory] = useState("")
   const [subcategory, setSubcategory] = useState("")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Item | null>(null)
   const [counting, setCounting] = useState<Item | null>(null)
@@ -443,6 +447,14 @@ function Items() {
     })
   }, [filtered, totalByItem])
 
+  useEffect(() => {
+    setPage(1)
+  }, [search, category, subcategory])
+
+  const totalPages = Math.max(1, Math.ceil(cards.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedCards = cards.slice((safePage - 1) * pageSize, safePage * pageSize)
+
   if (isLoading) return <Spinner />
 
   return (
@@ -501,7 +513,7 @@ function Items() {
        *  too narrow to use on a phone. `sm:` and up reverts to the original
        *  grid untouched. */}
       <div className="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory sm:grid sm:grid-cols-3 lg:grid-cols-4 sm:overflow-visible sm:pb-0">
-        {cards.map((card) => {
+        {pagedCards.map((card) => {
           const item = card.kind === "group" ? card.representative : card.item
           const total = card.kind === "group" ? card.total : (totalByItem[item.id] ?? 0)
           const displayName = card.kind === "group" ? card.groupName : item.name
@@ -609,10 +621,20 @@ function Items() {
         })}
       </div>
 
-      {filtered.length === 0 && (
+      {filtered.length === 0 ? (
         <p className="text-sm text-muted-foreground text-center py-10 border border-dashed border-border rounded-2xl">
           {items.length === 0 ? "No components yet." : "Nothing matches that search."}
         </p>
+      ) : (
+        <PaginationBar
+          page={safePage}
+          pageSize={pageSize}
+          total={cards.length}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          itemLabel="components"
+        />
       )}
 
       {open && <ItemModal onClose={() => setOpen(false)} />}

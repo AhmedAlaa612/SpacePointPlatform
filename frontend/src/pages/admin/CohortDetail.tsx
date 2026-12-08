@@ -1,7 +1,10 @@
-import { useState } from "react"
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Link, useParams, useRouterState } from "@tanstack/react-router"
 import * as XLSX from "xlsx"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import {
   ArrowLeft, CalendarPlus, UserPlus, Upload, Ticket, Mail, Wallet, Ban, FileText, Download, FileSpreadsheet, Copy,
   CheckCircle2, Award, Trash2, Search, Pencil, MoreVertical, Camera, X, Key, ExternalLink, UserCog,
@@ -31,7 +34,7 @@ import { SessionsTable } from "@/pages/admin/components/SessionsTable"
 import {
   getCohortApi, getSessionsApi,
   generateSessionsApi, addSessionApi,
-  getRegistrationsApi, resendTicketApi, resendOnboardingEmailApi, getSetPasswordLinkApi, cancelRegistrationApi, confirmPaymentApi, giveCertificateApi,
+  getRegistrationsApi, getRegistrationsPagedApi, resendTicketApi, resendOnboardingEmailApi, getSetPasswordLinkApi, cancelRegistrationApi, confirmPaymentApi, giveCertificateApi,
   deleteRegistrationApi,
   updateCohortApi,
 } from "@/api/sessions/cohorts"
@@ -295,15 +298,57 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
   const [participantsSub, setParticipantsSub] = useState<ParticipantSubTab>("students")
   const [judgingSub, setJudgingSub] = useState<JudgingSubTab>("results")
 
+  const [regPage, setRegPage] = useState(1)
+  const [regPageSize, setRegPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const [exportingRegs, setExportingRegs] = useState(false)
+  const debouncedRegSearch = useDebouncedValue(regSearch, 250)
+
+  useEffect(() => {
+    setRegPage(1)
+  }, [debouncedRegSearch, regLoginFilter, regConsentFilter, regGenderFilter, regPageSize, cohort.id])
+
   const { data: programs = [] } = useQuery<Program[]>({
     queryKey: ["sessions-programs"],
     queryFn: getProgramsApi,
     enabled: showFinancialsAndLogistics,
   })
-  const { data: registrations = [], isLoading } = useQuery<Registration[]>({
-    queryKey: ["sessions-registrations", cohort.id],
-    queryFn: () => getRegistrationsApi(cohort.id),
+  const {
+    data: registrationsPage,
+    isLoading,
+    isFetching: regsFetching,
+  } = useQuery({
+    queryKey: [
+      "sessions-registrations",
+      cohort.id,
+      "paged",
+      debouncedRegSearch,
+      regGenderFilter,
+      regLoginFilter,
+      regConsentFilter,
+      regPage,
+      regPageSize,
+    ],
+    queryFn: () =>
+      getRegistrationsPagedApi(cohort.id, {
+        q: debouncedRegSearch.trim() || undefined,
+        gender: regGenderFilter !== "all" ? regGenderFilter : undefined,
+        login_status: regLoginFilter,
+        consent_status: regConsentFilter,
+        page: regPage,
+        page_size: regPageSize,
+      }),
+    placeholderData: keepPreviousData,
   })
+  const registrations = registrationsPage?.items ?? []
+  const filteredRegistrations = registrations
+  const totalFilteredRegs = registrationsPage?.total ?? 0
+  const totalCohortRegs =
+    !debouncedRegSearch.trim() &&
+    regGenderFilter === "all" &&
+    regLoginFilter === "all" &&
+    regConsentFilter === "all"
+      ? totalFilteredRegs
+      : (cohort.registrations_count ?? totalFilteredRegs)
   const { data: sessions = [] } = useQuery<Session[]>({
     queryKey: ["sessions-sessions", cohort.id],
     queryFn: () => getSessionsApi(cohort.id),
@@ -333,72 +378,72 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
     }, new Map<string, string>()).entries(),
   )
 
-  // Ops open this on a phone at a venue door, where a cohort can easily run to
-  // dozens of rows — searching beats scrolling. Matches every field shown on
-  // the row so "the school" or "the parent's number" both work.
-  const filteredRegistrations = registrations.filter((r) => {
-    if (regLoginFilter === "never" && r.last_login_at) return false
-    if (regLoginFilter === "has_logged_in" && !r.last_login_at) return false
-    if (regConsentFilter !== "all") {
-      const cStatus = r.media_consent_status ?? "pending"
-      if (cStatus !== regConsentFilter) return false
+  // Exports ALL matching registrations (not just the visible page) by fetching
+  // the full cohort list on demand and applying the active filters.
+  const handleExportRegistrations = async () => {
+    setExportingRegs(true)
+    try {
+      const allRegs = await getRegistrationsApi(cohort.id)
+      const q = regSearch.trim().toLowerCase()
+      const matching = allRegs.filter((r) => {
+        if (regLoginFilter === "never" && r.last_login_at) return false
+        if (regLoginFilter === "has_logged_in" && !r.last_login_at) return false
+        if (regConsentFilter !== "all") {
+          const cStatus = r.media_consent_status ?? "pending"
+          if (cStatus !== regConsentFilter) return false
+        }
+        if (regGenderFilter !== "all") {
+          if (normalizeGenderKey(r.student_gender) !== regGenderFilter) return false
+        }
+        if (!q) return true
+        return [
+          r.student_name, r.card_id, r.student_phone, r.student_email, r.student_grade, r.student_gender,
+          r.student_organization_name, r.guardian_name, r.guardian_phone,
+          r.media_consent_parent_name, r.media_consent_parent_phone,
+          r.status, r.payment_status,
+        ].some((v) => (v ?? "").toString().toLowerCase().includes(q))
+      })
+      const rows = matching.map((r) => ({
+        "Student Name": r.student_name,
+        "Gender": r.student_gender ?? "",
+        "Phone": r.student_phone ?? "",
+        "Email": r.student_email ?? "",
+        "School": r.student_organization_name ?? "",
+        "Media Consent": r.media_consent_status === "consented" ? "Granted (YES)" : r.media_consent_status === "declined" ? "Declined (NO)" : "Pending",
+        "Consent Parent Name": r.media_consent_parent_name ?? r.guardian_name ?? "",
+        "Consent Parent Phone": r.media_consent_parent_phone ?? r.guardian_phone ?? "",
+        "Consent Parent Email": r.media_consent_parent_email ?? "",
+        "Consent Signed Date": r.media_consent_signed_date ?? "",
+        "Ticket Sent": r.ticket_sent ? "Yes" : "No",
+        "Onboarding Sent": r.onboarding_sent ? "Yes" : "No",
+        "Registered At": r.created_at ? new Date(r.created_at).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) : "",
+        "Last Login At": r.last_login_at ? new Date(r.last_login_at).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) : "Never logged in",
+      }))
+
+      const ws = XLSX.utils.json_to_sheet(rows)
+      ws["!cols"] = [
+        { wch: 24 }, // Student Name
+        { wch: 12 }, // Gender
+        { wch: 16 }, // Phone
+        { wch: 26 }, // Email
+        { wch: 22 }, // School
+        { wch: 16 }, // Media Consent
+        { wch: 22 }, // Consent Parent Name
+        { wch: 16 }, // Consent Parent Phone
+        { wch: 24 }, // Consent Parent Email
+        { wch: 14 }, // Consent Signed Date
+        { wch: 12 }, // Ticket Sent
+        { wch: 16 }, // Onboarding Sent
+        { wch: 14 }, // Registered At
+        { wch: 16 }, // Last Login At
+      ]
+
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, "Registrations")
+      XLSX.writeFile(wb, `${cohort.name.replace(/[^a-z0-9]+/gi, "_")}_registrations.xlsx`)
+    } finally {
+      setExportingRegs(false)
     }
-    if (regGenderFilter !== "all") {
-      if (normalizeGenderKey(r.student_gender) !== regGenderFilter) return false
-    }
-    const q = regSearch.trim().toLowerCase()
-    if (!q) return true
-    return [
-      r.student_name, r.card_id, r.student_phone, r.student_email, r.student_grade, r.student_gender,
-      r.student_organization_name, r.guardian_name, r.guardian_phone,
-      r.media_consent_parent_name, r.media_consent_parent_phone,
-      r.status, r.payment_status,
-    ].some((v) => (v ?? "").toString().toLowerCase().includes(q))
-  })
-
-  // Client-side, from whatever's currently on screen — respects the search
-  // box and login-status filter above rather than always dumping every
-  // registration, same as the mission behind those filters in the first
-  // place (e.g. filter to "never logged in", export just that batch).
-  const handleExportRegistrations = () => {
-    const rows = filteredRegistrations.map((r) => ({
-      "Student Name": r.student_name,
-      "Gender": r.student_gender ?? "",
-      "Phone": r.student_phone ?? "",
-      "Email": r.student_email ?? "",
-      "School": r.student_organization_name ?? "",
-      "Media Consent": r.media_consent_status === "consented" ? "Granted (YES)" : r.media_consent_status === "declined" ? "Declined (NO)" : "Pending",
-      "Consent Parent Name": r.media_consent_parent_name ?? r.guardian_name ?? "",
-      "Consent Parent Phone": r.media_consent_parent_phone ?? r.guardian_phone ?? "",
-      "Consent Parent Email": r.media_consent_parent_email ?? "",
-      "Consent Signed Date": r.media_consent_signed_date ?? "",
-      "Ticket Sent": r.ticket_sent ? "Yes" : "No",
-      "Onboarding Sent": r.onboarding_sent ? "Yes" : "No",
-      "Registered At": r.created_at ? new Date(r.created_at).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) : "",
-      "Last Login At": r.last_login_at ? new Date(r.last_login_at).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) : "Never logged in",
-    }))
-
-    const ws = XLSX.utils.json_to_sheet(rows)
-    ws["!cols"] = [
-      { wch: 24 }, // Student Name
-      { wch: 12 }, // Gender
-      { wch: 16 }, // Phone
-      { wch: 26 }, // Email
-      { wch: 22 }, // School
-      { wch: 16 }, // Media Consent
-      { wch: 22 }, // Consent Parent Name
-      { wch: 16 }, // Consent Parent Phone
-      { wch: 24 }, // Consent Parent Email
-      { wch: 14 }, // Consent Signed Date
-      { wch: 12 }, // Ticket Sent
-      { wch: 16 }, // Onboarding Sent
-      { wch: 14 }, // Registered At
-      { wch: 16 }, // Last Login At
-    ]
-
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, "Registrations")
-    XLSX.writeFile(wb, `${cohort.name.replace(/[^a-z0-9]+/gi, "_")}_registrations.xlsx`)
   }
 
   const invalidateCohort = () => {
@@ -657,7 +702,7 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
         counters={[
           {
             label: "Students",
-            value: cohort.capacity != null ? `${registrations.length} / ${cohort.capacity}` : `${registrations.length}`,
+            value: cohort.capacity != null ? `${totalCohortRegs} / ${cohort.capacity}` : `${totalCohortRegs}`,
             onClick: () => { setTab("participants"); setParticipantsSub("students") },
           },
           { label: "Sessions", value: sessions.length, onClick: () => setTab("sessions") },
@@ -982,7 +1027,7 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
                   <p className="text-sm font-semibold text-foreground">
-                    Registrations{registrations.length > 0 ? ` (${registrations.length}${cohort.capacity != null ? ` / ${cohort.capacity}` : ""})` : ""}
+                    Registrations{totalCohortRegs > 0 ? ` (${totalCohortRegs}${cohort.capacity != null ? ` / ${cohort.capacity}` : ""})` : ""}
                   </p>
                   {canEditCohort && (
                     <div className="flex items-center gap-2 flex-wrap">
@@ -1010,7 +1055,7 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
                     </div>
                   )}
                 </div>
-                {registrations.length > 0 && (
+                {(totalCohortRegs > 0 || regSearch || regLoginFilter !== "all" || regConsentFilter !== "all" || regGenderFilter !== "all") && (
                   <div className="flex flex-col sm:flex-row sm:items-center gap-2 mb-2">
                     <div className="relative w-full sm:flex-1 min-w-0">
                       <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
@@ -1071,11 +1116,11 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
                       )}
                       <button
                         onClick={handleExportRegistrations}
-                        disabled={filteredRegistrations.length === 0}
-                        title="Export the rows shown below to an .xlsx file"
+                        disabled={totalFilteredRegs === 0 || exportingRegs}
+                        title="Export all matching registrations to an .xlsx file"
                         className="flex items-center justify-center gap-1.5 h-9 px-3 shrink-0 border border-border rounded-xl text-xs font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-50"
                       >
-                        <FileSpreadsheet size={14} /> Export
+                        <FileSpreadsheet size={14} /> {exportingRegs ? "Exporting..." : "Export"}
                       </button>
                     </div>
                   </div>
@@ -1085,7 +1130,7 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
                     {drawerError}
                   </div>
                 )}
-                {isLoading ? <Spinner /> : registrations.length === 0 ? (
+                {isLoading ? <Spinner /> : totalCohortRegs === 0 && totalFilteredRegs === 0 ? (
                   <EmptyState title="No registrations yet" />
                 ) : filteredRegistrations.length === 0 ? (
                   <EmptyState title={regSearch ? `No registrations match "${regSearch}"` : "No registrations match this filter"} />
@@ -1312,6 +1357,16 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
                     })}
                   </div>
                 )}
+                <PaginationBar
+                  page={regPage}
+                  pageSize={regPageSize}
+                  total={totalFilteredRegs}
+                  totalPages={registrationsPage?.total_pages}
+                  onPageChange={setRegPage}
+                  onPageSizeChange={setRegPageSize}
+                  itemLabel="registrations"
+                  isFetching={regsFetching}
+                />
               </div>
               {showFinancialsAndLogistics && (
                 <Card className="p-4">

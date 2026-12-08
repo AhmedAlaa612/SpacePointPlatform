@@ -42,7 +42,9 @@ import {
   OrgCohortModal,
   type OrgCohortModalEditable,
 } from "@/components/organization/OrgCohortModal"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useToast } from "@/components/ui/toast"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { useAuth } from "@/context/AuthContext"
 import { cn, getErrorMessage } from "@/lib/utils"
 
@@ -118,6 +120,8 @@ export default function OrganizationPrograms() {
   const [search, setSearch] = useState("")
   const [typeFilter, setTypeFilter] = useState("all")
   const [statusFilter, setStatusFilter] = useState("all")
+  const [worklistPage, setWorklistPage] = useState(1)
+  const [worklistPageSize, setWorklistPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [collapsedPrograms, setCollapsedPrograms] = useState<Record<string, boolean>>({})
   const [expandedPastByProg, setExpandedPastByProg] = useState<Record<string, boolean>>({})
 
@@ -535,7 +539,12 @@ export default function OrganizationPrograms() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {worklistCohorts.map(({ cohort, program }) => {
+                  {worklistCohorts
+                    .slice(
+                      (Math.min(worklistPage, Math.max(1, Math.ceil(worklistCohorts.length / worklistPageSize))) - 1) * worklistPageSize,
+                      Math.min(worklistPage, Math.max(1, Math.ceil(worklistCohorts.length / worklistPageSize))) * worklistPageSize,
+                    )
+                    .map(({ cohort, program }) => {
                     const venue = cohort.location_name || cohort.location || "Venue unassigned"
                     const isModeB = cohort.management_mode === "spacepoint"
                     return (
@@ -643,6 +652,17 @@ export default function OrganizationPrograms() {
                   })}
                 </tbody>
               </table>
+              <div className="px-4 py-3 border-t border-border">
+                <PaginationBar
+                  page={Math.min(worklistPage, Math.max(1, Math.ceil(worklistCohorts.length / worklistPageSize)))}
+                  pageSize={worklistPageSize}
+                  total={worklistCohorts.length}
+                  onPageChange={setWorklistPage}
+                  onPageSizeChange={setWorklistPageSize}
+                  itemLabel="cohorts"
+                  className="pt-0"
+                />
+              </div>
             </div>
           )}
         </div>

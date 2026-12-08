@@ -1,6 +1,7 @@
 /** LMS authoring API (LM1-13) — thin wrappers over `/lms/admin/*` (LM1-5) +
  * the video upload route (LM1-6). Types mirror `schemas/lms_admin.py`. */
 import { api } from "@/api/client";
+import type { PaginatedResponse } from "@/types/pagination";
 import type { VideoPlaybackInfo } from "@/components/video/VideoPlayer";
 import type { LmsTableConfig } from "./lms";
 
@@ -890,6 +891,23 @@ export const getCohortProgramProgressApi = (cohortId: string, mode: RosterMode =
   api.get<LmsProgramRosterRow[]>(`/lms/instructor/cohorts/${cohortId}/program-progress`, {
     params: { mode },
   }).then((r) => r.data);
+
+export const getCohortProgramProgressPagedApi = (
+  cohortId: string,
+  params: {
+    mode?: RosterMode;
+    q?: string;
+    sort_by?: "progress_desc" | "progress_asc" | "name_asc" | "name_desc";
+    page?: number;
+    page_size?: number;
+  } = {},
+) =>
+  api
+    .get<PaginatedResponse<LmsProgramRosterRow>>(
+      `/lms/instructor/cohorts/${cohortId}/program-progress/paged`,
+      { params },
+    )
+    .then((r) => r.data);
 export const confirmChecklistItemApi = (cohortId: string, assignmentId: string, itemId: string) =>
   api.post<LmsProgramRosterRow>(
     `/lms/instructor/cohorts/${cohortId}/program-progress/${assignmentId}/items/${itemId}/confirm`, {},
@@ -910,6 +928,23 @@ export const getProgramProgressApi = (lmsProgramId: string, mode: RosterMode = "
   api.get<LmsProgramRosterRow[]>(`/lms/instructor/programs/${lmsProgramId}/progress`, {
     params: { mode },
   }).then((r) => r.data);
+
+export const getProgramProgressPagedApi = (
+  lmsProgramId: string,
+  params: {
+    mode?: RosterMode;
+    q?: string;
+    sort_by?: "progress_desc" | "progress_asc" | "name_asc" | "name_desc";
+    page?: number;
+    page_size?: number;
+  } = {},
+) =>
+  api
+    .get<PaginatedResponse<LmsProgramRosterRow>>(
+      `/lms/instructor/programs/${lmsProgramId}/progress/paged`,
+      { params },
+    )
+    .then((r) => r.data);
 
 export const downloadCohortItemsSubmissionsWorkbookApi = async (
   cohortId: string,
@@ -1076,6 +1111,14 @@ export const searchStaffApi = (params: { role?: string; q?: string; include_stud
 export const listCourseRosterApi = (courseId: string) =>
   api.get<AdminEnrollment[]>(`/lms/admin/courses/${courseId}/roster`).then((r) => r.data);
 
+export const listCourseRosterPagedApi = (
+  courseId: string,
+  params: { q?: string; page?: number; page_size?: number } = {},
+) =>
+  api
+    .get<PaginatedResponse<AdminEnrollment>>(`/lms/admin/courses/${courseId}/roster/paged`, { params })
+    .then((r) => r.data);
+
 export const grantCourseEnrollmentApi = (courseId: string, userId: string) =>
   api.post<AdminEnrollment>(`/lms/admin/courses/${courseId}/enrollments`, { user_id: userId }).then((r) => r.data);
 
@@ -1113,6 +1156,17 @@ export const searchStudentsApi = (
     mode?: "student" | "observer" | "all";
   } = {},
 ) => api.get<StudentSummary[]>("/lms/admin/students", { params }).then((r) => r.data);
+
+export const searchStudentsPagedApi = (
+  params: {
+    q?: string;
+    invite_code?: string;
+    login_status?: "all" | "never" | "has_logged_in";
+    mode?: "student" | "observer" | "all";
+    page?: number;
+    page_size?: number;
+  } = {},
+) => api.get<PaginatedResponse<StudentSummary>>("/lms/admin/students/paged", { params }).then((r) => r.data);
 
 export const updateStudentAccountApi = (userId: string, data: { email: string; full_name?: string }) =>
   api.patch<StudentProfile>(`/lms/admin/students/${userId}/account`, data).then((r) => r.data);

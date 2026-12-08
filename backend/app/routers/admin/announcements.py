@@ -36,6 +36,13 @@ from app.schemas.announcement import (
     TestSendIn,
     TestSendOut,
 )
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PaginatedResponse,
+    build_page,
+    clamp_pagination,
+)
 from app.services import email as email_service
 from app.services import storage
 from app.services.announcements import (
@@ -68,6 +75,36 @@ async def _get_or_404(db: AsyncSession, announcement_id: uuid.UUID) -> Announcem
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Announcement not found")
     return row
+
+
+@router.get("/paged", response_model=PaginatedResponse[AnnouncementOut])
+async def list_announcements_paged(
+    status_filter: Optional[str] = Query(None, alias="status"),
+    search: Optional[str] = Query(None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    stmt = select(Announcement)
+    if status_filter and status_filter != "all":
+        stmt = stmt.where(Announcement.status == status_filter.strip().lower())
+    if search and search.strip():
+        q = f"%{search.strip()}%"
+        stmt = stmt.where(or_(Announcement.title.ilike(q), Announcement.subject.ilike(q)))
+
+    total = int((await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0)
+    rows = (
+        await db.execute(
+            stmt.order_by(Announcement.updated_at.desc(), Announcement.created_at.desc())
+            .offset(offset)
+            .limit(safe_size)
+        )
+    ).scalars().all()
+    counts_map = await get_recipient_counts_map(db, [r.id for r in rows])
+    items = [_to_out(r, counts_map.get(r.id)) for r in rows]
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
 
 
 @router.get("", response_model=list[AnnouncementOut])

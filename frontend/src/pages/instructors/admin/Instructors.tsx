@@ -10,7 +10,9 @@ import {
 } from "@/api/instructors/admin"
 import { downloadUserDocumentsZipApi } from "@/api/admin/users"
 import { UserProfileModal } from "@/components/UserProfileModal"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { Button } from "@/components/ui/button"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { useToast } from "@/components/ui/toast"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState, PageHeader, Spinner, StatusPill } from "@/pages/instructors/components/common"
@@ -441,6 +443,8 @@ export default function InstructorsAdminInstructors() {
   const [docFilter, setDocFilter] = useState<"" | "missing" | "complete">(
     searchDocFilter === "missing" || searchDocFilter === "complete" ? searchDocFilter : ""
   )
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   useEffect(() => {
     if (searchUserId) setProfileUserId(searchUserId)
@@ -496,6 +500,14 @@ export default function InstructorsAdminInstructors() {
 
   const allFilteredIds = useMemo(() => filteredInstructors.map((i) => i.id), [filteredInstructors])
   const isAllSelected = allFilteredIds.length > 0 && allFilteredIds.every((id) => selectedIds.includes(id))
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, cityId, deliverCityId, bankFilter, docFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredInstructors.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedInstructors = filteredInstructors.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   const toggleSelectAll = () => {
     if (isAllSelected) {
@@ -639,7 +651,7 @@ export default function InstructorsAdminInstructors() {
             <span>Showing {filteredInstructors.length} instructors</span>
           </div>
 
-          {filteredInstructors.map((i) => {
+          {pagedInstructors.map((i) => {
             const isSelected = selectedIds.includes(i.id)
             return (
               <div
@@ -752,6 +764,15 @@ export default function InstructorsAdminInstructors() {
               </div>
             )
           })}
+          <PaginationBar
+            page={safePage}
+            pageSize={pageSize}
+            total={filteredInstructors.length}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="instructors"
+          />
         </div>
       )}
 

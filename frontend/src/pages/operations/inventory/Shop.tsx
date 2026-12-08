@@ -1,5 +1,5 @@
-import { useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Clock,
   Columns3,
@@ -26,8 +26,11 @@ import {
   resolveWebsiteAsset,
   shopErrorDetail,
 } from "@/pages/operations/inventory/ShopProductModal"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useToast } from "@/components/ui/toast"
 import { useAuth } from "@/context/AuthContext"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import {
   getLogisticsSettingsApi,
   updateLogisticsSettingsApi,
@@ -36,6 +39,7 @@ import {
   deleteShopItem,
   getShopItems,
   getShopOrders,
+  getShopOrdersPagedApi,
   updateShopItem,
 } from "@/api/shop"
 import type { DeliveryOptionConfig } from "@/types/inventory"
@@ -188,11 +192,17 @@ function CatalogSection({ canManage }: { canManage: boolean }) {
     open: false,
     item: null,
   })
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   const { data: items = [], isLoading, isError } = useQuery({
     queryKey: ["shop-items"],
     queryFn: getShopItems,
   })
+
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedItems = items.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   const togglePublished = useMutation({
     mutationFn: (item: ShopItem) =>
@@ -243,8 +253,9 @@ function CatalogSection({ canManage }: { canManage: boolean }) {
           <p className="text-sm text-muted-foreground">No shop items configured yet.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {items.map((item) => (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {pagedItems.map((item) => (
             <div
               key={item.id}
               className="rounded-[10px] border border-border bg-card overflow-hidden flex flex-col"
@@ -336,7 +347,17 @@ function CatalogSection({ canManage }: { canManage: boolean }) {
               </div>
             </div>
           ))}
-        </div>
+          </div>
+          <PaginationBar
+            page={safePage}
+            pageSize={pageSize}
+            total={items.length}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="products"
+          />
+        </>
       )}
 
       {modal.open && (
@@ -361,17 +382,54 @@ function OrdersSection({
 }) {
   const [viewMode, setViewMode] = useState<"board" | "list">("board")
   const [search, setSearch] = useState("")
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [labelFilter, setLabelFilter] = useState<string>("all")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [selectedOrder, setSelectedOrder] = useState<ShopOrder | null>(null)
   const [manualOpen, setManualOpen] = useState(false)
 
-  const { data: orders = [], isLoading, isError } = useQuery({
-    queryKey: ["shop-orders", search],
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, labelFilter, viewMode])
+
+  const {
+    data: boardOrders = [],
+    isLoading: loadingBoard,
+    isError: errorBoard,
+  } = useQuery({
+    queryKey: ["shop-orders", "board", debouncedSearch],
     queryFn: () =>
       getShopOrders({
-        q: search.trim() || undefined,
+        q: debouncedSearch.trim() || undefined,
       }),
+    enabled: viewMode === "board",
   })
+
+  const {
+    data: pagedData,
+    isLoading: loadingPaged,
+    isFetching: fetchingPaged,
+    isError: errorPaged,
+  } = useQuery({
+    queryKey: ["shop-orders", "list", debouncedSearch, labelFilter, page, pageSize],
+    queryFn: () =>
+      getShopOrdersPagedApi({
+        q: debouncedSearch.trim() || undefined,
+        label: labelFilter === "all" ? undefined : labelFilter,
+        page,
+        page_size: pageSize,
+      }),
+    enabled: viewMode === "list",
+    placeholderData: keepPreviousData,
+  })
+
+  const isLoading = viewMode === "board" ? loadingBoard : loadingPaged && !pagedData
+  const isError = viewMode === "board" ? errorBoard : errorPaged
+  const orders = viewMode === "board" ? boardOrders : (pagedData?.items ?? [])
+  const pageOrders = pagedData?.items ?? []
+  const totalOrders = pagedData?.total ?? 0
+  const totalPages = pagedData?.total_pages ?? 1
 
   if (isLoading) return <Spinner />
   if (isError) {
@@ -388,8 +446,8 @@ function OrdersSection({
 
   const visibleOrders =
     labelFilter === "all"
-      ? orders
-      : orders.filter((o) =>
+      ? boardOrders
+      : boardOrders.filter((o) =>
           (o.labels ?? []).some((l) => l.toLowerCase() === labelFilter.toLowerCase()),
         )
 
@@ -569,7 +627,7 @@ function OrdersSection({
       ) : (
         /* Compact List View */
         <div className="flex flex-col gap-2.5">
-          {visibleOrders.map((o) => {
+          {pageOrders.map((o) => {
             const style = ORDER_STATUS_STYLES[o.status] ?? ORDER_STATUS_STYLES.expired
             const noteCount = (o.internal_notes ?? []).length
             return (
@@ -624,12 +682,23 @@ function OrdersSection({
             )
           })}
 
-          {visibleOrders.length === 0 && (
+          {pageOrders.length === 0 && (
             <div className="rounded-[10px] border border-dashed border-border p-10 text-center">
               <ShoppingCart size={20} className="mx-auto mb-2 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">No orders match this filter.</p>
             </div>
           )}
+
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalOrders}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="orders"
+            isFetching={fetchingPaged}
+          />
         </div>
       )}
 

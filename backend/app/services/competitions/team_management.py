@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,25 +65,109 @@ async def create_empty_team(
     return team
 
 
-async def list_teams_with_members(db: AsyncSession, *, cohort_id: uuid.UUID) -> list[dict]:
-    teams = await teams_for_cohort(db, cohort_id=cohort_id)
+async def _hydrate_teams_with_members(db: AsyncSession, teams: list[Team]) -> list[dict]:
+    if not teams:
+        return []
+    team_ids = [t.id for t in teams]
+    member_links = (
+        await db.execute(
+            select(TeamMember.team_id, TeamMember.user_id)
+            .where(TeamMember.team_id.in_(team_ids))
+        )
+    ).all()
+    user_ids = {uid for _, uid in member_links}
+    users_by_id = {
+        u.id: u
+        for u in (
+            (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all()
+            if user_ids
+            else []
+        )
+    }
+    members_by_team: dict[uuid.UUID, list[User]] = {}
+    for tid, uid in member_links:
+        u = users_by_id.get(uid)
+        if u is not None:
+            members_by_team.setdefault(tid, []).append(u)
+    for mlist in members_by_team.values():
+        mlist.sort(key=lambda u: ((u.full_name or "").lower(), (u.email or "").lower()))
+
     out = []
     for team in teams:
-        member_ids = await team_member_ids(db, team_id=team.id)
-        members = (
-            (await db.execute(select(User).where(User.id.in_(member_ids)))).scalars().all()
-            if member_ids else []
+        members = members_by_team.get(team.id, [])
+        out.append(
+            {
+                "id": team.id,
+                "name": team.name,
+                "cohort_id": team.cohort_id,
+                "member_ids": [m.id for m in members],
+                "member_names": [m.full_name for m in members],
+                "member_emails": [m.email for m in members],
+                "is_observer": getattr(team, "is_observer", False),
+                "join_code": getattr(team, "join_code", None),
+                "roster_team_id": getattr(team, "roster_team_id", None),
+            }
         )
-        out.append({
-            "id": team.id, "name": team.name, "cohort_id": team.cohort_id,
-            "member_ids": [m.id for m in members],
-            "member_names": [m.full_name for m in members],
-            "member_emails": [m.email for m in members],
-            "is_observer": getattr(team, "is_observer", False),
-            "join_code": getattr(team, "join_code", None),
-            "roster_team_id": getattr(team, "roster_team_id", None),
-        })
     return out
+
+
+async def get_team_with_members(db: AsyncSession, *, team_id: uuid.UUID) -> dict:
+    team = await db.get(Team, team_id)
+    if team is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Team not found")
+    return (await _hydrate_teams_with_members(db, [team]))[0]
+
+
+async def list_teams_with_members(db: AsyncSession, *, cohort_id: uuid.UUID) -> list[dict]:
+    teams = list(await teams_for_cohort(db, cohort_id=cohort_id))
+    return await _hydrate_teams_with_members(db, teams)
+
+
+async def list_teams_with_members_paged(
+    db: AsyncSession,
+    *,
+    cohort_id: uuid.UUID,
+    q: str | None = None,
+    team_filter: str = "all",
+    page: int = 1,
+    page_size: int = 20,
+) -> dict:
+    from app.schemas.pagination import build_page, clamp_pagination
+
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    stmt = select(Team).where(Team.cohort_id == cohort_id)
+    if team_filter == "student":
+        stmt = stmt.where(Team.is_observer.is_(False))
+    elif team_filter == "observer":
+        stmt = stmt.where(Team.is_observer.is_(True))
+
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Team.name.ilike(like),
+                Team.roster_team_id.ilike(like),
+                Team.join_code.ilike(like),
+                exists(
+                    select(1)
+                    .select_from(TeamMember)
+                    .join(User, User.id == TeamMember.user_id)
+                    .where(
+                        TeamMember.team_id == Team.id,
+                        or_(User.full_name.ilike(like), User.email.ilike(like)),
+                    )
+                ),
+            )
+        )
+
+    total = int(
+        (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0
+    )
+    page_teams = (
+        await db.execute(stmt.order_by(Team.name).offset(offset).limit(safe_size))
+    ).scalars().all()
+    items = await _hydrate_teams_with_members(db, list(page_teams))
+    return build_page(items, total=total, page=safe_page, page_size=safe_size)
 
 
 async def regenerate_team_code(db: AsyncSession, *, team_id: uuid.UUID) -> Team:

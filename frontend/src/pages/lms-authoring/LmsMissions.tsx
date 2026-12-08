@@ -3,7 +3,9 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { isAxiosError } from "axios"
 import { ChevronRight } from "lucide-react"
+import { PaginationBar } from "@/components/ui/PaginationBar"
 import { PageHeader, EmptyState, Spinner } from "@/components/ui/primitives"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import {
@@ -140,28 +142,56 @@ function ProposalCard({ proposal }: { proposal: MissionProposal }) {
 
 function MissionsTab() {
   const { data: missions = [], isLoading } = useQuery({ queryKey: ["lms-admin-missions"], queryFn: listMissionsAdminFullApi })
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   if (isLoading) return <Spinner />
   if (missions.length === 0) {
     return <EmptyState title="No missions yet" hint="Missions are created via the seed scripts or the intern proposal pipeline." />
   }
+  const totalPages = Math.max(1, Math.ceil(missions.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedMissions = missions.slice((safePage - 1) * pageSize, safePage * pageSize)
   return (
     <div className="flex flex-col gap-2">
-      {missions.map((m) => <MissionRow key={m.id} mission={m} />)}
+      {pagedMissions.map((m) => <MissionRow key={m.id} mission={m} />)}
+      <PaginationBar
+        page={safePage}
+        pageSize={pageSize}
+        total={missions.length}
+        totalPages={totalPages}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel="missions"
+      />
     </div>
   )
 }
 
 function ProposalsTab() {
   const { data: queue = [], isLoading } = useQuery({ queryKey: ["missions-proposals-queue"], queryFn: proposalQueueApi })
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   if (isLoading) return <Spinner />
   if (queue.length === 0) {
     return <EmptyState title="Nothing to review" hint="Intern proposals will show up here once submitted." />
   }
+  const totalPages = Math.max(1, Math.ceil(queue.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedQueue = queue.slice((safePage - 1) * pageSize, safePage * pageSize)
   return (
     <div className="flex flex-col gap-4 max-w-2xl">
-      {queue.map((p) => <ProposalCard key={p.id} proposal={p} />)}
+      {pagedQueue.map((p) => <ProposalCard key={p.id} proposal={p} />)}
+      <PaginationBar
+        page={safePage}
+        pageSize={pageSize}
+        total={queue.length}
+        totalPages={totalPages}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel="proposals"
+      />
     </div>
   )
 }

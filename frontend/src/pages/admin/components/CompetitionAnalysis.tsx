@@ -20,6 +20,8 @@ import {
 import { getAssignmentItemsApi, type LmsAssignmentItemDetail } from "@/api/lms_admin"
 import { AnalysisFunnelWidget } from "@/components/ui/AnalysisFunnelWidget"
 import { Spinner, EmptyState } from "@/components/ui/primitives"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { useToast } from "@/components/ui/toast"
@@ -1547,6 +1549,12 @@ function TeamTable({
   const [sort, setSort] = useState<SortKey>("pct")
   const [expanded, setExpanded] = useState<string | null>(null)
   const [exportingQuiz, setExportingQuiz] = useState(false)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, sort, pageSize, teams.length])
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -1648,17 +1656,27 @@ function TeamTable({
       {rows.length === 0 ? (
         <p className="text-xs text-muted-foreground text-center py-6">No teams match "{search}".</p>
       ) : (
-        <div className="flex flex-col gap-1.5">
-          {rows.map((team) => (
-            <TeamAnalysisCard
-              key={team.team_id}
-              team={team}
-              cohortId={cohortId}
-              isExpanded={expanded === team.team_id}
-              onToggleExpand={() => setExpanded(expanded === team.team_id ? null : team.team_id)}
-            />
-          ))}
-        </div>
+        <>
+          <div className="flex flex-col gap-1.5">
+            {rows.slice((page - 1) * pageSize, page * pageSize).map((team) => (
+              <TeamAnalysisCard
+                key={team.team_id}
+                team={team}
+                cohortId={cohortId}
+                isExpanded={expanded === team.team_id}
+                onToggleExpand={() => setExpanded(expanded === team.team_id ? null : team.team_id)}
+              />
+            ))}
+          </div>
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={rows.length}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="teams"
+          />
+        </>
       )}
     </SectionCard>
   )

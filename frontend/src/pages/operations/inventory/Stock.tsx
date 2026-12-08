@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { AlertTriangle, ArrowLeftRight, Box, Boxes, ChevronDown, ChevronUp, ClipboardList, Clock, FileSpreadsheet, FileText, ImageOff, MapPin, Pencil, Search, Tag } from "lucide-react"
@@ -13,6 +13,8 @@ import {
   getWarehouseCabinsApi,
   getWarehousesApi,
 } from "@/api/inventory"
+import { PaginationBar } from "@/components/ui/PaginationBar"
+import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { useAuth } from "@/context/AuthContext"
 import { Field, Spinner } from "@/pages/admin/components/common"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -44,6 +46,8 @@ export default function Stock() {
   const [onlyUnstocked, setOnlyUnstocked] = useState(false)
   const [onlyBelowExpected, setOnlyBelowExpected] = useState(false)
   const [onlyDamaged, setOnlyDamaged] = useState(false)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [overdueExpanded, setOverdueExpanded] = useState(false)
   const [counting, setCounting] = useState<{ itemId: string; itemName: string } | null>(null)
   const [damaging, setDamaging] = useState<{ itemId: string; itemName: string } | null>(null)
@@ -226,6 +230,14 @@ export default function Stock() {
         return nameA.localeCompare(nameB)
       })
   }, [items, stock, category, subcategory, search, locationId, warehouseId, cabinId, boxId, onlyInStock, onlyOutOfStock, onlyUnstocked, onlyBelowExpected, onlyDamaged])
+
+  useEffect(() => {
+    setPage(1)
+  }, [category, subcategory, search, locationId, warehouseId, cabinId, boxId, onlyInStock, onlyOutOfStock, onlyUnstocked, onlyBelowExpected, onlyDamaged])
+
+  const totalPages = Math.max(1, Math.ceil(cards.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedCards = cards.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   return (
     <div className="flex flex-col gap-6">
@@ -478,8 +490,9 @@ export default function Stock() {
       </div>
 
       {isLoading ? <Spinner /> : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-          {cards.map((card) => {
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+            {pagedCards.map((card) => {
             const item = card.kind === "group" ? card.representative : card.item
             return (
               <StockCard
@@ -514,7 +527,17 @@ export default function Stock() {
               </p>
             </div>
           )}
-        </div>
+          </div>
+          <PaginationBar
+            page={safePage}
+            pageSize={pageSize}
+            total={cards.length}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="items"
+          />
+        </>
       )}
 
       {(counting || addOpen) && (
