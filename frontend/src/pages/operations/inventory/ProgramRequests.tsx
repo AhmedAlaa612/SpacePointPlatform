@@ -1134,7 +1134,7 @@ function ProgramRequestDrawer({
                     </span>
                     <button
                       type="button"
-                      onClick={() => openCommercialDocPdfApi(doc.id, `${doc.doc_number}.pdf`, false)}
+                      onClick={() => openCommercialDocPdfApi({ id: doc.id, docNumber: doc.doc_number })}
                       className="h-7 px-2.5 rounded-[10px] border-[3px] border-border bg-transparent text-foreground text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-muted cursor-pointer"
                     >
                       <Download size={11} /> PDF

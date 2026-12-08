@@ -1335,43 +1335,6 @@ export default function ProcurementPage() {
   )
 }
 
-function SummaryCard({
-  label,
-  count,
-  tone,
-  active,
-  onClick,
-}: {
-  label: string
-  count: number
-  tone: "neutral" | "purple" | "green" | "rose"
-  active: boolean
-  onClick: () => void
-}) {
-  const toneValue = {
-    neutral: "text-foreground",
-    purple: "text-primary",
-    green: "text-green-700 dark:text-green-400",
-    rose: "text-rose-700 dark:text-rose-400",
-  }[tone]
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "rounded-[10px] border p-3.5 text-left flex flex-col gap-1 transition-colors cursor-pointer",
-        active ? "border-primary bg-primary/5" : "border-border bg-card hover:bg-muted/30",
-      )}
-    >
-      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-        {label}
-      </span>
-      <span className={cn("text-2xl font-bold tabular-nums", toneValue)}>{count}</span>
-    </button>
-  )
-}
-
 function ProgressStepper({ detail }: { detail: ProcurementRequestDetail }) {
   const isRejected = detail.status === "rejected" || detail.status === "cancelled"
   const step1Done = true

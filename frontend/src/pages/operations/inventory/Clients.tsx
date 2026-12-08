@@ -940,7 +940,6 @@ export default function ClientsPage() {
         <ManualOrderModal
           initialClient={{
             kind: "individual",
-            id: detail.id,
             contact_id: detail.id,
             organization_id: detail.organization_id,
             name: detail.full_name,

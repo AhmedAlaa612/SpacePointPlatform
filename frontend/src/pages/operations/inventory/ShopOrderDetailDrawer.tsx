@@ -59,7 +59,7 @@ import { useToast } from "@/components/ui/toast"
 import type {
   CommercialDocType,
   DeliveryOptionConfig,
-  LogisticsSimulateOut,
+  LogisticsSimulationResult,
   ProviderRateQuote,
 } from "@/types/inventory"
 import type {
@@ -282,7 +282,7 @@ export function ShopOrderDetailDrawer({
       delivery_option_id: simDeliveryOption,
       is_remote: Boolean(order.is_remote_area),
     })
-      .then((res: LogisticsSimulateOut) => {
+      .then((res: LogisticsSimulationResult) => {
         if (!cancelled) setProviderQuotes(res.provider_quotes ?? [])
       })
       .catch(() => {

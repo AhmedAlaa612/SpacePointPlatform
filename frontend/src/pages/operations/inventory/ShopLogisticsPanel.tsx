@@ -908,7 +908,7 @@ export function ShopLogisticsPanel() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {data.pickup_warehouses.map((wh) => (
+          {(data?.pickup_warehouses ?? []).map((wh) => (
             <PickupWarehouseCard key={wh.id} warehouse={wh} />
           ))}
         </div>
