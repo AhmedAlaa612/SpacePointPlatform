@@ -20,8 +20,8 @@ The Website & Public CMS domain powers SpacePoint's public marketing website (`h
 1. **Live Client-Side Hydration (Immediate — No Rebuild Needed):**
    - `spacepoint.ae` pages include inline hydration scripts and React islands that fetch live data from `https://portal.spacepoint.ae/api/public/*` on page load:
      - Home (`/`): impact counters (`students_count`, `workshops_count`, `partners_count`), FAQ contact email, and 3-tier sponsor/partner marquees (`clients`, `partners`, `supporters`).
-     - Footer & Navbar (all pages): social links (`instagram_url`, `linkedin_url`, `tiktok_url`, `youtube_url`), `contact_email`, `contact_phone`, `location_address`, and store visibility toggle (`store_visible`).
-     - Programs (`/programs`), Resources (`/resources`), Media Coverage (`/media-coverage`), Blog (`/blog`), Shop (`/shop`), Team (`/team`), Ambassadors (`/ambassadors`), Alumni (`/alumni`), and Student Missions (`/student-missions`).
+     - Footer & Navbar (all pages): social links (`instagram_url`, `linkedin_url`, `tiktok_url`, `youtube_url`), `contact_email`, `contact_phone`, `location_address`, and store visibility toggle (`store_visible`, live-toggling `/shop` nav links without requiring a rebuild).
+     - Programs (`/programs`), Resources (`/resources`), Media Coverage (`/media-coverage`), Blog (`/blog`), Shop (`/shop` via `ShopStorefront.tsx` calling `/public/shop/*`), Warranty & Support (`/support` via `SupportPortal.tsx` calling `/public/support/*`), Team (`/team`), Ambassadors (`/ambassadors`), Alumni (`/alumni`), and Student Missions (`/student-missions`).
      - Case Studies (`/case-studies`): the card grid, category filters, hero stats and trusted-partner logos re-render from `GET /public/website/case-studies` + `/public/website/case-studies-header` on page load, so case studies added, edited, reordered or unpublished in the portal appear without a rebuild. The build-time HTML stays as the SEO / first-paint fallback (`case-studies.astro::refreshFromPortal()`).
    - `labs.spacepoint.ae` fetches `GET https://portal.spacepoint.ae/api/public/labs/projects` on load and renders the project grid dynamically.
 2. **Static Site Generation (SSG Fallback at Build Time):**
@@ -66,13 +66,12 @@ All Website CMS and Store management endpoints use `Depends(require_operations)`
 
 ---
 
-## 4. Store & Merchandise (`Shop.tsx`)
+## 4. Ground Station Shop 2.0 & Hardware Support (`/shop`, `/support`, `Shop.tsx`)
 
-Managed at `/admin/shop` and `/operations/inventory/shop` (`frontend/src/pages/admin/Shop.tsx`):
-- **Products (`store_products`):** Name, slug, category, price (`price_aed`), stock quantity, cover + gallery images (`POST /admin/store/upload-image`), sizes/variants, active/featured toggles.
-- **Orders (`store_orders` & `store_order_items`):** Stripe Checkout integration (`POST /public/store/checkout` + Stripe webhook), customer details, shipping address, order status (`pending`, `paid`, `processing`, `shipped`, `delivered`, `cancelled`), fulfilment tracking.
-- **Discount Codes (`discount_codes`):** Percentage or fixed AED discounts, usage limits, expiry dates, active toggle.
-- **Global Store Visibility:** Controlled by `WebsiteConfig.store_visible` (toggled either from `Shop.tsx` header or `WebsiteManagement.tsx` → `FAQs & Config`). When `false`, `/shop` links in `spacepoint.ae` Navbar/Footer are hidden and `/shop` displays a "Store Coming Soon" state.
+Managed at `/admin/shop` and `/operations/inventory/shop` (`frontend/src/pages/operations/inventory/Shop.tsx`, `/operations/inventory/coverage`, and `/operations/inventory/tickets`):
+- **Public Storefront 2.0 (`spacepoint.ae/shop` → `ShopStorefront.tsx`, `ShopProductModal.tsx`, `ShopCartCheckoutDrawer.tsx`):** Consumes `GET /public/shop/products`, `GET /public/shop/pickup-warehouses`, `POST /public/shop/quote-cart`, and `POST /public/shop/checkout`. Supports product types (`item | kit | training`), specs, required customizations, SpacePoint Care+ / Institutional Care+ add-ons, UAE NDD/SDD/Warehouse Pickup/International delivery calculation, and smart routing between Stripe Checkout (`checkout_channel = "stripe"`) and Team Order Requests (`checkout_channel = "team_request"`).
+- **Public Support & Hardware Coverage (`spacepoint.ae/support` → `SupportPortal.tsx`):** Consumes `POST /public/support/lookup`, `POST /public/support/tickets`, `GET/POST /public/support/tickets/{ticket_number}/*` for email-isolated no-login warranty/Care+ checks, order status lookup, support ticket creation, replies, and diagnostic file attachments.
+- **Global Store Visibility:** Controlled by `WebsiteConfig.store_visible` (toggled from `Shop.tsx` header or `WebsiteManagement.tsx` → `FAQs & Config`). When `false`, `Navbar.astro` hides desktop/mobile `/shop` links both at SSR and dynamically in `refreshApplyLinks()`, `/shop` renders a paused-store state linking to `/support` and `/contact`, and `/public/shop/*` endpoints block purchases with `403`.
 
 ---
 

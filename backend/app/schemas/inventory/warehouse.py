@@ -9,6 +9,10 @@ class WarehouseBase(BaseModel):
     address: str | None = None
     notes: str | None = None
     is_active: bool = True
+    pickup_enabled: bool = False
+    pickup_allow_backorder: bool = False
+    pickup_hours: str | None = Field(None, max_length=255)
+    pickup_address: str | None = None
 
 
 class WarehouseCreate(WarehouseBase):
@@ -22,6 +26,10 @@ class WarehouseUpdate(BaseModel):
     address: str | None = None
     notes: str | None = None
     is_active: bool | None = None
+    pickup_enabled: bool | None = None
+    pickup_allow_backorder: bool | None = None
+    pickup_hours: str | None = Field(None, max_length=255)
+    pickup_address: str | None = None
 
 
 # ── Warehouse Boxes ──────────────────────────────────────────────────────────

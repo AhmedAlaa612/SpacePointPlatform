@@ -10,6 +10,8 @@ from datetime import date, datetime, timezone
 import pytest
 from sqlalchemy import func, select
 
+from app.models.inventory.commercial_document import CommercialDocument
+from app.models.inventory.shop_order import ShopOrder
 from app.models.spine.consent import ConsentRecord
 from app.models.spine.contact import Contact, ContactRelationship
 from app.models.spine.contact_role_event import ContactRoleEvent
@@ -204,6 +206,91 @@ async def _seed_registry_row(db, table_name: str, column_name: str, loser_id):
         row = ContactRoleEvent(
             id=uuid.uuid4(), contact_id=loser_id, role="student", action="added",
             source="registration", occurred_at=datetime.now(timezone.utc),
+        )
+    elif table_name == "shop_orders":
+        row = ShopOrder(
+            id=uuid.uuid4(),
+            order_number=f"SP-MRG-{uuid.uuid4().hex[:6].upper()}",
+            customer_name="Test Buyer",
+            customer_email=f"buyer-{uuid.uuid4().hex[:6]}@example.com",
+            total_amount_aed=100,
+            currency="AED",
+            status="paid",
+            contact_id=loser_id,
+        )
+    elif table_name == "commercial_documents":
+        row = CommercialDocument(
+            id=uuid.uuid4(),
+            doc_type="quotation",
+            doc_number=f"SP-QTN-MRG-{uuid.uuid4().hex[:6].upper()}",
+            status="draft",
+            contact_id=loser_id,
+            client_name="Test Buyer",
+            issue_date=date.today(),
+            subtotal_aed=100,
+            vat_amount_aed=5,
+            total_aed=105,
+        )
+    elif table_name == "kits":
+        from app.models.inventory.kit import Kit
+        from app.models.inventory.kit_template import KitTemplate
+        from app.models.inventory.location import Location
+        from app.models.inventory.warehouse import Warehouse
+
+        loc = Location(id=uuid.uuid4(), name=f"Merge Loc {uuid.uuid4().hex[:6]}", country="AE")
+        db.add(loc)
+        await db.flush()
+        wh = Warehouse(
+            id=uuid.uuid4(),
+            location_id=loc.id,
+            name=f"Merge WH {uuid.uuid4().hex[:6]}",
+            code=f"WH-{uuid.uuid4().hex[:4].upper()}",
+        )
+        tpl = KitTemplate(
+            id=uuid.uuid4(),
+            name=f"Merge Tpl {uuid.uuid4().hex[:6]}",
+            code=f"MRG-{uuid.uuid4().hex[:4].upper()}",
+        )
+        db.add_all([wh, tpl])
+        await db.flush()
+        row = Kit(
+            id=uuid.uuid4(),
+            template_id=tpl.id,
+            label=f"SP-MRG-{uuid.uuid4().hex[:6].upper()}",
+            public_token=f"tok-{uuid.uuid4().hex}",
+            status="sold",
+            current_location_id=loc.id,
+            current_warehouse_id=wh.id,
+            sold_to_contact_id=loser_id,
+        )
+    elif table_name == "hardware_coverages":
+        from datetime import timedelta
+        from app.models.inventory.coverage import HardwareCoverage
+
+        today = date.today()
+        row = HardwareCoverage(
+            id=uuid.uuid4(),
+            coverage_number=f"SP-COV-MRG-{uuid.uuid4().hex[:6].upper()}",
+            serial_number=f"SP-SATKIT-{uuid.uuid4().hex[:6].upper()}",
+            product_name="CubeSat Kit",
+            contact_id=loser_id,
+            plan_tier="warranty_only",
+            status="active",
+            purchase_date=today,
+            warranty_expires_at=today + timedelta(days=365),
+            verification_deadline=today + timedelta(days=30),
+        )
+    elif table_name == "support_tickets":
+        from app.models.inventory.support_ticket import SupportTicket
+
+        row = SupportTicket(
+            id=uuid.uuid4(),
+            ticket_number=f"SP-TKT-MRG-{uuid.uuid4().hex[:6].upper()}",
+            public_access_token=uuid.uuid4().hex,
+            subject="Support test",
+            customer_name="Test Buyer",
+            customer_email=f"buyer-{uuid.uuid4().hex[:6]}@example.com",
+            contact_id=loser_id,
         )
     else:
         raise AssertionError(f"no test fixture wired for registry table {table_name!r}")

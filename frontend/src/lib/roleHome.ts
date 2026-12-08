@@ -28,7 +28,7 @@ export function roleHomePath(role: Role | null, orgRole: OrgSandboxRole | null =
     case "facilitator": return "/instructors/facilitator/training";
     case "operations": return "/operations/dashboard";
     case "coo": return "/operations/inventory";
-    case "storekeeper": return "/operations/inventory/stock";
+    case "storekeeper": return "/operations/inventory";
     // Students have no portal home — /learn is theirs. Any other/unset
     // role (intern, leader, null) falls back to the interns landing, same
     // as the index redirect's final `else`.

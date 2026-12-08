@@ -357,6 +357,10 @@ async def _warehouse_out(
         is_active=wh.is_active,
         address=wh.address,
         notes=wh.notes,
+        pickup_enabled=bool(getattr(wh, "pickup_enabled", False)),
+        pickup_allow_backorder=bool(getattr(wh, "pickup_allow_backorder", False)),
+        pickup_hours=getattr(wh, "pickup_hours", None),
+        pickup_address=getattr(wh, "pickup_address", None),
         created_at=wh.created_at,
         location_name=location_name,
         image_url=image_url,
@@ -447,13 +451,27 @@ async def update_warehouse(
     warehouse_id: uuid.UUID,
     body: WarehouseUpdate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    current_user: User = Depends(require_storekeeper),
 ):
     wh = await db.get(Warehouse, warehouse_id)
     if not wh:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Warehouse not found")
 
     changes = body.model_dump(exclude_unset=True)
+    pickup_only_fields = {
+        "pickup_enabled",
+        "pickup_allow_backorder",
+        "pickup_hours",
+        "pickup_address",
+    }
+    roles = set(current_user.role_values or [])
+    is_manager = bool(roles & {"admin", "coo", "operations"})
+    if not is_manager and not set(changes.keys()).issubset(pickup_only_fields):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only operations, COO, or admin can edit warehouse details",
+        )
+
     for k, v in changes.items():
         setattr(wh, k, v)
 
@@ -590,7 +608,7 @@ async def create_warehouse_cabin(
     warehouse_id: uuid.UUID,
     body: WarehouseCabinCreate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     wh = await db.get(Warehouse, warehouse_id)
     if not wh:
@@ -629,7 +647,7 @@ async def update_warehouse_cabin(
     cabin_id: uuid.UUID,
     body: WarehouseCabinUpdate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     cabin = await db.get(WarehouseCabin, cabin_id)
     if not cabin or cabin.warehouse_id != warehouse_id:
@@ -666,7 +684,7 @@ async def delete_warehouse_cabin(
     warehouse_id: uuid.UUID,
     cabin_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     cabin = await db.get(WarehouseCabin, cabin_id)
     if not cabin or cabin.warehouse_id != warehouse_id:
@@ -682,7 +700,7 @@ async def set_cabin_image(
     cabin_id: uuid.UUID,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     cabin = await db.get(WarehouseCabin, cabin_id)
     if not cabin or cabin.warehouse_id != warehouse_id:
@@ -707,7 +725,7 @@ async def remove_cabin_image(
     warehouse_id: uuid.UUID,
     cabin_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     cabin = await db.get(WarehouseCabin, cabin_id)
     if not cabin or cabin.warehouse_id != warehouse_id:
@@ -791,7 +809,7 @@ async def create_warehouse_box(
     warehouse_id: uuid.UUID,
     body: WarehouseBoxCreate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     wh = await db.get(Warehouse, warehouse_id)
     if not wh:
@@ -833,7 +851,7 @@ async def update_warehouse_box(
     box_id: uuid.UUID,
     body: WarehouseBoxUpdate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     box = await db.get(WarehouseBox, box_id)
     if not box or box.warehouse_id != warehouse_id:
@@ -885,7 +903,7 @@ async def delete_warehouse_box(
     warehouse_id: uuid.UUID,
     box_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     box = await db.get(WarehouseBox, box_id)
     if not box or box.warehouse_id != warehouse_id:
@@ -901,7 +919,7 @@ async def set_box_image(
     box_id: uuid.UUID,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     box = await db.get(WarehouseBox, box_id)
     if not box or box.warehouse_id != warehouse_id:
@@ -926,7 +944,7 @@ async def remove_box_image(
     warehouse_id: uuid.UUID,
     box_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     box = await db.get(WarehouseBox, box_id)
     if not box or box.warehouse_id != warehouse_id:
@@ -948,7 +966,7 @@ async def set_box_items(
     box_id: uuid.UUID,
     body: WarehouseBoxItemsIn,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     """Bulk merge/replace items assigned to a specific box."""
     box = await db.get(WarehouseBox, box_id)
@@ -1046,7 +1064,7 @@ async def set_item_cabins(
     item_id: uuid.UUID,
     body: list[ItemCabinAssignmentIn],
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     """Place an item into one or more cabins/boxes in a warehouse.
 
@@ -1412,7 +1430,7 @@ async def _require_known_subcategory(db: AsyncSession, category: str, subcategor
 async def create_item(
     body: ItemCreate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     clash = (await db.execute(select(Item.id).where(func.lower(Item.name) == body.name.lower()))).first()
     if clash:
@@ -1440,7 +1458,7 @@ async def set_item_image(
     item_id: uuid.UUID,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     """Optional photo shown to instructors picking this item off the shelf
     (B3) — same bucket/path pattern as session materials, just a different
@@ -1466,7 +1484,7 @@ async def set_item_image(
 async def remove_item_image(
     item_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     item = await db.get(Item, item_id)
     if item is None:
@@ -1485,7 +1503,7 @@ async def set_item_datasheet(
     item_id: uuid.UUID,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     """Optional PDF datasheet for this item (e.g. electrical/mechanical pinouts).
     Replaces any existing datasheet.
@@ -1509,7 +1527,7 @@ async def set_item_datasheet(
 async def remove_item_datasheet(
     item_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     item = await db.get(Item, item_id)
     if item is None:
@@ -1527,7 +1545,7 @@ async def update_item(
     item_id: uuid.UUID,
     body: ItemUpdate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_inventory_manage),
+    _: User = Depends(require_storekeeper),
 ):
     item = await db.get(Item, item_id)
     if item is None:

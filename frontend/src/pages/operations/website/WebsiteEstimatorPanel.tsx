@@ -1,9 +1,9 @@
 import { useState } from "react"
+import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  FileDown,
+  ArrowUpRight,
   Plus,
-  Search,
   Trash2,
   X,
 } from "lucide-react"
@@ -12,34 +12,22 @@ import {
   createEstimatorProgram,
   deleteAudienceGroup,
   deleteEstimatorProgram,
-  downloadEstimatorRequestPdf,
   getEstimatorAnalytics,
   listAudienceGroups,
   listEstimatorPrograms,
-  listEstimatorRequests,
   updateAudienceGroup,
   updateCaseStudyMapping,
   updateEstimatorProgram,
-  updateEstimatorRequest,
   type AudienceGoal,
   type AudienceGroupCreate,
   type EstimatorProgramCreate,
-  type EstimatorRequestItem,
   type WebsiteAudienceGroup,
   type WebsiteEstimatorProgram,
 } from "@/api/websiteEstimator"
 import { getWebsiteCaseStudies, type WebsiteCaseStudy } from "@/api/websiteCaseStudies"
 import { useToast } from "@/components/ui/toast"
 
-type SubTab = "requests" | "analytics" | "audiences" | "programs" | "case-studies"
-
-const REQUEST_STATUSES = [
-  { value: "new", label: "New" },
-  { value: "proposal_sent", label: "Proposal Sent" },
-  { value: "call_booked", label: "Call Booked" },
-  { value: "won", label: "Won" },
-  { value: "lost", label: "Lost" },
-]
+type SubTab = "analytics" | "audiences" | "programs" | "case-studies"
 
 const inputCls =
   "h-10 px-3 bg-background border border-border rounded-[10px] text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
@@ -47,39 +35,24 @@ const inputCls =
 const selectCls =
   "!w-auto shrink-0 h-9 px-3 bg-background border border-border rounded-[10px] text-sm text-foreground focus:outline-none focus:border-primary"
 
-function StatusBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    new: "bg-muted text-foreground border-border",
-    proposal_sent: "bg-primary/15 text-primary border-primary/30",
-    call_booked: "bg-primary text-primary-foreground border-primary",
-    won: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30",
-    lost: "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30",
-  }
-  const label = REQUEST_STATUSES.find((s) => s.value === status)?.label ?? status
-  return (
-    <span
-      className={`inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-[10px] border ${
-        styles[status] || styles.new
-      }`}
-    >
-      {label}
-    </span>
-  )
-}
-
 export function WebsiteEstimatorPanel() {
-  const [subTab, setSubTab] = useState<SubTab>("requests")
+  const [subTab, setSubTab] = useState<SubTab>("analytics")
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
-        <h2 className="text-xl font-bold text-foreground">
-          Program Estimator &amp; Requests
-        </h2>
+        <div className="flex items-center gap-3 flex-wrap">
+          <h2 className="text-xl font-bold text-foreground">Program Estimator</h2>
+          <Link
+            to="/operations/sales/program-requests"
+            className="inline-flex items-center gap-1 h-8 px-3 rounded-[10px] border-[3px] border-primary/60 bg-transparent text-primary text-xs font-bold hover:bg-primary/10"
+          >
+            Open Program Requests <ArrowUpRight size={13} />
+          </Link>
+        </div>
         <div className="flex flex-wrap gap-2">
           {(
             [
-              ["requests", "Requests"],
               ["analytics", "Analytics"],
               ["audiences", "Audience Groups"],
               ["programs", "Programs & Ladders"],
@@ -90,7 +63,7 @@ export function WebsiteEstimatorPanel() {
               key={id}
               type="button"
               onClick={() => setSubTab(id)}
-              className={`px-4 py-2 text-sm font-semibold rounded-[10px] transition ${
+              className={`px-4 py-2 text-sm font-semibold rounded-[10px] transition cursor-pointer ${
                 subTab === id
                   ? "bg-primary text-primary-foreground"
                   : "border border-border bg-card text-foreground hover:opacity-80"
@@ -102,7 +75,6 @@ export function WebsiteEstimatorPanel() {
         </div>
       </div>
 
-      {subTab === "requests" && <RequestsTab />}
       {subTab === "analytics" && <AnalyticsTab />}
       {subTab === "audiences" && <AudienceGroupsTab />}
       {subTab === "programs" && <ProgramsAndLaddersTab />}
@@ -317,331 +289,6 @@ function AnalyticsTab() {
           </table>
         )}
       </div>
-    </div>
-  )
-}
-
-function RequestsTab() {
-  const qc = useQueryClient()
-  const toast = useToast()
-
-  const [search, setSearch] = useState("")
-  const [statusFilter, setStatusFilter] = useState("")
-  const [modeFilter, setModeFilter] = useState("")
-  const [audienceFilter, setAudienceFilter] = useState("")
-  const [selected, setSelected] = useState<EstimatorRequestItem | null>(null)
-  const [notesDraft, setNotesDraft] = useState("")
-
-  const audiencesQ = useQuery({
-    queryKey: ["estimator-audiences"],
-    queryFn: listAudienceGroups,
-  })
-
-  const requestsQ = useQuery({
-    queryKey: ["estimator-requests", statusFilter, modeFilter, audienceFilter, search],
-    queryFn: () =>
-      listEstimatorRequests({
-        status: statusFilter || undefined,
-        request_mode: modeFilter || undefined,
-        audience_slug: audienceFilter || undefined,
-        search: search.trim() || undefined,
-      }),
-  })
-
-  const updateReq = useMutation({
-    mutationFn: ({ id, status, admin_notes }: { id: string; status?: string; admin_notes?: string }) =>
-      updateEstimatorRequest(id, { status, admin_notes }),
-    onSuccess: (updated) => {
-      qc.invalidateQueries({ queryKey: ["estimator-requests"] })
-      setSelected(updated)
-      toast.success("Request updated")
-    },
-    onError: () => toast.error("Failed to update request"),
-  })
-
-  const requests = requestsQ.data ?? []
-
-  return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-base font-semibold text-foreground">
-            Submitted Requests
-          </h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search organization, name, reference..."
-                className="h-9 pl-9 pr-3 w-64 bg-background border border-border rounded-[10px] text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
-              />
-            </div>
-            <select
-              value={modeFilter}
-              onChange={(e) => setModeFilter(e.target.value)}
-              className="!w-36 shrink-0 h-9 px-3 bg-background border border-border rounded-[10px] text-sm text-foreground focus:outline-none focus:border-primary"
-            >
-              <option value="">All types</option>
-              <option value="proposal">Proposal</option>
-              <option value="call">15-Min Call</option>
-            </select>
-            <select
-              value={audienceFilter}
-              onChange={(e) => setAudienceFilter(e.target.value)}
-              className="!w-48 shrink-0 h-9 px-3 bg-background border border-border rounded-[10px] text-sm text-foreground focus:outline-none focus:border-primary"
-            >
-              <option value="">All audiences</option>
-              {(audiencesQ.data ?? []).map((a) => (
-                <option key={a.slug} value={a.slug}>
-                  {a.title}
-                </option>
-              ))}
-            </select>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="!w-40 shrink-0 h-9 px-3 bg-background border border-border rounded-[10px] text-sm text-foreground focus:outline-none focus:border-primary"
-            >
-              <option value="">All statuses</option>
-              {REQUEST_STATUSES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {requestsQ.isLoading ? (
-          <div className="bg-card border border-border rounded-[10px] p-8 text-center text-sm text-muted-foreground">
-            Loading estimator requests...
-          </div>
-        ) : requests.length === 0 ? (
-          <div className="bg-card border border-border rounded-[10px] p-8 text-center text-sm text-muted-foreground">
-            No estimator requests match your filters.
-          </div>
-        ) : (
-          <div className="bg-card border border-border rounded-[10px] overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-muted/50 text-xs font-semibold uppercase tracking-wide text-muted-foreground border-b border-border">
-                <tr>
-                  <th className="px-4 py-3">Reference</th>
-                  <th className="px-4 py-3">Organization / Contact</th>
-                  <th className="px-4 py-3">Type</th>
-                  <th className="px-4 py-3">Audience &amp; Program</th>
-                  <th className="px-4 py-3">Participants</th>
-                  <th className="px-4 py-3">Estimate</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {requests.map((r) => (
-                  <tr key={r.id} className="hover:bg-primary/5">
-                    <td className="px-4 py-3 font-mono text-xs font-semibold text-primary">
-                      {r.reference_code || r.id.slice(0, 8)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-foreground">
-                        {r.organization_name || r.contact_name || "—"}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {r.contact_name ? `${r.contact_name} ` : ""}
-                        {r.email}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`px-2.5 py-1 text-xs font-semibold rounded-[10px] border ${
-                          r.request_mode === "call"
-                            ? "bg-muted text-foreground border-border"
-                            : "bg-primary/15 text-primary border-primary/30"
-                        }`}
-                      >
-                        {r.request_mode === "call" ? "15-Min Call" : "Proposal"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-foreground">{r.program_name || "—"}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {r.audience_label || r.audience_slug || "—"}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-foreground">
-                      {r.participants ?? "—"} ({r.cohorts ?? 1} cohorts)
-                    </td>
-                    <td className="px-4 py-3 font-semibold text-foreground">
-                      {r.estimated_total_aed
-                        ? `AED ${r.estimated_total_aed.toLocaleString()}`
-                        : "Custom quote"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={r.status} />
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelected(r)
-                            setNotesDraft(r.admin_notes || "")
-                          }}
-                          className="px-3 py-1.5 text-xs font-semibold rounded-[10px] border border-border bg-background text-foreground hover:opacity-80"
-                        >
-                          Inspect
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            downloadEstimatorRequestPdf(
-                              r.id,
-                              `${r.reference_code || "estimate"}.pdf`
-                            )
-                          }
-                          className="px-2.5 py-1.5 text-xs font-semibold rounded-[10px] bg-primary text-primary-foreground hover:bg-primary/90 inline-flex items-center gap-1"
-                        >
-                          <FileDown size={13} />
-                          PDF
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {selected && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-[10px] max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 flex flex-col gap-5">
-            <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
-              <div>
-                <p className="font-mono text-xs font-semibold text-primary">
-                  {selected.reference_code || selected.id}
-                </p>
-                <h4 className="text-lg font-bold text-foreground mt-0.5">
-                  {selected.organization_name || selected.contact_name || selected.email}
-                </h4>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                className="p-2 rounded-[10px] border border-border text-muted-foreground hover:text-foreground"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-              <div>
-                <span className="text-xs font-semibold uppercase text-muted-foreground">Contact</span>
-                <p className="font-semibold text-foreground">{selected.contact_name || "—"}</p>
-                <p className="text-foreground">{selected.email}</p>
-                <p className="text-foreground">{selected.phone || "—"}</p>
-              </div>
-              <div>
-                <span className="text-xs font-semibold uppercase text-muted-foreground">Program</span>
-                <p className="font-semibold text-foreground">{selected.program_name || "—"}</p>
-                <p className="text-foreground">{selected.audience_label || "—"}</p>
-                <p className="text-muted-foreground">{selected.goal_text || "—"}</p>
-              </div>
-              <div>
-                <span className="text-xs font-semibold uppercase text-muted-foreground">Scope</span>
-                <p className="text-foreground">Participants: {selected.participants ?? "—"}</p>
-                <p className="text-foreground">Cohorts: {selected.cohorts ?? 1}</p>
-                <p className="text-foreground">Age Group: {selected.age_group || "—"}</p>
-                <p className="text-foreground">Language: {selected.language || "—"}</p>
-              </div>
-              <div>
-                <span className="text-xs font-semibold uppercase text-muted-foreground">
-                  Delivery &amp; Estimate
-                </span>
-                <p className="text-foreground">Location: {selected.location_pref || "—"}</p>
-                <p className="text-foreground">Start: {selected.preferred_start || "Flexible"}</p>
-                <p className="text-foreground">Schedule: {selected.schedule_pref || "—"}</p>
-                <p className="font-bold text-primary">
-                  {selected.estimated_total_aed
-                    ? `AED ${selected.estimated_total_aed.toLocaleString()} (excl. VAT)`
-                    : "Custom quote"}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-3 border-t border-border pt-4">
-              <label className="text-xs font-semibold uppercase text-muted-foreground">
-                Pipeline Status
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {REQUEST_STATUSES.map((s) => (
-                  <button
-                    key={s.value}
-                    type="button"
-                    onClick={() =>
-                      updateReq.mutate({
-                        id: selected.id,
-                        status: s.value,
-                        admin_notes: notesDraft,
-                      })
-                    }
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-[10px] ${
-                      selected.status === s.value
-                        ? "bg-primary text-primary-foreground"
-                        : "border border-border bg-background text-foreground hover:opacity-80"
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-
-              <label className="text-xs font-semibold uppercase text-muted-foreground mt-2">
-                Internal Notes
-              </label>
-              <textarea
-                rows={3}
-                value={notesDraft}
-                onChange={(e) => setNotesDraft(e.target.value)}
-                className="w-full p-3 bg-background border border-border rounded-[10px] text-sm text-foreground focus:outline-none focus:border-primary"
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    downloadEstimatorRequestPdf(
-                      selected.id,
-                      `${selected.reference_code || "estimate"}.pdf`
-                    )
-                  }
-                  className="px-4 py-2 text-sm font-semibold rounded-[10px] border border-border text-foreground hover:opacity-80 inline-flex items-center gap-2"
-                >
-                  <FileDown size={15} />
-                  Download Request PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateReq.mutate({
-                      id: selected.id,
-                      status: selected.status,
-                      admin_notes: notesDraft,
-                    })
-                  }
-                  disabled={updateReq.isPending}
-                  className="px-5 py-2 text-sm font-semibold rounded-[10px] bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                >
-                  Save Notes
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

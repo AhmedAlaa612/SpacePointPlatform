@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.db.base import Base
@@ -44,6 +44,10 @@ class WebsiteLead(Base):
     status = Column(String(32), nullable=False, default="new")
 
     # Program Estimator fields (nullable for legacy newsletter leads)
+    contact_id = Column(
+        UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    labels = Column(JSONB, nullable=False, default=list, server_default="[]")
     reference_code = Column(String(32), nullable=True, unique=True, index=True)
     request_mode = Column(String(32), nullable=True)  # proposal | call
     contact_name = Column(String(255), nullable=True)

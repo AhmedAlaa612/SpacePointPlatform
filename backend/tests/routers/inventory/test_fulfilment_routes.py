@@ -217,6 +217,6 @@ async def test_a_storekeeper_can_load_every_page_their_sidebar_offers(client, db
     # the actual, permanent boundary is create/edit/delete, not visibility.
     still_shut = [
         await client.post("/inventory/locations", headers=_headers(keeper),
-                          json={"name": "Sneaky"}),
+                          json={"name": "Sneaky", "city_id": str(uuid.uuid4())}),
     ]
     assert [r.status_code for r in still_shut] == [403] * 1

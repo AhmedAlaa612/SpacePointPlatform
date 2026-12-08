@@ -39,6 +39,10 @@ def _uploads_dir() -> Path:
     return d
 
 
+def _public_logos_dir() -> Path:
+    return (Path(__file__).resolve().parent.parent / "static" / "public_logos").resolve()
+
+
 async def _get_or_seed(db: AsyncSession) -> WebsiteConfig:
     row = (await db.execute(select(WebsiteConfig).where(WebsiteConfig.id == 1))).scalars().first()
     if row is None:
@@ -170,6 +174,27 @@ async def serve_website_upload(filename: str):
         headers={
             "Access-Control-Allow-Origin": "*",
             "Cache-Control": "public, max-age=31536000, immutable",
+        },
+    )
+
+
+@router.get("/logos/{filename}")
+async def serve_public_logo(filename: str):
+    """Serve bundled public carrier/partner logos from app/static/public_logos."""
+    if "/" in filename or "\\" in filename or filename in (".", ".."):
+        raise HTTPException(status_code=404, detail="Logo not found")
+    logos_root = _public_logos_dir()
+    target = (logos_root / filename).resolve()
+    if not target.is_relative_to(logos_root) or not target.is_file():
+        raise HTTPException(status_code=404, detail="Logo not found")
+
+    media_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+    return FileResponse(
+        path=target,
+        media_type=media_type,
+        headers={
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "public, max-age=86400",
         },
     )
 

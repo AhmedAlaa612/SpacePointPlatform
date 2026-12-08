@@ -62,6 +62,8 @@ class Contact(Base):
     nationality = Column(String(64), nullable=True)
     # External student ID or university ID number (e.g. from roster import)
     student_id = Column(String(100), nullable=True)
+    trn = Column(String(32), nullable=True)
+    billing_address = Column(Text, nullable=True)
 
     owner_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     organization_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True)
@@ -75,6 +77,7 @@ class Contact(Base):
     )
 
     merged_into_id = Column(UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True)
+    client_deleted_at = Column(DateTime(timezone=True), nullable=True)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(

@@ -8,27 +8,36 @@ import {
   CheckCircle2,
   ExternalLink,
   Pencil,
+  ShieldCheck,
+  ShoppingBag,
   UserPlus,
   X,
 } from "lucide-react"
 import type { KitStatus } from "@/types/inventory"
 import {
+  getCoverageTiersApi,
   getHoldersApi,
   getKitApi,
   getKitHistoryApi,
   getLocationsApi,
   getWarehousesApi,
   moveKitApi,
+  sellKitApi,
   updateKitApi,
 } from "@/api/inventory"
 import { Field, Modal, ModalActions, Spinner } from "@/pages/admin/components/common"
+import {
+  ClientPickerField,
+  type ClientPickerSelection,
+} from "@/components/inventory/ClientPickerField"
 import { KitQrCode } from "@/components/ui/KitQrCode"
 import { LocationModal } from "@/pages/operations/inventory/LocationModal"
 import { KitSessionsCalendar } from "@/pages/operations/inventory/KitSessionsCalendar"
 import { useAuth } from "@/context/AuthContext"
+import { useToast } from "@/components/ui/toast"
 
 
-const STATUSES: KitStatus[] = ["working", "damaged", "retired", "lost"]
+const STATUSES: KitStatus[] = ["working", "damaged", "retired", "lost", "sold"]
 
 const REASON_LABEL: Record<string, string> = {
   issue: "Handed out",
@@ -51,6 +60,7 @@ export function KitModal({ kitId, onClose }: KitModalProps) {
   const { activeRole, isAdmin } = useAuth()
   const canManage = activeRole !== "storekeeper"
   const [moveAction, setMoveAction] = useState<"warehouse" | "person" | null>(null)
+  const [sellOpen, setSellOpen] = useState(false)
   const [selectedLocationId, setSelectedLocationId] = useState<string | null>(null)
   const [isEditingLabel, setIsEditingLabel] = useState(false)
   const [labelValue, setLabelValue] = useState("")
@@ -259,7 +269,14 @@ export function KitModal({ kitId, onClose }: KitModalProps) {
                   {canManage ? (
                     <select
                       value={kit.status}
-                      onChange={(e) => statusMutation.mutate({ id: kitId, status: e.target.value as KitStatus })}
+                      onChange={(e) => {
+                        const next = e.target.value as KitStatus
+                        if (next === "sold") {
+                          setSellOpen(true)
+                        } else {
+                          statusMutation.mutate({ id: kitId, status: next })
+                        }
+                      }}
                       className="h-8 px-2.5 border border-border bg-background text-foreground rounded-lg text-xs font-medium cursor-pointer capitalize w-fit shrink-0"
                     >
                       {STATUSES.map((s) => (
@@ -272,24 +289,64 @@ export function KitModal({ kitId, onClose }: KitModalProps) {
                     </span>
                   )}
                 </div>
+
+                {(kit.status === "sold" || kit.sold_to_contact_name || kit.coverage_number) && (
+                  <div className="rounded-[10px] border border-primary/40 bg-primary/5 p-3 flex flex-col gap-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-bold uppercase tracking-wider text-primary inline-flex items-center gap-1.5">
+                        <ShoppingBag size={12} /> Sold Kit Ownership
+                      </span>
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={() => setSellOpen(true)}
+                          className="text-primary hover:underline font-semibold cursor-pointer"
+                        >
+                          Update Client / Coverage
+                        </button>
+                      )}
+                    </div>
+                    {kit.sold_to_contact_name && (
+                      <div className="text-foreground">
+                        Client: <span className="font-semibold">{kit.sold_to_contact_name}</span>
+                      </div>
+                    )}
+                    {kit.coverage_number && (
+                      <div className="inline-flex items-center gap-1.5 text-foreground">
+                        <ShieldCheck size={13} className="text-primary shrink-0" />
+                        <span className="font-mono font-bold">{kit.coverage_number}</span>
+                        <span className="capitalize text-muted-foreground">
+                          ({(kit.coverage_plan_tier || "").replace(/_/g, " ")})
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {/* Change Holder Buttons */}
+              {/* Change Holder & Sell Buttons */}
               {canManage && (
                 <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-border">
                   <button
                     type="button"
                     onClick={() => setMoveAction("warehouse")}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 border border-border text-foreground text-xs font-semibold rounded-xl hover:bg-muted transition-colors whitespace-nowrap cursor-pointer"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 border border-border text-foreground text-xs font-semibold rounded-[10px] hover:bg-muted transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <Building2 size={14} /> Move to warehouse
                   </button>
                   <button
                     type="button"
                     onClick={() => setMoveAction("person")}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:opacity-90 transition-colors whitespace-nowrap cursor-pointer"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 bg-primary text-primary-foreground text-xs font-semibold rounded-[10px] hover:opacity-90 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <UserPlus size={14} /> Assign to a person
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSellOpen(true)}
+                    className="inline-flex items-center justify-center gap-1.5 h-9 px-3 border-[3px] border-primary/60 bg-transparent text-primary text-xs font-semibold rounded-[10px] hover:bg-primary/10 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <ShoppingBag size={14} /> {kit.status === "sold" ? "Edit Sale / Coverage" : "Mark Sold"}
                   </button>
                 </div>
               )}
@@ -375,6 +432,17 @@ export function KitModal({ kitId, onClose }: KitModalProps) {
             />
           )}
 
+          {sellOpen && (
+            <SellKitModal
+              kitId={kitId}
+              kitLabel={kit.label}
+              initialContactId={kit.sold_to_contact_id ?? null}
+              initialContactName={kit.sold_to_contact_name ?? null}
+              initialPlanTier={kit.coverage_plan_tier ?? "warranty_only"}
+              onClose={() => setSellOpen(false)}
+            />
+          )}
+
           {selectedLocationId && (
             <LocationModal
               locationId={selectedLocationId}
@@ -383,6 +451,123 @@ export function KitModal({ kitId, onClose }: KitModalProps) {
           )}
         </div>
       )}
+    </Modal>
+  )
+}
+
+function SellKitModal({
+  kitId,
+  kitLabel,
+  initialContactId,
+  initialContactName,
+  initialPlanTier,
+  onClose,
+}: {
+  kitId: string
+  kitLabel: string
+  initialContactId: string | null
+  initialContactName: string | null
+  initialPlanTier: string
+  onClose: () => void
+}) {
+  const qc = useQueryClient()
+  const toast = useToast()
+
+  const { data: tiersCfg } = useQuery({
+    queryKey: ["inv-coverage-tiers"],
+    queryFn: getCoverageTiersApi,
+  })
+  const tiers = tiersCfg?.tiers ?? []
+
+  const [selectedClient, setSelectedClient] = useState<ClientPickerSelection | null>(() =>
+    initialContactId
+      ? {
+          kind: "individual",
+          contact_id: initialContactId,
+          organization_id: null,
+          name: initialContactName || "Client",
+          email: null,
+          phone: null,
+          organization_name: null,
+          trn: null,
+        }
+      : null,
+  )
+  const [planTier, setPlanTier] = useState<string>(initialPlanTier || "warranty_only")
+  const [notes, setNotes] = useState("")
+  const [error, setError] = useState("")
+
+  const mut = useMutation({
+    mutationFn: () => {
+      if (!selectedClient?.contact_id) throw new Error("Select or add a client")
+      return sellKitApi({
+        id: kitId,
+        contact_id: selectedClient.contact_id,
+        organization_id: selectedClient.organization_id ?? null,
+        plan_tier: planTier === "none" ? null : planTier,
+        notes: notes.trim() || null,
+      })
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["inv-kit", kitId] })
+      qc.invalidateQueries({ queryKey: ["inv-kits"] })
+      qc.invalidateQueries({ queryKey: ["inv-coverages"] })
+      qc.invalidateQueries({ queryKey: ["inv-kit-history", kitId] })
+      toast.success(`Marked ${kitLabel} as sold`)
+      onClose()
+    },
+    onError: (e: any) => {
+      setError(e?.response?.data?.detail || e?.message || "Could not mark kit as sold")
+    },
+  })
+
+  return (
+    <Modal title={`Mark ${kitLabel} as Sold`} onClose={onClose} maxWidth="sm:max-w-lg max-w-lg">
+      <div className="flex flex-col gap-4">
+        <ClientPickerField
+          label="Assign to Client *"
+          selected={selectedClient}
+          onSelect={setSelectedClient}
+        />
+
+        <Field label="Hardware Coverage / Care+">
+          <select
+            value={planTier}
+            onChange={(e) => setPlanTier(e.target.value)}
+            className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-[10px] text-sm"
+          >
+            <option value="none">No coverage</option>
+            {tiers.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        <Field label="Notes">
+          <textarea
+            rows={2}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Sale details, invoice reference, or notes"
+            className="w-full px-3 py-2 border border-border bg-background text-foreground rounded-[10px] text-sm"
+          />
+        </Field>
+
+        {error && <p className="text-xs text-rose-700 dark:text-rose-400">{error}</p>}
+
+        <ModalActions
+          onCancel={onClose}
+          onConfirm={() => {
+            setError("")
+            mut.mutate()
+          }}
+          loading={mut.isPending}
+          disabled={!selectedClient?.contact_id}
+          label="Save Sale & Coverage"
+        />
+      </div>
     </Modal>
   )
 }

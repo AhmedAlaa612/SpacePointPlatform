@@ -40,6 +40,9 @@ class NewsletterUpdate(BaseModel):
 
 class LeadOut(BaseModel):
     id: UUID
+    contact_id: Optional[UUID] = None
+    labels: list[str] = Field(default_factory=list)
+    document_count: int = 0
     email: str
     lead_type: str
     status: str

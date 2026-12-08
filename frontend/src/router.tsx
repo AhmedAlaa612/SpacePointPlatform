@@ -124,7 +124,13 @@ import InventoryStock from "@/pages/operations/inventory/Stock";
 import InventoryWarehouses from "@/pages/operations/inventory/Warehouses";
 import InventoryCatalog from "@/pages/operations/inventory/Catalog";
 import InventoryFulfilment from "@/pages/operations/inventory/Fulfilment";
+import InventoryProcurement from "@/pages/operations/inventory/Procurement";
+import InventoryClients from "@/pages/operations/inventory/Clients";
+import InventoryCommercialDocs from "@/pages/operations/inventory/CommercialDocs";
+import InventoryCoverage from "@/pages/operations/inventory/Coverage";
+import InventorySupportTickets from "@/pages/operations/inventory/SupportTickets";
 import InventoryShop from "@/pages/operations/inventory/Shop";
+import SalesProgramRequests from "@/pages/operations/inventory/ProgramRequests";
 import DeliverySettings from "@/pages/operations/DeliverySettings";
 import GroundStationDevices from "@/pages/operations/GroundStationDevices";
 import TestAccounts from "@/pages/operations/TestAccounts";
@@ -913,6 +919,13 @@ const operationsRoutes = [
   createRoute({ getParentRoute: po, path: "/calendar", component: SessionsCalendar }),
   createRoute({ getParentRoute: po, path: "/profile", component: SharedProfile }),
   // Inventory (I1-4)
+  createRoute({
+    getParentRoute: po,
+    path: "/inventory/dashboard",
+    beforeLoad: () => {
+      throw redirect({ to: "/operations/inventory" });
+    },
+  }),
   createRoute({ getParentRoute: po, path: "/inventory", component: InventoryKits }),
   createRoute({ getParentRoute: po, path: "/inventory/kits/$kitId", component: InventoryKitDetail }),
   createRoute({ getParentRoute: po, path: "/inventory/locations/$locationId", component: InventoryLocationDetail }),
@@ -920,7 +933,45 @@ const operationsRoutes = [
   createRoute({ getParentRoute: po, path: "/inventory/warehouses", component: InventoryWarehouses }),
   createRoute({ getParentRoute: po, path: "/inventory/catalog", component: InventoryCatalog }),
   createRoute({ getParentRoute: po, path: "/inventory/fulfilment", component: InventoryFulfilment }),
+  createRoute({ getParentRoute: po, path: "/inventory/procurement", component: InventoryProcurement }),
+  createRoute({
+    getParentRoute: po,
+    path: "/inventory/vendors",
+    component: () => <InventoryCatalog initialTab="vendors" />,
+  }),
+  createRoute({
+    getParentRoute: po,
+    path: "/inventory/clients",
+    beforeLoad: () => {
+      if (localStorage.getItem("active_role") === "storekeeper") {
+        throw redirect({ to: "/operations/inventory" });
+      }
+    },
+    component: InventoryClients,
+  }),
+  createRoute({
+    getParentRoute: po,
+    path: "/inventory/commercial-docs",
+    beforeLoad: () => {
+      if (localStorage.getItem("active_role") === "storekeeper") {
+        throw redirect({ to: "/operations/inventory" });
+      }
+    },
+    component: InventoryCommercialDocs,
+  }),
+  createRoute({ getParentRoute: po, path: "/inventory/coverage", component: InventoryCoverage }),
+  createRoute({ getParentRoute: po, path: "/inventory/tickets", component: InventorySupportTickets }),
   createRoute({ getParentRoute: po, path: "/inventory/shop", component: InventoryShop }),
+  createRoute({
+    getParentRoute: po,
+    path: "/sales/program-requests",
+    beforeLoad: () => {
+      if (localStorage.getItem("active_role") === "storekeeper") {
+        throw redirect({ to: "/operations/inventory" });
+      }
+    },
+    component: SalesProgramRequests,
+  }),
   createRoute({ getParentRoute: po, path: "/delivery-settings", component: DeliverySettings }),
   createRoute({ getParentRoute: po, path: "/ground-station-devices", component: GroundStationDevices }),
   createRoute({ getParentRoute: po, path: "/test-accounts", component: TestAccounts }),

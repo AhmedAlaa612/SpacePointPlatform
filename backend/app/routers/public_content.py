@@ -28,6 +28,7 @@ from app.schemas.website_newsletter import (
     NewsletterSubscribeIn,
 )
 from app.services.email import send_email
+from app.services.inventory.clients import ensure_contact_lead_or_client
 from app.services.notification import create_notification
 from app.services.website_estimator import generate_reference_code
 
@@ -128,7 +129,21 @@ async def create_public_lead(body: LeadCreateIn, db: AsyncSession = Depends(get_
     )
     reference_code = await generate_reference_code(db) if is_estimator else None
 
+    linked_contact_id = None
+    if is_estimator:
+        contact = await ensure_contact_lead_or_client(
+            db,
+            full_name=body.contact_name or body.organization_name or email,
+            email=email,
+            phone=body.phone,
+            organization_name=body.organization_name,
+            source="program_estimator",
+        )
+        linked_contact_id = contact.id
+
     row = WebsiteLead(
+        contact_id=linked_contact_id,
+        labels=[],
         email=email,
         lead_type="estimator" if is_estimator else lead_type,
         status="new",

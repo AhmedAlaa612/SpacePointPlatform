@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
+import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { ArrowLeftRight, Boxes, ClipboardList, Clock, FileText, ImageOff, MapPin, Pencil, Search, Tag } from "lucide-react"
+import { AlertTriangle, ArrowLeftRight, Box, Boxes, ChevronDown, ChevronUp, ClipboardList, Clock, FileSpreadsheet, FileText, ImageOff, MapPin, Pencil, Search, Tag } from "lucide-react"
 import type { Item, StockLevel } from "@/types/inventory"
 import {
   getItemCategoriesApi,
@@ -12,12 +13,15 @@ import {
   getWarehouseCabinsApi,
   getWarehousesApi,
 } from "@/api/inventory"
+import { useAuth } from "@/context/AuthContext"
 import { Field, Spinner } from "@/pages/admin/components/common"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { PdfViewer } from "@/components/documents/PdfViewer"
+import { ExpectedLevelsImportModal } from "@/pages/operations/inventory/ExpectedLevelsImportModal"
 import { ItemCabinsModal } from "@/pages/operations/inventory/ItemCabinsModal"
 import { MoveStockModal } from "@/pages/operations/inventory/MoveStockModal"
 import { StockCountModal } from "@/pages/operations/inventory/StockCountModal"
+import { StockDamageModal } from "@/pages/operations/inventory/StockDamageModal"
 import { VariantsModal } from "@/pages/operations/inventory/VariantsModal"
 import { WarehouseStockTakeModal } from "@/pages/operations/inventory/WarehouseStockTakeModal"
 
@@ -26,6 +30,8 @@ import { WarehouseStockTakeModal } from "@/pages/operations/inventory/WarehouseS
  *  swaps the headline number for that warehouse's count and drops cards with
  *  nothing there; it doesn't change what a card *is*. */
 export default function Stock() {
+  const { activeRole } = useAuth()
+  const canManage = activeRole !== "storekeeper"
   const [locationId, setLocationId] = useState("")
   const [warehouseId, setWarehouseId] = useState("")
   const [cabinId, setCabinId] = useState("")
@@ -36,7 +42,12 @@ export default function Stock() {
   const [onlyInStock, setOnlyInStock] = useState(false)
   const [onlyOutOfStock, setOnlyOutOfStock] = useState(false)
   const [onlyUnstocked, setOnlyUnstocked] = useState(false)
+  const [onlyBelowExpected, setOnlyBelowExpected] = useState(false)
+  const [onlyDamaged, setOnlyDamaged] = useState(false)
+  const [overdueExpanded, setOverdueExpanded] = useState(false)
   const [counting, setCounting] = useState<{ itemId: string; itemName: string } | null>(null)
+  const [damaging, setDamaging] = useState<{ itemId: string; itemName: string } | null>(null)
+  const [importExpectedOpen, setImportExpectedOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [stockTakeOpen, setStockTakeOpen] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
@@ -136,6 +147,11 @@ export default function Stock() {
         return {
           item,
           total: scopedRows.reduce((sum, r) => sum + r.qty, 0),
+          damagedTotal: scopedRows.reduce((sum, r) => sum + (r.damaged_qty ?? 0), 0),
+          shortfallTotal: scopedRows.reduce((sum, r) => sum + (r.shortfall ?? 0), 0),
+          expectedTotal: scopedRows.some((r) => r.expected_amount != null)
+            ? scopedRows.reduce((sum, r) => sum + (r.expected_amount ?? 0), 0)
+            : null,
           hasRowsInScope: scopedRows.length > 0,
           stockedAnywhere: allRows.length > 0,
           breakdown: Array.from(byLocation.values()).sort((a, b) => b.qty - a.qty),
@@ -181,6 +197,11 @@ export default function Stock() {
         representative: sorted[0].item,
         memberCount: sorted.length,
         total: sorted.reduce((sum, m) => sum + m.total, 0),
+        damagedTotal: sorted.reduce((sum, m) => sum + m.damagedTotal, 0),
+        shortfallTotal: sorted.reduce((sum, m) => sum + m.shortfallTotal, 0),
+        expectedTotal: sorted.some((m) => m.expectedTotal != null)
+          ? sorted.reduce((sum, m) => sum + (m.expectedTotal ?? 0), 0)
+          : null,
         hasRowsInScope: sorted.some((m) => m.hasRowsInScope),
         stockedAnywhere: sorted.some((m) => m.stockedAnywhere),
         breakdown: Array.from(byLocation.values()).sort((a, b) => b.qty - a.qty),
@@ -191,10 +212,12 @@ export default function Stock() {
 
     return [...groupCards, ...singleCards]
       .filter((c) => {
-        if (onlyUnstocked) return !c.stockedAnywhere
-        if (onlyInStock) return c.total > 0
+        if (onlyUnstocked && c.stockedAnywhere) return false
+        if (onlyInStock && c.total <= 0) return false
         if ((locationId || warehouseId) && !c.hasRowsInScope) return false
         if (onlyOutOfStock && !(c.hasRowsInScope && c.total === 0)) return false
+        if (onlyBelowExpected && c.shortfallTotal <= 0) return false
+        if (onlyDamaged && c.damagedTotal <= 0) return false
         return true
       })
       .sort((a, b) => {
@@ -202,7 +225,7 @@ export default function Stock() {
         const nameB = b.kind === "group" ? b.groupName : b.item.name
         return nameA.localeCompare(nameB)
       })
-  }, [items, stock, category, subcategory, search, locationId, warehouseId, cabinId, boxId, onlyInStock, onlyOutOfStock, onlyUnstocked])
+  }, [items, stock, category, subcategory, search, locationId, warehouseId, cabinId, boxId, onlyInStock, onlyOutOfStock, onlyUnstocked, onlyBelowExpected, onlyDamaged])
 
   return (
     <div className="flex flex-col gap-6">
@@ -212,21 +235,29 @@ export default function Stock() {
           <p className="text-sm text-muted-foreground mt-0.5">What we own, and where it is</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {canManage && (
+            <button
+              onClick={() => setImportExpectedOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-4 border border-border text-foreground text-sm font-medium rounded-[10px] hover:bg-muted transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <FileSpreadsheet size={14} /> Import par levels
+            </button>
+          )}
           <button
             onClick={() => setMoveOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 border border-border text-foreground text-sm font-medium rounded-xl hover:bg-muted transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 border border-border text-foreground text-sm font-medium rounded-[10px] hover:bg-muted transition-colors whitespace-nowrap cursor-pointer"
           >
             <ArrowLeftRight size={14} /> Transfer / receive
           </button>
           <button
             onClick={() => setStockTakeOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 border border-border text-foreground text-sm font-medium rounded-xl hover:bg-muted transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 border border-border text-foreground text-sm font-medium rounded-[10px] hover:bg-muted transition-colors whitespace-nowrap cursor-pointer"
           >
             <ClipboardList size={14} /> Stock take
           </button>
           <button
             onClick={() => setAddOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 bg-primary text-primary-foreground text-sm font-medium rounded-xl hover:opacity-90 transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 bg-primary text-primary-foreground text-sm font-medium rounded-[10px] hover:opacity-90 transition-colors whitespace-nowrap cursor-pointer"
           >
             Record a count
           </button>
@@ -234,13 +265,63 @@ export default function Stock() {
       </div>
 
       {overdue.length > 0 && (
-        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
-          <p className="flex items-center gap-2 text-sm font-semibold text-amber-700 dark:text-amber-400">
-            <Clock size={15} /> {overdue.length} thing{overdue.length === 1 ? "" : "s"} overdue
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Issued to someone with a return date that has passed, and not yet handed back.
-          </p>
+        <div className="rounded-[10px] border border-rose-600/30 bg-rose-600/5 p-4 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <p className="flex items-center gap-2 text-sm font-semibold text-rose-700 dark:text-rose-400">
+                <Clock size={15} /> {overdue.length} thing{overdue.length === 1 ? "" : "s"} overdue
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Issued with a return date that has passed and not yet returned.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOverdueExpanded((v) => !v)}
+              className="inline-flex items-center gap-1.5 h-8 px-3 border border-rose-600/30 bg-background text-rose-700 dark:text-rose-400 text-xs font-semibold rounded-[10px] hover:bg-rose-600/10 cursor-pointer"
+            >
+              {overdueExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              {overdueExpanded ? "Hide list" : "View overdue list"}
+            </button>
+          </div>
+          {overdueExpanded && (
+            <div className="overflow-x-auto border border-rose-600/20 rounded-[10px] bg-card">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-muted/50 border-b border-border text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Subject</th>
+                    <th className="px-3 py-2 font-semibold">Holder</th>
+                    <th className="px-3 py-2 font-semibold">From</th>
+                    <th className="px-3 py-2 font-semibold">Due Back</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {overdue.map((od) => (
+                    <tr key={od.id}>
+                      <td className="px-3 py-2 font-semibold text-foreground">
+                        {od.kit_id ? (
+                          <Link
+                            to="/operations/inventory/kits/$kitId"
+                            params={{ kitId: od.kit_id }}
+                            className="font-mono text-primary hover:underline"
+                          >
+                            {od.kit_label || od.kit_id}
+                          </Link>
+                        ) : (
+                          <span>{od.qty ?? 1} × {od.item_name || od.item_id}</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-foreground">{od.to_user_name || "—"}</td>
+                      <td className="px-3 py-2 text-muted-foreground">{od.from_warehouse_name || "—"}</td>
+                      <td className="px-3 py-2 text-xs text-rose-700 dark:text-rose-400 font-semibold tabular-nums">
+                        {od.due_back_on || "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
@@ -346,7 +427,7 @@ export default function Stock() {
                     {cabinId && <option value="loose">Loose (no box)</option>}
                     {(cabinId ? warehouseBoxes.filter((b) => b.cabin_id === cabinId) : warehouseBoxes).map((b) => (
                       <option key={b.id} value={b.id}>
-                        📦 {b.name}
+                        {b.name}
                       </option>
                     ))}
                   </select>
@@ -356,7 +437,7 @@ export default function Stock() {
           </div>
         </div>
 
-        {/* 4. The 3 Checkboxes */}
+        {/* 4. Filter Checkboxes */}
         <div className="flex items-center gap-4 flex-wrap pt-0.5">
           <label className="flex items-center gap-1.5 text-sm text-foreground cursor-pointer select-none">
             <input
@@ -379,6 +460,20 @@ export default function Stock() {
             />
             Out of stock
           </label>
+          <label className="flex items-center gap-1.5 text-sm text-foreground cursor-pointer select-none">
+            <input
+              type="checkbox" checked={onlyBelowExpected}
+              onChange={(e) => setOnlyBelowExpected(e.target.checked)}
+            />
+            Below expected
+          </label>
+          <label className="flex items-center gap-1.5 text-sm text-foreground cursor-pointer select-none">
+            <input
+              type="checkbox" checked={onlyDamaged}
+              onChange={(e) => setOnlyDamaged(e.target.checked)}
+            />
+            Has damaged
+          </label>
         </div>
       </div>
 
@@ -393,11 +488,17 @@ export default function Stock() {
                 displayName={card.kind === "group" ? card.groupName : item.name}
                 memberCount={card.kind === "group" ? card.memberCount : undefined}
                 total={card.total}
+                damagedTotal={card.damagedTotal}
+                shortfallTotal={card.shortfallTotal}
+                expectedTotal={card.expectedTotal}
                 breakdown={card.breakdown}
                 cabins={card.cabins}
                 onEdit={() => card.kind === "group"
                   ? setViewingGroup(card.groupName)
                   : setCounting({ itemId: item.id, itemName: item.name })}
+                onDamage={card.kind === "single"
+                  ? () => setDamaging({ itemId: item.id, itemName: item.name })
+                  : undefined}
                 onManageCabins={() => setManagingCabinsItem(card.kind === "group" ? card.representative : card.item)}
                 onViewDatasheet={item.datasheet_url ? () => setViewingPdf({ url: item.datasheet_url!, title: `${card.kind === "group" ? card.groupName : item.name} Datasheet` }) : undefined}
               />
@@ -440,6 +541,17 @@ export default function Stock() {
           onClose={() => setManagingCabinsItem(null)}
         />
       )}
+      {damaging && (
+        <StockDamageModal
+          itemId={damaging.itemId}
+          itemName={damaging.itemName}
+          initialWarehouseId={warehouseId || undefined}
+          onClose={() => setDamaging(null)}
+        />
+      )}
+      {importExpectedOpen && (
+        <ExpectedLevelsImportModal onClose={() => setImportExpectedOpen(false)} />
+      )}
 
       {/* PDF Datasheet Reader Modal */}
       <Dialog open={!!viewingPdf} onOpenChange={(open) => !open && setViewingPdf(null)}>
@@ -457,14 +569,18 @@ export default function Stock() {
   )
 }
 
-function StockCard({ item, displayName, memberCount, total, breakdown, cabins, onEdit, onManageCabins, onViewDatasheet }: {
+function StockCard({ item, displayName, memberCount, total, damagedTotal, shortfallTotal, expectedTotal, breakdown, cabins, onEdit, onDamage, onManageCabins, onViewDatasheet }: {
   item: Item
   displayName: string
   memberCount?: number
   total: number
+  damagedTotal: number
+  shortfallTotal: number
+  expectedTotal: number | null
   breakdown: { name: string; qty: number }[]
   cabins?: { name: string; box_name?: string | null; qty?: number | null }[]
   onEdit: () => void
+  onDamage?: () => void
   onManageCabins?: () => void
   onViewDatasheet?: () => void
 }) {
@@ -472,7 +588,7 @@ function StockCard({ item, displayName, memberCount, total, breakdown, cabins, o
   const hidden = breakdown.length - shown.length
 
   return (
-    <div className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col">
+    <div className="rounded-[10px] border border-border bg-card overflow-hidden flex flex-col">
       <div className="w-full aspect-square bg-muted/40 border-b border-border flex items-center justify-center">
         {item.image_url ? (
           <img src={item.image_url} alt="" className="w-full h-full object-cover" />
@@ -482,32 +598,47 @@ function StockCard({ item, displayName, memberCount, total, breakdown, cabins, o
       </div>
       <div className="p-3 flex flex-col gap-2 flex-1">
         <div>
-          <p className="text-sm font-semibold text-foreground truncate" title={displayName}>{displayName}</p>
+          <p className="text-sm font-semibold text-foreground">{displayName}</p>
           <div className="flex items-center gap-1.5 flex-wrap mt-1">
-            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground capitalize">
+            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-[10px] bg-muted text-muted-foreground capitalize">
               <Tag size={11} /> {item.category}
             </span>
             {item.subcategory && (
-              <span className="inline-flex items-center text-xs px-2 py-0.5 rounded-full bg-muted/60 text-muted-foreground capitalize">
+              <span className="inline-flex items-center text-xs px-2 py-0.5 rounded-[10px] bg-muted/60 text-muted-foreground capitalize">
                 {item.subcategory}
               </span>
             )}
             {memberCount !== undefined && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground">
+              <span className="text-xs px-2 py-0.5 rounded-[10px] bg-secondary text-secondary-foreground">
                 {memberCount} sizes
+              </span>
+            )}
+            {expectedTotal !== null && (
+              <span className="text-xs px-2 py-0.5 rounded-[10px] bg-primary/10 text-primary font-medium tabular-nums">
+                Par {expectedTotal}
+              </span>
+            )}
+            {shortfallTotal > 0 && (
+              <span className="text-xs px-2 py-0.5 rounded-[10px] bg-rose-600/10 text-rose-700 dark:text-rose-400 font-semibold tabular-nums">
+                Short {shortfallTotal}
+              </span>
+            )}
+            {damagedTotal > 0 && (
+              <span className="text-xs px-2 py-0.5 rounded-[10px] bg-rose-600/10 text-rose-700 dark:text-rose-400 font-semibold tabular-nums">
+                {damagedTotal} damaged
               </span>
             )}
           </div>
           {cabins && cabins.length > 0 && (
             <div className="flex items-center gap-1 flex-wrap mt-2">
               {cabins.map((c, idx) => {
-                const label = c.box_name ? `${c.name} › 📦 ${c.box_name}` : c.name
+                const label = c.box_name ? `${c.name} / ${c.box_name}` : c.name
                 return (
                   <span
                     key={`${label}-${idx}`}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-primary/10 text-primary border border-primary/20"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-[10px] bg-primary/10 text-primary border border-primary/20"
                   >
-                    <MapPin size={10} />
+                    {c.box_name ? <Box size={10} /> : <MapPin size={10} />}
                     <span>{label}</span>
                     {c.qty != null && <span className="opacity-75 font-mono">({c.qty})</span>}
                   </span>
@@ -519,10 +650,14 @@ function StockCard({ item, displayName, memberCount, total, breakdown, cabins, o
         <div className="mt-auto pt-1">
           <p className="text-lg font-bold text-foreground tabular-nums">{total}</p>
           {breakdown.length > 0 ? (
-            <p className="text-xs text-muted-foreground truncate" title={breakdown.map((b) => `${b.name} ${b.qty}`).join(" · ")}>
-              {shown.map((b) => `${b.name} ${b.qty}`).join(" · ")}
-              {hidden > 0 && ` · +${hidden} more`}
-            </p>
+            <div className="flex flex-wrap gap-1.5 mt-1">
+              {shown.map((b) => (
+                <span key={b.name} className="text-xs text-muted-foreground tabular-nums">
+                  {b.name}: {b.qty}
+                </span>
+              ))}
+              {hidden > 0 && <span className="text-xs text-muted-foreground">+{hidden} more</span>}
+            </div>
           ) : (
             <p className="text-xs text-muted-foreground">Not stocked here</p>
           )}
@@ -531,7 +666,7 @@ function StockCard({ item, displayName, memberCount, total, breakdown, cabins, o
           <button
             type="button"
             onClick={onViewDatasheet}
-            className="w-full flex items-center justify-center gap-1.5 h-8 px-2 border border-primary/25 bg-primary/5 text-primary text-xs font-medium rounded-lg hover:bg-primary/10 transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-1.5 h-8 px-2 border border-primary/25 bg-primary/5 text-primary text-xs font-medium rounded-[10px] hover:bg-primary/10 transition-colors cursor-pointer"
           >
             <FileText size={13} /> View datasheet
           </button>
@@ -539,16 +674,26 @@ function StockCard({ item, displayName, memberCount, total, breakdown, cabins, o
         <div className="flex items-center gap-1.5 mt-1">
           <button
             onClick={onEdit}
-            className="flex-1 flex items-center justify-center gap-1.5 h-8 px-2 border border-border bg-background text-foreground text-xs font-medium rounded-lg hover:bg-muted/60 transition-colors cursor-pointer"
+            className="flex-1 flex items-center justify-center gap-1.5 h-8 px-2 border border-border bg-background text-foreground text-xs font-medium rounded-[10px] hover:bg-muted/60 transition-colors cursor-pointer"
           >
             <Pencil size={12} /> {memberCount !== undefined ? "View sizes" : "Edit counts"}
           </button>
+          {onDamage && (
+            <button
+              type="button"
+              onClick={onDamage}
+              title="Damage & write-off"
+              className="flex items-center justify-center gap-1 h-8 px-2.5 border border-rose-600/25 bg-rose-600/5 text-rose-700 dark:text-rose-400 text-xs font-medium rounded-[10px] hover:bg-rose-600/10 transition-colors cursor-pointer"
+            >
+              <AlertTriangle size={12} />
+            </button>
+          )}
           {onManageCabins && (
             <button
               type="button"
               onClick={onManageCabins}
               title="Cabin placement"
-              className="flex items-center justify-center gap-1 h-8 px-2.5 border border-border bg-background text-foreground text-xs font-medium rounded-lg hover:bg-muted/60 transition-colors cursor-pointer"
+              className="flex items-center justify-center gap-1 h-8 px-2.5 border border-border bg-background text-foreground text-xs font-medium rounded-[10px] hover:bg-muted/60 transition-colors cursor-pointer"
             >
               <MapPin size={12} className="text-primary" />
             </button>

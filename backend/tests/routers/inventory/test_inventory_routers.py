@@ -875,6 +875,13 @@ async def test_a_storekeeper_cannot_touch_the_catalogue_or_the_kits(db, client, 
     kit = await _kit(db, wh, tpl)
     await db.commit()
 
+    # Storekeepers may add/edit catalogue items, photos, and cabins, but cannot
+    # touch kits, locations, or kit templates.
+    item_create = await client.post(
+        "/inventory/items", headers=keeper_headers, json={"name": f"Resistor-{uuid.uuid4().hex[:6]}"}
+    )
+    assert item_create.status_code == 201, item_create.text
+
     forbidden = [
         await client.post("/inventory/kits", headers=keeper_headers, json={
             "template_id": str(tpl.id), "label": "SP-X-0001", "current_warehouse_id": str(wh.id),
@@ -886,9 +893,9 @@ async def test_a_storekeeper_cannot_touch_the_catalogue_or_the_kits(db, client, 
         await client.post(f"/inventory/kits/{kit.id}/move", headers=keeper_headers, json={
             "to_warehouse_id": str(wh.id),
         }),
-        await client.post("/inventory/items", headers=keeper_headers, json={"name": "Sneaky"}),
         await client.post("/inventory/locations", headers=keeper_headers, json={
             "name": "Sneaky",
+            "city_id": str(uuid.uuid4()),
         }),
         await client.post("/inventory/templates", headers=keeper_headers, json={
             "name": "Sneaky", "code": "SNEAK",

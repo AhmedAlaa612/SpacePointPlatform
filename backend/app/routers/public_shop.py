@@ -1,10 +1,4 @@
-"""Public Ground Station shop endpoints — no auth required.
-
-Step 7 — spacepoint.ae/shop reads products here and checks out through
-Stripe AED (or the dev mock when no STRIPE_SECRET_KEY is configured).
-The webhook verifies signatures in production; with no webhook secret
-(dev/test) it accepts a plain {"session_id"} settle call instead.
-"""
+"""Public Ground Station & Shop 2.0 endpoints — no auth required."""
 
 import logging
 
@@ -15,11 +9,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.inventory.shop_item import ShopItem
-from app.schemas.shop import ShopCheckoutRequest, ShopCheckoutResponse, ShopItemPublicResponse
+from app.models.website_config import WebsiteConfig
+from app.schemas.shop import (
+    ShopCartQuoteRequest,
+    ShopCartQuoteResponse,
+    ShopCheckoutRequest,
+    ShopCheckoutResponse,
+    ShopItemPublicResponse,
+    ShopPickupWarehouseOut,
+    ShopPublicConfigOut,
+)
 from app.services.shop_service import (
     create_checkout_session,
+    get_public_shop_config,
+    list_pickup_warehouses,
+    quote_cart,
     settle_checkout_session,
     to_public_response,
+    verify_checkout_session,
 )
 
 logger = logging.getLogger(__name__)
@@ -27,28 +34,42 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/public/shop", tags=["public-shop"])
 
 
+async def _is_store_frozen(db: AsyncSession) -> bool:
+    try:
+        cfg = (await db.execute(select(WebsiteConfig).where(WebsiteConfig.id == 1))).scalars().first()
+    except Exception:
+        return False
+    return cfg is not None and cfg.store_visible is False
+
+
 @router.get("/products", response_model=list[ShopItemPublicResponse])
 async def list_public_products(
-    category: str | None = None, db: AsyncSession = Depends(get_db)
+    category: str | None = None,
+    product_type: str | None = None,
+    db: AsyncSession = Depends(get_db),
 ):
+    if await _is_store_frozen(db):
+        return []
     try:
-        rows = (
-            await db.execute(
-                select(ShopItem)
-                .where(ShopItem.is_published.is_(True))
-                .order_by(ShopItem.display_order, ShopItem.display_name)
-            )
-        ).scalars().all()
+        stmt = (
+            select(ShopItem)
+            .where(ShopItem.is_published.is_(True))
+            .order_by(ShopItem.display_order, ShopItem.display_name)
+        )
+        if category:
+            stmt = stmt.where(ShopItem.category == category)
+        if product_type:
+            stmt = stmt.where(ShopItem.product_type == product_type)
+        rows = (await db.execute(stmt)).scalars().all()
     except Exception:
         return []
-    # `category` is accepted for forward compatibility; the catalogue has
-    # no category column yet, so it currently narrows nothing.
-    _ = category
     return [await to_public_response(db, row) for row in rows]
 
 
 @router.get("/products/{slug}", response_model=ShopItemPublicResponse)
 async def get_public_product(slug: str, db: AsyncSession = Depends(get_db)):
+    if await _is_store_frozen(db):
+        raise HTTPException(status_code=403, detail="Store is currently offline")
     row = (
         await db.execute(
             select(ShopItem).where(ShopItem.slug == slug, ShopItem.is_published.is_(True))
@@ -59,12 +80,56 @@ async def get_public_product(slug: str, db: AsyncSession = Depends(get_db)):
     return await to_public_response(db, row)
 
 
+@router.get("/config", response_model=ShopPublicConfigOut)
+async def get_public_shop_config_route(db: AsyncSession = Depends(get_db)):
+    frozen = await _is_store_frozen(db)
+    return await get_public_shop_config(db, store_visible=not frozen)
+
+
+@router.get("/pickup-warehouses", response_model=list[ShopPickupWarehouseOut])
+async def get_public_pickup_warehouses(db: AsyncSession = Depends(get_db)):
+    if await _is_store_frozen(db):
+        return []
+    return await list_pickup_warehouses(db)
+
+
+@router.post("/quote-cart", response_model=ShopCartQuoteResponse)
+async def quote_shop_cart(body: ShopCartQuoteRequest, db: AsyncSession = Depends(get_db)):
+    if await _is_store_frozen(db):
+        raise HTTPException(status_code=403, detail="Store is currently offline")
+    quote, _ = await quote_cart(db, body, require_published=True)
+    return quote
+
+
 @router.post("/checkout", response_model=ShopCheckoutResponse)
 async def start_shop_checkout(body: ShopCheckoutRequest, db: AsyncSession = Depends(get_db)):
+    if await _is_store_frozen(db):
+        raise HTTPException(status_code=403, detail="Store is currently offline")
     order, checkout_url = await create_checkout_session(db, body)
+    reasons = [r.strip() for r in (order.routing_reason or "").split(";") if r.strip()]
     return ShopCheckoutResponse(
-        order_id=order.id, order_number=order.order_number, checkout_url=checkout_url
+        order_id=order.id,
+        order_number=order.order_number,
+        checkout_channel=order.checkout_channel or "stripe",
+        status=order.status,
+        routing_reasons=reasons,
+        checkout_url=checkout_url,
     )
+
+
+@router.post("/checkout/verify")
+async def verify_shop_checkout(request: Request, db: AsyncSession = Depends(get_db)):
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Expected JSON body with session_id")
+    session_id = str((data or {}).get("session_id") or "").strip()
+    if not session_id:
+        raise HTTPException(status_code=400, detail="session_id is required")
+    order = await verify_checkout_session(db, session_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found for session")
+    return {"order_number": order.order_number, "status": order.status}
 
 
 @router.post("/webhook")
@@ -89,7 +154,6 @@ async def shop_webhook(request: Request, db: AsyncSession = Depends(get_db)):
             return {"received": True}
         return {"received": True, "order_number": order.order_number, "status": order.status}
 
-    # No webhook secret (dev/test): plain settle call, never in production.
     try:
         data = await request.json()
     except Exception:

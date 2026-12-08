@@ -65,6 +65,9 @@ export type EstimatorProgramUpdate = Partial<Omit<EstimatorProgramCreate, "slug"
 
 export interface EstimatorRequestItem {
   id: string
+  contact_id?: string | null
+  labels?: string[]
+  document_count?: number
   email: string
   lead_type: string
   status: string
@@ -195,10 +198,57 @@ export async function getEstimatorAnalytics(
   return data
 }
 
+export interface EstimatorRequestCreatePayload {
+  contact_id?: string | null
+  contact_name?: string | null
+  email?: string | null
+  phone?: string | null
+  organization_name?: string | null
+  request_mode?: string
+  status?: string
+  audience_slug?: string | null
+  audience_label?: string | null
+  goal_text?: string | null
+  program_slug?: string | null
+  program_name?: string | null
+  participants?: number | null
+  cohorts?: number | null
+  age_group?: string | null
+  language?: string | null
+  location_pref?: string | null
+  preferred_start?: string | null
+  schedule_pref?: string | null
+  estimated_total_aed?: number | null
+  kits_needed?: number | null
+  instructors_label?: string | null
+  labels?: string[]
+  admin_notes?: string | null
+}
+
+export interface EstimatorRequestUpdatePayload {
+  status?: string
+  admin_notes?: string
+  labels?: string[]
+  contact_id?: string | null
+  contact_name?: string | null
+  organization_name?: string | null
+  phone?: string | null
+  program_name?: string | null
+  participants?: number | null
+  cohorts?: number | null
+  age_group?: string | null
+  language?: string | null
+  location_pref?: string | null
+  preferred_start?: string | null
+  schedule_pref?: string | null
+  estimated_total_aed?: number | null
+}
+
 export async function listEstimatorRequests(params?: {
   status?: string
   request_mode?: string
   audience_slug?: string
+  contact_id?: string
   search?: string
 }): Promise<EstimatorRequestItem[]> {
   const { data } = await api.get<EstimatorRequestItem[]>("/admin/website/estimator/requests", {
@@ -207,15 +257,34 @@ export async function listEstimatorRequests(params?: {
   return data
 }
 
+export async function getEstimatorRequest(id: string): Promise<EstimatorRequestItem> {
+  const { data } = await api.get<EstimatorRequestItem>(`/admin/website/estimator/requests/${id}`)
+  return data
+}
+
+export async function createEstimatorRequest(
+  payload: EstimatorRequestCreatePayload
+): Promise<EstimatorRequestItem> {
+  const { data } = await api.post<EstimatorRequestItem>(
+    "/admin/website/estimator/requests",
+    payload
+  )
+  return data
+}
+
 export async function updateEstimatorRequest(
   id: string,
-  payload: { status?: string; admin_notes?: string }
+  payload: EstimatorRequestUpdatePayload
 ): Promise<EstimatorRequestItem> {
   const { data } = await api.patch<EstimatorRequestItem>(
     `/admin/website/estimator/requests/${id}`,
     payload
   )
   return data
+}
+
+export async function deleteEstimatorRequest(id: string): Promise<void> {
+  await api.delete(`/admin/website/estimator/requests/${id}`)
 }
 
 export async function downloadEstimatorRequestPdf(id: string, filename?: string): Promise<void> {

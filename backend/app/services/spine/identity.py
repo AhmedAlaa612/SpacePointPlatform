@@ -63,6 +63,11 @@ MERGE_FK_REGISTRY: list[tuple[str, str]] = [
     ("registrations", "payer_contact_id"),
     ("users", "contact_id"),
     ("contact_role_events", "contact_id"),
+    ("shop_orders", "contact_id"),
+    ("commercial_documents", "contact_id"),
+    ("kits", "sold_to_contact_id"),
+    ("hardware_coverages", "contact_id"),
+    ("support_tickets", "contact_id"),
 ]
 
 # Scalar contact fields eligible for copy-if-winner-is-NULL during a merge.
@@ -71,7 +76,7 @@ MERGE_FK_REGISTRY: list[tuple[str, str]] = [
 _MERGEABLE_SCALAR_FIELDS = [
     "primary_phone_e164", "whatsapp_e164", "email",
     "country", "city", "gender", "owner_user_id",
-    "organization_id", "notes",
+    "organization_id", "trn", "billing_address", "notes",
 ]
 
 ARABIC_INDIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")

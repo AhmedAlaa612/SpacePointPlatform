@@ -6,7 +6,9 @@ import {
   getItemsApi,
   getStockApi,
   getWarehousesApi,
+  setStockExpectedBulkApi,
 } from "@/api/inventory"
+import { useAuth } from "@/context/AuthContext"
 import { Field, Modal, ModalActions } from "@/pages/admin/components/common"
 
 /** One item, active warehouse(s), one save.
@@ -30,8 +32,11 @@ export function StockCountModal({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
+  const { activeRole } = useAuth()
+  const canManage = activeRole !== "storekeeper"
   const [itemId, setItemId] = useState(fixedItemId ?? "")
   const [values, setValues] = useState<Record<string, string>>({})
+  const [expectedValues, setExpectedValues] = useState<Record<string, string>>({})
   const [reason, setReason] = useState("")
   const [error, setError] = useState("")
 
@@ -63,11 +68,18 @@ export function StockCountModal({
   // Switching items (the standalone picker) starts the grid over
   useEffect(() => {
     setValues({})
+    setExpectedValues({})
   }, [itemId])
 
   const stockByWarehouse = useMemo(() => {
     const map: Record<string, number> = {}
     for (const s of stockList) map[s.warehouse_id] = s.qty
+    return map
+  }, [stockList])
+
+  const expectedByWarehouse = useMemo(() => {
+    const map: Record<string, number | null> = {}
+    for (const s of stockList) map[s.warehouse_id] = s.expected_amount ?? null
     return map
   }, [stockList])
 
@@ -99,14 +111,38 @@ export function StockCountModal({
     [],
   ), [warehouseList, values, stockByWarehouse, itemId])
 
+  const changedExpected = useMemo(
+    () =>
+      canManage
+        ? warehouseList.reduce<{ item_id: string; warehouse_id: string; expected_amount: number | null }[]>(
+            (acc, w) => {
+              const raw = expectedValues[w.id]
+              if (raw === undefined) return acc
+              const trimmed = raw.trim()
+              const nextVal = trimmed === "" ? null : Math.max(0, Math.trunc(Number(trimmed)) || 0)
+              const current = expectedByWarehouse[w.id] ?? null
+              if (nextVal === current) return acc
+              acc.push({ item_id: itemId, warehouse_id: w.id, expected_amount: nextVal })
+              return acc
+            },
+            [],
+          )
+        : [],
+    [canManage, warehouseList, expectedValues, expectedByWarehouse, itemId],
+  )
+
   const mutation = useMutation({
     mutationFn: async () => {
       if (changedLevels.length > 0) {
         await adjustStockBulkApi({ reason: reason.trim() || "Count update", levels: changedLevels })
       }
+      if (changedExpected.length > 0) {
+        await setStockExpectedBulkApi({ levels: changedExpected })
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["inv-stock"] })
+      queryClient.invalidateQueries({ queryKey: ["inv-dashboard"] })
       onClose()
     },
     onError: (e: any) => setError(e?.response?.data?.detail ?? "Could not record that"),
@@ -118,7 +154,7 @@ export function StockCountModal({
   }, [warehouses, warehouseId])
 
   const modalTitle = currentWarehouse
-    ? (itemName ? `Count ${itemName} · ${currentWarehouse.name}` : `Record count · ${currentWarehouse.name}`)
+    ? (itemName ? `Count ${itemName} — ${currentWarehouse.name}` : `Record count — ${currentWarehouse.name}`)
     : (itemName ? `Count ${itemName}` : "Record a count")
 
   return (
@@ -137,7 +173,7 @@ export function StockCountModal({
         )}
 
         {itemId && (
-          <div className="rounded-2xl border border-border divide-y divide-border max-h-80 overflow-y-auto">
+          <div className="rounded-[10px] border border-border divide-y divide-border max-h-80 overflow-y-auto">
             {groups.map((g) => (
               g.warehouses.length === 1 ? (
                 <CountRow
@@ -150,6 +186,14 @@ export function StockCountModal({
                   current={stockByWarehouse[g.warehouses[0].id]}
                   value={values[g.warehouses[0].id] ?? (stockByWarehouse[g.warehouses[0].id]?.toString() ?? "")}
                   onChange={(v) => setValues((prev) => ({ ...prev, [g.warehouses[0].id]: v }))}
+                  showExpected={canManage}
+                  expectedValue={
+                    expectedValues[g.warehouses[0].id] ??
+                    (expectedByWarehouse[g.warehouses[0].id]?.toString() ?? "")
+                  }
+                  onExpectedChange={(v) =>
+                    setExpectedValues((prev) => ({ ...prev, [g.warehouses[0].id]: v }))
+                  }
                 />
               ) : (
                 <div key={g.name} className="px-4 py-2.5">
@@ -162,6 +206,14 @@ export function StockCountModal({
                         current={stockByWarehouse[w.id]}
                         value={values[w.id] ?? (stockByWarehouse[w.id]?.toString() ?? "")}
                         onChange={(v) => setValues((prev) => ({ ...prev, [w.id]: v }))}
+                        showExpected={canManage}
+                        expectedValue={
+                          expectedValues[w.id] ??
+                          (expectedByWarehouse[w.id]?.toString() ?? "")
+                        }
+                        onExpectedChange={(v) =>
+                          setExpectedValues((prev) => ({ ...prev, [w.id]: v }))
+                        }
                       />
                     ))}
                   </div>
@@ -178,29 +230,29 @@ export function StockCountModal({
           <input
             value={reason} onChange={(e) => setReason(e.target.value)}
             placeholder="Stocktake, delivery arrived, one was broken…"
-            className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm"
+            className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-[10px] text-sm"
           />
         </Field>
 
-        {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+        {error && <p className="text-xs text-rose-700 dark:text-rose-400">{error}</p>}
 
         <ModalActions
           onCancel={onClose}
           onConfirm={() => {
             setError("")
-            if (changedLevels.length === 0) {
-              setError("Change at least one warehouse's count")
+            if (changedLevels.length === 0 && changedExpected.length === 0) {
+              setError("Change at least one warehouse's count or expected amount")
               return
             }
             if (changedLevels.length > 0 && !reason.trim()) {
-              setError("A reason is required")
+              setError("A reason is required when changing stock counts")
               return
             }
             mutation.mutate()
           }}
           loading={mutation.isPending}
           disabled={!itemId}
-          label={changedLevels.length ? "Save changes" : "Save"}
+          label={changedLevels.length || changedExpected.length ? "Save changes" : "Save"}
         />
       </div>
     </Modal>
@@ -212,29 +264,51 @@ function CountRow({
   current,
   value,
   onChange,
+  showExpected,
+  expectedValue,
+  onExpectedChange,
 }: {
   label: string
   current?: number
   value: string
   onChange: (v: string) => void
+  showExpected: boolean
+  expectedValue: string
+  onExpectedChange: (v: string) => void
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/20 transition-colors">
+    <div className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/20 transition-colors flex-wrap">
       <div className="min-w-0 flex-1">
-        <span className="text-sm font-semibold text-foreground truncate block">{label}</span>
+        <span className="text-sm font-semibold text-foreground block">{label}</span>
       </div>
       <div className="flex items-center gap-3 shrink-0">
-        <span className="text-xs text-muted-foreground w-28 text-right truncate">
+        <span className="text-xs text-muted-foreground text-right">
           {current === undefined ? "not stocked here" : `was ${current}`}
         </span>
-        <input
-          type="number"
-          min={0}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="—"
-          className="w-20 h-9 px-2.5 border border-border bg-background text-foreground rounded-xl text-sm text-right focus:outline-none focus:border-primary shadow-xs"
-        />
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] uppercase font-semibold text-muted-foreground">Qty</span>
+          <input
+            type="number"
+            min={0}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="—"
+            className="w-20 h-9 px-2.5 border border-border bg-background text-foreground rounded-[10px] text-sm text-right focus:outline-none focus:border-primary shadow-xs"
+          />
+        </div>
+        {showExpected && (
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] uppercase font-semibold text-muted-foreground">Par</span>
+            <input
+              type="number"
+              min={0}
+              value={expectedValue}
+              onChange={(e) => onExpectedChange(e.target.value)}
+              placeholder="—"
+              className="w-20 h-9 px-2.5 border border-border bg-background text-foreground rounded-[10px] text-sm text-right focus:outline-none focus:border-primary shadow-xs"
+            />
+          </div>
+        )}
       </div>
     </div>
   )

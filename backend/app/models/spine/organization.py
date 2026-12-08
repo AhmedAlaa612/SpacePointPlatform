@@ -29,6 +29,11 @@ class Organization(Base):
         nullable=True,
     )
     owner_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    trn = Column(String(32), nullable=True)
+    billing_address = Column(Text, nullable=True)
+    billing_email = Column(String(255), nullable=True)
+    billing_phone = Column(String(64), nullable=True)
+    commercial_notes = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
 
     # ── Hosting Grants & Quotas ──────────────────────────────────────────

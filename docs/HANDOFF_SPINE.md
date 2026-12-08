@@ -101,9 +101,9 @@ phase (see the 2026-07-24 status note history above; unchanged as of this pass).
 
 | Table | What it holds |
 |---|---|
-| `contacts` | The identity — `full_name` (single field), phones, email, `contact_roles` array, `lifecycle_stage`, optional org link, plus `date_of_birth`/`grade`/`nationality` (all informational-only, see the correction above). `merged_into_id` marks a soft-retired duplicate — never delete a contact. |
+| `contacts` | The identity — `full_name` (single field), phones, email, `contact_roles` array, `lifecycle_stage`, optional org link, optional commercial billing fields (`trn`, `billing_address` added in `7f6e5d4c3b2a` for Clients Hub & Commercial PDFs), plus `date_of_birth`/`grade`/`nationality` (all informational-only, see the correction above). `merged_into_id` marks a soft-retired duplicate — never delete a contact. |
 | `contact_relationships` | Household links (`guardian_of`, `child_of`, etc.). Parent/guardian info is always optional; nothing here is ever system-enforced by age. |
-| `organizations` | Schools, sponsors, B2B clients, government bodies. Circularly linked with `contacts` (`primary_contact_id`) — see Gotchas. |
+| `organizations` | Schools, sponsors, B2B clients, government bodies. Includes M3 commercial fields (`trn`, `billing_address`, `billing_email`, `billing_phone`, `commercial_notes` — surfaced via `/inventory/clients/organizations`). Circularly linked with `contacts` (`primary_contact_id`) — see Gotchas. |
 | `consent_records` | Schema only — no code writes to this table. |
 | `touchpoints` | Every interaction, every channel — raw material for a future CRM timeline. |
 | `identity_aliases` | External identifiers resolving to a contact (email, phone, etc.). `UNIQUE(alias_type, alias_value_hash)` makes exact-match lookup a simple query. |
@@ -179,7 +179,11 @@ FK sweep: scalar fields gap-fill onto the winner (never overwrite), `contact_rol
 - **`MERGE_FK_REGISTRY`** (`backend/app/services/spine/identity.py`) is a list of `(table, column)`
   pairs, one per contact-referencing FK. **Any new column that FKs to `contacts.id` must be added
   to this list in the same migration that creates it**, or a merge silently leaves stale
-  references. `merge_reviews.candidate_a/candidate_b` are deliberately excluded (audit trail, not
+  references. M3 (`7f6e5d4c3b2a`) added `("shop_orders", "contact_id")` and
+  `("commercial_documents", "contact_id")` to `MERGE_FK_REGISTRY`, plus `"trn"` and
+  `"billing_address"` to `_MERGEABLE_SCALAR_FIELDS`; M4 (`6e5d4c3b2a19`) added
+  `("kits", "sold_to_contact_id")`; M5 (`5d4c3b2a1908`) added `("hardware_coverages", "contact_id")`
+  and `("support_tickets", "contact_id")`. `merge_reviews.candidate_a/candidate_b` are deliberately excluded (audit trail, not
   live references). `(users, contact_id)` has its own special-case branch in `merge_contacts` —
   see Key flows — don't assume every registry entry gets the same generic handling.
 - **Column widths**: `identity_aliases.alias_type` is `VARCHAR(32)`, not `VARCHAR(24)` —

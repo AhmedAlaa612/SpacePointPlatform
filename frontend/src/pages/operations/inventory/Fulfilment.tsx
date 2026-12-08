@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AlertTriangle, ClipboardList, Clock, PackageCheck, Wrench } from "lucide-react"
+import { AlertTriangle, ClipboardList, Clock, PackageCheck, ShoppingBag, Wrench } from "lucide-react"
 import type { StockLevel } from "@/types/inventory"
 import {
   adjustStockBulkApi,
@@ -160,6 +160,13 @@ function KitCard({ kit, onFulfil, onFlag, onAddToShelf }: {
                 className="h-8 px-3 border border-border text-foreground text-xs font-medium rounded-lg hover:bg-muted transition-colors inline-flex items-center"
               >
                 <ClipboardList size={12} className="mr-1" /> Count this kit
+              </Link>
+              <Link
+                to="/operations/inventory/procurement"
+                search={{ new: "1", warehouse_id: kit.warehouse_id, kit_id: kit.kit_id } as never}
+                className="h-8 px-3 border border-primary/30 bg-primary/10 text-primary text-xs font-semibold rounded-[10px] hover:bg-primary/15 transition-colors inline-flex items-center gap-1"
+              >
+                <ShoppingBag size={12} /> Request Parts
               </Link>
               <button
                 onClick={onAddToShelf}

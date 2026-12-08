@@ -142,6 +142,8 @@ class ContactDetail(BaseModel):
     owner_user_id: Optional[UUID] = None
     organization_id: Optional[UUID] = None
     organization_name: Optional[str] = None
+    trn: Optional[str] = None
+    billing_address: Optional[str] = None
     merged_into_id: Optional[UUID] = None
     notes: Optional[str] = None
     created_at: datetime
@@ -177,6 +179,8 @@ class ContactUpdate(BaseModel):
     # from it — same convenience as registration_desk.py/public_registration.py.
     # A blank/whitespace-only value is a no-op, never a clear.
     organization_name: Optional[str] = None
+    trn: Optional[str] = None
+    billing_address: Optional[str] = None
     notes: Optional[str] = None
 
 
@@ -216,6 +220,11 @@ class OrganizationBase(BaseModel):
     city: Optional[str] = None
     primary_contact_id: Optional[UUID] = None
     owner_user_id: Optional[UUID] = None
+    trn: Optional[str] = None
+    billing_address: Optional[str] = None
+    billing_email: Optional[str] = None
+    billing_phone: Optional[str] = None
+    commercial_notes: Optional[str] = None
     notes: Optional[str] = None
 
 
@@ -231,6 +240,11 @@ class OrganizationUpdate(BaseModel):
     city: Optional[str] = None
     primary_contact_id: Optional[UUID] = None
     owner_user_id: Optional[UUID] = None
+    trn: Optional[str] = None
+    billing_address: Optional[str] = None
+    billing_email: Optional[str] = None
+    billing_phone: Optional[str] = None
+    commercial_notes: Optional[str] = None
     notes: Optional[str] = None
 
 

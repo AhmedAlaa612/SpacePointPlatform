@@ -224,9 +224,50 @@ class EstimatorAnalyticsOut(BaseModel):
     recent_unconverted: list[dict]
 
 
+class EstimatorRequestCreateIn(BaseModel):
+    contact_id: Optional[UUID] = None
+    contact_name: Optional[str] = Field(default=None, max_length=255)
+    email: Optional[str] = Field(default=None, max_length=255)
+    phone: Optional[str] = Field(default=None, max_length=64)
+    organization_name: Optional[str] = Field(default=None, max_length=255)
+    request_mode: str = Field(default="proposal", max_length=32)
+    status: str = Field(default="new", max_length=32)
+    audience_slug: Optional[str] = Field(default=None, max_length=64)
+    audience_label: Optional[str] = Field(default=None, max_length=255)
+    goal_text: Optional[str] = Field(default=None, max_length=512)
+    program_slug: Optional[str] = Field(default=None, max_length=64)
+    program_name: Optional[str] = Field(default=None, max_length=255)
+    participants: Optional[int] = Field(default=None, ge=1, le=10000)
+    cohorts: Optional[int] = Field(default=1, ge=1, le=100)
+    age_group: Optional[str] = Field(default=None, max_length=255)
+    language: Optional[str] = Field(default=None, max_length=64)
+    location_pref: Optional[str] = Field(default=None, max_length=128)
+    preferred_start: Optional[str] = Field(default=None, max_length=64)
+    schedule_pref: Optional[str] = Field(default=None, max_length=128)
+    estimated_total_aed: Optional[int] = Field(default=None, ge=0)
+    kits_needed: Optional[int] = Field(default=None, ge=0)
+    instructors_label: Optional[str] = Field(default=None, max_length=128)
+    labels: list[str] = Field(default_factory=list)
+    admin_notes: Optional[str] = None
+
+
 class EstimatorRequestUpdateIn(BaseModel):
     status: Optional[str] = Field(default=None, max_length=32)
     admin_notes: Optional[str] = None
+    labels: Optional[list[str]] = None
+    contact_id: Optional[UUID] = None
+    contact_name: Optional[str] = Field(default=None, max_length=255)
+    organization_name: Optional[str] = Field(default=None, max_length=255)
+    phone: Optional[str] = Field(default=None, max_length=64)
+    program_name: Optional[str] = Field(default=None, max_length=255)
+    participants: Optional[int] = Field(default=None, ge=1, le=10000)
+    cohorts: Optional[int] = Field(default=None, ge=1, le=100)
+    age_group: Optional[str] = Field(default=None, max_length=255)
+    language: Optional[str] = Field(default=None, max_length=64)
+    location_pref: Optional[str] = Field(default=None, max_length=128)
+    preferred_start: Optional[str] = Field(default=None, max_length=64)
+    schedule_pref: Optional[str] = Field(default=None, max_length=128)
+    estimated_total_aed: Optional[int] = Field(default=None, ge=0)
 
 
 class CaseStudyMappingUpdateIn(BaseModel):

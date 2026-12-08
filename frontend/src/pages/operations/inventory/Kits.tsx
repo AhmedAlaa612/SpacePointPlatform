@@ -34,13 +34,15 @@ const STATUS_LABEL: Record<KitStatus, string> = {
   damaged: "Damaged",
   retired: "Retired",
   lost: "Lost",
+  sold: "Sold",
 }
 
 const STATUS_STYLE: Record<KitStatus, string> = {
-  working: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400",
-  damaged: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400",
-  retired: "bg-muted text-muted-foreground",
-  lost: "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400",
+  working: "bg-transparent border-[3px] border-green-700 text-green-700 dark:border-green-400 dark:text-green-400",
+  damaged: "bg-transparent border-[3px] border-border text-foreground",
+  retired: "bg-transparent border-[3px] border-border text-muted-foreground",
+  lost: "bg-transparent border-[3px] border-rose-700 text-rose-700 dark:border-rose-400 dark:text-rose-400",
+  sold: "bg-transparent border-[3px] border-primary text-primary",
 }
 
 export default function Kits() {
@@ -437,13 +439,21 @@ export default function Kits() {
 }
 
 /** The first-day path: enter a whole shelf at once rather than one form per box. */
-function BulkCreateModal({ onClose }: { onClose: () => void }) {
+export function BulkCreateModal({
+  onClose,
+  initialTemplateId = "",
+  onCreated,
+}: {
+  onClose: () => void
+  initialTemplateId?: string
+  onCreated?: (kits: KitListItem[]) => void
+}) {
   const { isAdmin } = useAuth()
   const queryClient = useQueryClient()
   const { data: templates = [] } = useQuery({ queryKey: ["inv-templates"], queryFn: getTemplatesApi })
   const { data: locations = [] } = useQuery({ queryKey: ["inv-locations"], queryFn: () => getLocationsApi() })
 
-  const [templateId, setTemplateId] = useState("")
+  const [templateId, setTemplateId] = useState(initialTemplateId)
   const [locationId, setLocationId] = useState("")
   const [warehouseId, setWarehouseId] = useState("")
   const [count, setCount] = useState(1)
@@ -462,8 +472,9 @@ function BulkCreateModal({ onClose }: { onClose: () => void }) {
 
   const mutation = useMutation({
     mutationFn: bulkCreateKitsApi,
-    onSuccess: () => {
+    onSuccess: (createdKits) => {
       queryClient.invalidateQueries({ queryKey: ["inv-kits"] })
+      onCreated?.(createdKits)
       onClose()
     },
     onError: (e: any) => setError(e?.response?.data?.detail ?? "Could not create the kits"),

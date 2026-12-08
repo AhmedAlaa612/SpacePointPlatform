@@ -20,6 +20,7 @@ class WebsiteConfigOut(BaseModel):
     social_x: Optional[str] = None
     social_instagram: Optional[str] = None
     social_youtube: Optional[str] = None
+    store_visible: bool = True
     updated_at: datetime
 
     class Config:
@@ -41,3 +42,4 @@ class WebsiteConfigUpdate(BaseModel):
     social_x: Optional[str] = Field(default=None, max_length=255)
     social_instagram: Optional[str] = Field(default=None, max_length=255)
     social_youtube: Optional[str] = Field(default=None, max_length=255)
+    store_visible: Optional[bool] = None

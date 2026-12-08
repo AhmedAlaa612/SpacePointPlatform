@@ -29,6 +29,7 @@ separately; see `require_inventory_manage`'s own docstring.
 """
 
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
@@ -36,12 +37,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_active_user, require_inventory_manage, require_session_delivery, require_storekeeper
 from app.db.session import get_db
+from app.models.inventory.coverage import HardwareCoverage
 from app.models.inventory.item import Item
 from app.models.inventory.kit import Kit, KitItem
 from app.models.inventory.kit_template import KitTemplate, KitTemplateItem
 from app.models.inventory.location import Location
 from app.models.inventory.warehouse import Warehouse
 from app.models.inventory.movement import Movement
+from app.models.spine.contact import Contact
 from app.models.user import User
 from app.schemas.inventory.checks import KitSessionOut
 from app.schemas.inventory.kits import (
@@ -53,6 +56,7 @@ from app.schemas.inventory.kits import (
     KitDetailOut,
     KitListItem,
     KitMoveIn,
+    KitSellIn,
     KitShortageOut,
     KitUpdate,
     MovementOut,
@@ -138,6 +142,27 @@ async def list_kits(
     # One query for the whole page, never one per row.
     shortages = await shortages_for_kits(db, [k.id for k in kits])
 
+    kit_ids = [k.id for k in kits]
+    sold_contact_ids = {k.sold_to_contact_id for k in kits if k.sold_to_contact_id}
+    sold_contacts = (
+        dict(
+            (await db.execute(select(Contact.id, Contact.full_name).where(Contact.id.in_(sold_contact_ids)))).all()
+        )
+        if sold_contact_ids
+        else {}
+    )
+    cov_rows = (
+        await db.execute(
+            select(HardwareCoverage)
+            .where(HardwareCoverage.kit_id.in_(kit_ids))
+            .order_by(HardwareCoverage.created_at.desc())
+        )
+    ).scalars().all()
+    cov_by_kit: dict[uuid.UUID, HardwareCoverage] = {}
+    for c in cov_rows:
+        if c.kit_id and c.kit_id not in cov_by_kit:
+            cov_by_kit[c.kit_id] = c
+
     return [
         KitListItem(
             id=k.id, template_id=k.template_id, label=k.label, status=k.status,
@@ -147,8 +172,15 @@ async def list_kits(
             notes=k.notes,
             template_code=templates.get(k.template_id, ""),
             location_name=locations.get(k.current_location_id, ""),
-            warehouse_name=warehouses.get(k.current_warehouse_id),
+            warehouse_name=warehouses.get(k.current_warehouse_id, ""),
             holder_name=holders.get(k.current_holder_user_id),
+            sold_to_contact_id=k.sold_to_contact_id,
+            sold_to_contact_name=sold_contacts.get(k.sold_to_contact_id) if k.sold_to_contact_id else None,
+            sold_at=k.sold_at,
+            coverage_id=cov_by_kit[k.id].id if k.id in cov_by_kit else None,
+            coverage_number=cov_by_kit[k.id].coverage_number if k.id in cov_by_kit else None,
+            coverage_plan_tier=cov_by_kit[k.id].plan_tier if k.id in cov_by_kit else None,
+            coverage_status=cov_by_kit[k.id].status if k.id in cov_by_kit else None,
             shortage_count=shortages.get(k.id, 0),
         )
         for k in kits
@@ -317,6 +349,15 @@ async def get_kit(
     location = await db.get(Location, kit.current_location_id)
     warehouse = await db.get(Warehouse, kit.current_warehouse_id)
     holder = await db.get(User, kit.current_holder_user_id) if kit.current_holder_user_id else None
+    sold_contact = await db.get(Contact, kit.sold_to_contact_id) if kit.sold_to_contact_id else None
+    cov = (
+        await db.execute(
+            select(HardwareCoverage)
+            .where(HardwareCoverage.kit_id == kit.id)
+            .order_by(HardwareCoverage.created_at.desc())
+            .limit(1)
+        )
+    ).scalars().first()
 
     contents = (await db.execute(
         select(KitItem, Item).join(Item, Item.id == KitItem.item_id)
@@ -334,12 +375,103 @@ async def get_kit(
         location_name=location.name if location else "",
         warehouse_name=warehouse.name if warehouse else "",
         holder_name=holder.full_name if holder else None,
+        sold_to_contact_id=kit.sold_to_contact_id,
+        sold_to_contact_name=sold_contact.full_name if sold_contact else None,
+        sold_at=kit.sold_at,
+        coverage_id=cov.id if cov else None,
+        coverage_number=cov.coverage_number if cov else None,
+        coverage_plan_tier=cov.plan_tier if cov else None,
+        coverage_status=cov.status if cov else None,
         contents=[
             KitContentOut(item_id=item.id, item_name=item.name, qty=ki.qty)
             for ki, item in contents
         ],
         shortages=[KitShortageOut(**s) for s in await kit_shortages(db, kit)],
     )
+
+
+@router.post("/kits/{kit_id}/sell", response_model=KitDetailOut)
+async def sell_kit(
+    kit_id: uuid.UUID,
+    body: KitSellIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_inventory_manage),
+):
+    """Mark a physical kit as sold, assign it to a client, and optionally register coverage."""
+    kit = await db.get(Kit, kit_id)
+    if kit is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Kit not found")
+
+    contact = await db.get(Contact, body.contact_id)
+    if contact is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Selected client not found")
+
+    template = await db.get(KitTemplate, kit.template_id)
+    now = datetime.now(timezone.utc)
+    was_sold = kit.status == "sold"
+
+    kit.status = "sold"
+    kit.sold_to_contact_id = contact.id
+    kit.sold_at = kit.sold_at or now
+    kit.current_holder_user_id = None
+    if body.notes and body.notes.strip():
+        kit.notes = body.notes.strip()
+
+    if not was_sold:
+        db.add(
+            Movement(
+                id=uuid.uuid4(),
+                kit_id=kit.id,
+                qty=None,
+                from_warehouse_id=kit.current_warehouse_id,
+                from_location_id=kit.current_location_id,
+                reason="sold",
+                note=(body.notes or "").strip() or f"Sold to {contact.full_name}",
+                created_by=current_user.id,
+            )
+        )
+
+    clean_tier = (body.plan_tier or "").strip()
+    if clean_tier and clean_tier.lower() != "none":
+        from app.services.inventory.coverage import create_coverage, update_coverage
+
+        existing_cov = (
+            await db.execute(
+                select(HardwareCoverage)
+                .where(HardwareCoverage.kit_id == kit.id)
+                .order_by(HardwareCoverage.created_at.desc())
+                .limit(1)
+            )
+        ).scalars().first()
+        if existing_cov is not None:
+            await update_coverage(
+                db,
+                coverage_id=existing_cov.id,
+                data={
+                    "contact_id": contact.id,
+                    "organization_id": body.organization_id or contact.organization_id,
+                    "plan_tier": clean_tier,
+                    "status": "active",
+                    "notes": (body.notes or "").strip() or existing_cov.notes,
+                },
+            )
+        else:
+            await create_coverage(
+                db,
+                data={
+                    "kit_id": kit.id,
+                    "serial_number": kit.label,
+                    "product_name": template.name if template else kit.label,
+                    "contact_id": contact.id,
+                    "organization_id": body.organization_id or contact.organization_id,
+                    "plan_tier": clean_tier,
+                    "notes": (body.notes or "").strip() or None,
+                },
+            )
+    else:
+        await db.commit()
+
+    return await get_kit(kit_id, db, current_user)
 
 
 @router.patch("/kits/{kit_id}", response_model=KitDetailOut)

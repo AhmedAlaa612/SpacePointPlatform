@@ -315,6 +315,7 @@ export default function WebsiteManagement({ initialTab = "general" }: { initialT
       social_x: config.social_x,
       social_instagram: config.social_instagram,
       social_youtube: config.social_youtube,
+      store_visible: config.store_visible,
     })
     setSeeded(true)
   }
@@ -426,6 +427,21 @@ export default function WebsiteManagement({ initialTab = "general" }: { initialT
               <Field label="Instagram URL" value={str(form.social_instagram)} onChange={set("social_instagram")} />
               <Field label="YouTube URL" value={str(form.social_youtube)} onChange={set("social_youtube")} />
             </div>
+          </section>
+
+          <section className="rounded-[10px] border border-border bg-card p-5 flex items-center justify-between gap-4 flex-wrap">
+            <span className="text-sm font-semibold text-foreground">Shop Storefront Visibility</span>
+            <label className="inline-flex items-center gap-2 text-sm text-foreground cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={form.store_visible ?? true}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...(prev ?? {}), store_visible: e.target.checked }))
+                }
+                className="w-4 h-4 accent-primary"
+              />
+              <span>Public Shop Visible</span>
+            </label>
           </section>
 
           <button

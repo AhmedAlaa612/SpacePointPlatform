@@ -59,7 +59,7 @@ async def fulfilment_queue(db: AsyncSession, *, location_id: uuid.UUID | None = 
     """
     kits = (await db.execute(
         select(Kit)
-        .where(Kit.status.notin_(["retired", "lost"]))
+        .where(Kit.status.notin_(["retired", "lost", "sold"]))
         .order_by(Kit.label)
     )).scalars().all()
     if location_id is not None:

@@ -16,6 +16,7 @@ export interface WebsiteConfig {
   social_x: string | null
   social_instagram: string | null
   social_youtube: string | null
+  store_visible: boolean
   updated_at: string
 }
 
@@ -36,6 +37,7 @@ export type WebsiteConfigUpdate = Partial<
     | "social_x"
     | "social_instagram"
     | "social_youtube"
+    | "store_visible"
   >
 >
 

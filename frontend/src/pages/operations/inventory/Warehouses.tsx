@@ -9,19 +9,24 @@ import {
   PackageCheck,
   Pencil,
   Search,
+  ShoppingBag,
   Tag,
 } from "lucide-react"
 import {
   getItemCategoriesApi,
   getItemsApi,
+  getProcurementRequestApi,
+  getProcurementRequestsApi,
   getStockApi,
   getWarehouseBoxesApi,
   getWarehouseCabinsApi,
   getWarehousesApi,
 } from "@/api/inventory"
-import type { Item, StockLevel, WarehouseBox, WarehouseCabin } from "@/types/inventory"
+import type { Item, ProcurementRequestDetail, StockLevel, WarehouseBox, WarehouseCabin } from "@/types/inventory"
 import { Field, Spinner } from "@/pages/admin/components/common"
 import { cn } from "@/lib/utils"
+
+import { ProcurementReceiveModal } from "./ProcurementReceiveModal"
 
 import { StockCountModal } from "./StockCountModal"
 import { ItemCabinsModal } from "./ItemCabinsModal"
@@ -104,6 +109,28 @@ export default function WarehousesPage() {
   const [managingCabinsItem, setManagingCabinsItem] = useState<Item | null>(null)
   const [managingCabinsLayout, setManagingCabinsLayout] = useState(false)
   const [stocktaking, setStocktaking] = useState(false)
+  const [receivingDetail, setReceivingDetail] = useState<ProcurementRequestDetail | null>(null)
+  const [loadingReceiveId, setLoadingReceiveId] = useState<string | null>(null)
+
+  const { data: incomingDeliveries = [] } = useQuery({
+    queryKey: ["inv-procurement", "list", "incoming", selectedWarehouseId],
+    queryFn: () =>
+      getProcurementRequestsApi({
+        warehouse_id: selectedWarehouseId,
+        status: "under_processing,partially_received",
+      }),
+    enabled: !!selectedWarehouseId,
+  })
+
+  const openReceiveModal = async (requestId: string) => {
+    setLoadingReceiveId(requestId)
+    try {
+      const detail = await getProcurementRequestApi(requestId)
+      setReceivingDetail(detail)
+    } finally {
+      setLoadingReceiveId(null)
+    }
+  }
 
   const selectedCategoryDef = useMemo(
     () => categories.find((c) => c.name === category),
@@ -337,6 +364,45 @@ export default function WarehousesPage() {
           </p>
         </div>
       </div>
+
+      {/* Incoming Procurement Deliveries for this Warehouse */}
+      {incomingDeliveries.length > 0 && (
+        <div className="rounded-[10px] border border-primary/30 bg-card p-4 flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            <ShoppingBag size={16} className="text-primary" />
+            <h2 className="text-sm font-bold text-foreground">
+              Incoming Procurement Deliveries ({incomingDeliveries.length})
+            </h2>
+          </div>
+          <div className="flex flex-col gap-2">
+            {incomingDeliveries.map((pr) => (
+              <div
+                key={pr.id}
+                className="flex items-center justify-between gap-3 flex-wrap border-t border-border pt-2 first:border-t-0 first:pt-0"
+              >
+                <div className="flex items-center gap-2.5 flex-wrap text-sm">
+                  <span className="font-mono text-xs font-bold text-primary">
+                    {pr.request_number}
+                  </span>
+                  <span className="font-semibold text-foreground">{pr.title}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {pr.total_received_qty} / {pr.total_qty} units received
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={loadingReceiveId === pr.id}
+                  onClick={() => void openReceiveModal(pr.id)}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 bg-primary text-primary-foreground text-xs font-semibold rounded-[10px] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                >
+                  <PackageCheck size={13} />
+                  {loadingReceiveId === pr.id ? "Loading..." : "Confirm Received"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 3. Visual Layout Photo & Cabin Pins */}
       {currentWarehouse?.image_url ? (
@@ -657,6 +723,13 @@ export default function WarehousesPage() {
         <WarehouseStockTakeModal
           initialWarehouseId={selectedWarehouseId}
           onClose={() => setStocktaking(false)}
+        />
+      )}
+
+      {receivingDetail && (
+        <ProcurementReceiveModal
+          request={receivingDetail}
+          onClose={() => setReceivingDetail(null)}
         />
       )}
     </div>

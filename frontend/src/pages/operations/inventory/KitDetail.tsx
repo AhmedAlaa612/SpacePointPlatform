@@ -20,7 +20,7 @@ import { KitSessionsCalendar } from "@/pages/operations/inventory/KitSessionsCal
 import { useAuth } from "@/context/AuthContext"
 
 
-const STATUSES: KitStatus[] = ["working", "damaged", "retired", "lost"]
+const STATUSES: KitStatus[] = ["working", "damaged", "retired", "lost", "sold"]
 
 const REASON_LABEL: Record<string, string> = {
   issue: "Handed out",
@@ -36,7 +36,8 @@ const REASON_LABEL: Record<string, string> = {
 export default function KitDetail() {
   const { kitId } = useParams({ from: "/auth/operations/inventory/kits/$kitId" })
   const queryClient = useQueryClient()
-  const { isAdmin } = useAuth()
+  const { isAdmin, activeRole } = useAuth()
+  const canManage = activeRole !== "storekeeper"
   const [moveAction, setMoveAction] = useState<"warehouse" | "person" | null>(null)
   const [selectedLocationId, setSelectedLocationId] = useState<string | null>(null)
   const [counting, setCounting] = useState(false)
@@ -215,29 +216,37 @@ export default function KitDetail() {
         <div className="flex flex-col gap-3 shrink-0 w-full sm:w-auto">
           <div className="flex items-center gap-2 w-fit">
             <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider shrink-0">Status:</span>
-            <select
-              value={kit.status}
-              onChange={(e) => statusMutation.mutate({ id: kitId, status: e.target.value as KitStatus })}
-              className="h-9 px-3 border border-border bg-background text-foreground rounded-xl text-sm cursor-pointer focus:outline-none focus:border-primary shrink-0 transition-colors font-medium capitalize w-fit"
-            >
-              {STATUSES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
-            </select>
+            {canManage ? (
+              <select
+                value={kit.status}
+                onChange={(e) => statusMutation.mutate({ id: kitId, status: e.target.value as KitStatus })}
+                className="h-9 px-3 border border-border bg-background text-foreground rounded-[10px] text-sm cursor-pointer focus:outline-none focus:border-primary shrink-0 transition-colors font-medium capitalize w-fit"
+              >
+                {STATUSES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+              </select>
+            ) : (
+              <span className="inline-flex items-center h-9 px-3 border border-border bg-muted text-foreground rounded-[10px] text-sm font-medium capitalize">
+                {kit.status}
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={() => setMoveAction("warehouse")}
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-4 border border-border text-foreground text-sm font-medium rounded-xl hover:bg-muted transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Building2 size={14} /> Move to warehouse
-            </button>
-            <button
-              onClick={() => setMoveAction("person")}
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-4 bg-primary text-primary-foreground text-sm font-medium rounded-xl hover:opacity-90 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <UserPlus size={14} /> Assign to a person
-            </button>
-          </div>
+          {canManage && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                onClick={() => setMoveAction("warehouse")}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-4 border border-border text-foreground text-sm font-medium rounded-xl hover:bg-muted transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Building2 size={14} /> Move to warehouse
+              </button>
+              <button
+                onClick={() => setMoveAction("person")}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-4 bg-primary text-primary-foreground text-sm font-medium rounded-xl hover:opacity-90 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <UserPlus size={14} /> Assign to a person
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -257,9 +266,6 @@ export default function KitDetail() {
               </div>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground mt-3">
-            Consumables (screws, wire) are never counted here — they&apos;d make this list permanent.
-          </p>
         </div>
       ) : (
         <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-sm font-medium text-emerald-700 dark:text-emerald-400">

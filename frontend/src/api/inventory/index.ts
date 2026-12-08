@@ -1,6 +1,31 @@
 import { api } from "@/api/client"
 import type {
   City,
+  ClientIndividual,
+  ClientIndividualDetail,
+  ClientOrganization,
+  ClientOrganizationDetail,
+  CommercialDocLineInput,
+  CommercialDocStatus,
+  CommercialDocType,
+  CommercialDocument,
+  CommercialDocumentDetail,
+  CommercialSettings,
+  CoverageIncidentType,
+  CoveragePlanTier,
+  CoverageStatus,
+  CoverageTierConfig,
+  CoverageTiersConfig,
+  ExpectedImportResult,
+  HardwareCoverage,
+  HardwareCoverageDetail,
+  RmaAction,
+  SupportTicket,
+  SupportTicketDetail,
+  TicketCategory,
+  TicketPriority,
+  TicketStatus,
+  InventoryDashboardData,
   Item,
   ItemCategory,
   ItemCategoryDef,
@@ -11,6 +36,7 @@ import type {
   KitTemplate,
   KitTemplateDetail,
   Location,
+  LogisticsSimulationResult,
   Warehouse,
   WarehouseCabin,
   WarehouseBox,
@@ -19,7 +45,28 @@ import type {
   MovementReason,
   MyHeldItem,
   MyKit,
+  ProcurementEligibilityResult,
+  ProcurementFulfillmentMode,
+  ProcurementImportResult,
+  ProcurementLineInput,
+  ProcurementParseResult,
+  ProcurementPriority,
+  ProcurementRequestDetail,
+  ShopLogisticsConfig,
+  ShopLogisticsSettings,
+  ProcurementRequestListItem,
+  ProcurementRequestType,
+  ProcurementSettings,
+  ProcurementSummary,
+  StockDamageActionResult,
+  StockDamageActionType,
   StockLevel,
+  Vendor,
+  VendorCategoryDef,
+  VendorDetail,
+  VendorImportResult,
+  VendorItem,
+  VendorItemPriceLog,
 } from "@/types/inventory"
 
 /* ── locations ─────────────────────────────────────────────────────────── */
@@ -65,7 +112,15 @@ export const getWarehousesApi = (location_id?: string, includeInactive = false) 
     .then((r) => r.data)
 
 export const createWarehouseApi = (body: {
-  location_id: string; name: string; code?: string; address?: string; notes?: string
+  location_id: string
+  name: string
+  code?: string
+  address?: string
+  notes?: string
+  pickup_enabled?: boolean
+  pickup_allow_backorder?: boolean
+  pickup_hours?: string | null
+  pickup_address?: string | null
 }) => api.post<Warehouse>("/inventory/warehouses", body).then((r) => r.data)
 
 export const updateWarehouseApi = ({ id, ...body }: { id: string } & Partial<Warehouse>) =>
@@ -277,6 +332,14 @@ export const updateKitApi = ({ id, ...body }: {
   status?: KitStatus
   notes?: string | null
 }) => api.patch<KitDetail>(`/inventory/kits/${id}`, body).then((r) => r.data)
+
+export const sellKitApi = ({ id, ...body }: {
+  id: string
+  contact_id: string
+  organization_id?: string | null
+  plan_tier?: string | null
+  notes?: string | null
+}) => api.post<KitDetail>(`/inventory/kits/${id}/sell`, body).then((r) => r.data)
 
 export const moveKitApi = ({ id, ...body }: {
   id: string
@@ -649,3 +712,899 @@ export interface PublicKit {
 
 export const getPublicKitApi = (token: string) =>
   api.get<PublicKit>(`/public/kit/${token}`).then((r) => r.data)
+
+/* ── M1: dashboard, par levels, damage quarantine & vendors ────────────── */
+
+export const getInventoryDashboardApi = (params: {
+  location_id?: string
+  warehouse_id?: string
+} = {}) =>
+  api
+    .get<InventoryDashboardData>("/inventory/dashboard", { params })
+    .then((r) => r.data)
+
+export const setStockExpectedApi = (body: {
+  item_id: string
+  warehouse_id: string
+  expected_amount: number | null
+}) => api.put<StockLevel>("/inventory/stock/expected", body).then((r) => r.data)
+
+export const setStockExpectedBulkApi = (body: {
+  levels: { item_id: string; warehouse_id: string; expected_amount: number | null }[]
+}) => api.put<StockLevel[]>("/inventory/stock/expected/bulk", body).then((r) => r.data)
+
+export const downloadExpectedTemplateApi = async () => {
+  const res = await api.get("/inventory/stock/expected/template", { responseType: "blob" })
+  const url = URL.createObjectURL(res.data)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = "spacepoint_par_levels_template.xlsx"
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+export const importExpectedLevelsApi = ({
+  file,
+  dryRun,
+}: {
+  file: File
+  dryRun: boolean
+}) => {
+  const form = new FormData()
+  form.append("file", file)
+  return api
+    .post<ExpectedImportResult>("/inventory/stock/expected/import", form, {
+      params: { dry_run: dryRun },
+    })
+    .then((r) => r.data)
+}
+
+export const applyStockDamageApi = (body: {
+  item_id: string
+  warehouse_id: string
+  action: StockDamageActionType
+  qty: number
+  reason: string
+}) => api.post<StockDamageActionResult>("/inventory/stock/damage", body).then((r) => r.data)
+
+export const getVendorsApi = (params: {
+  q?: string
+  category?: string
+  active_only?: boolean
+} = {}) => api.get<Vendor[]>("/inventory/vendors", { params }).then((r) => r.data)
+
+export const getVendorApi = (vendorId: string) =>
+  api.get<VendorDetail>(`/inventory/vendors/${vendorId}`).then((r) => r.data)
+
+export const createVendorApi = (body: {
+  name: string
+  category?: string | null
+  country?: string | null
+  city?: string | null
+  address?: string | null
+  website_url?: string | null
+  logo_url?: string | null
+  contact_name?: string | null
+  contact_email?: string | null
+  contact_phone?: string | null
+  contact_whatsapp?: string | null
+  notes?: string | null
+  is_active?: boolean
+}) => api.post<Vendor>("/inventory/vendors", body).then((r) => r.data)
+
+export const updateVendorApi = ({
+  id,
+  ...body
+}: { id: string } & Partial<Omit<Vendor, "id" | "item_count" | "created_at" | "updated_at">>) =>
+  api.patch<Vendor>(`/inventory/vendors/${id}`, body).then((r) => r.data)
+
+export const deleteVendorApi = (vendorId: string) =>
+  api.delete(`/inventory/vendors/${vendorId}`).then((r) => r.data)
+
+export const getVendorCategoriesApi = () =>
+  api.get<VendorCategoryDef[]>("/inventory/vendor-categories").then((r) => r.data)
+
+export const createVendorCategoryApi = (name: string) =>
+  api.post<VendorCategoryDef>("/inventory/vendor-categories", { name }).then((r) => r.data)
+
+export const updateVendorCategoryApi = ({ id, name }: { id: string; name: string }) =>
+  api.patch<VendorCategoryDef>(`/inventory/vendor-categories/${id}`, { name }).then((r) => r.data)
+
+export const deleteVendorCategoryApi = (id: string) =>
+  api.delete(`/inventory/vendor-categories/${id}`).then((r) => r.data)
+
+export const attachVendorItemApi = ({
+  vendorId,
+  ...body
+}: {
+  vendorId: string
+  item_id: string
+  vendor_sku?: string | null
+  product_url?: string | null
+  unit_price_aed: number
+  currency?: string
+  lead_time_days?: number | null
+  is_preferred?: boolean
+  notes?: string | null
+  price_change_note?: string | null
+}) => api.post<VendorItem>(`/inventory/vendors/${vendorId}/items`, body).then((r) => r.data)
+
+export const updateVendorItemApi = ({
+  vendorItemId,
+  ...body
+}: {
+  vendorItemId: string
+  vendor_sku?: string | null
+  product_url?: string | null
+  unit_price_aed?: number
+  currency?: string
+  lead_time_days?: number | null
+  is_preferred?: boolean
+  notes?: string | null
+  price_change_note?: string | null
+}) => api.patch<VendorItem>(`/inventory/vendor-items/${vendorItemId}`, body).then((r) => r.data)
+
+export const deleteVendorItemApi = (vendorItemId: string) =>
+  api.delete(`/inventory/vendor-items/${vendorItemId}`).then((r) => r.data)
+
+export const getVendorItemPriceLogsApi = (vendorItemId: string) =>
+  api
+    .get<VendorItemPriceLog[]>(`/inventory/vendor-items/${vendorItemId}/price-logs`)
+    .then((r) => r.data)
+
+export const getItemVendorsApi = (itemId: string) =>
+  api.get<VendorItem[]>(`/inventory/items/${itemId}/vendors`).then((r) => r.data)
+
+export const downloadVendorImportTemplateApi = async () => {
+  const res = await api.get("/inventory/vendors/import/template", { responseType: "blob" })
+  const url = URL.createObjectURL(res.data)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = "spacepoint_vendors_template.xlsx"
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+export const importVendorItemsApi = ({
+  file,
+  dryRun,
+}: {
+  file: File
+  dryRun: boolean
+}) => {
+  const form = new FormData()
+  form.append("file", file)
+  return api
+    .post<VendorImportResult>("/inventory/vendors/import", form, {
+      params: { dry_run: dryRun },
+    })
+    .then((r) => r.data)
+}
+
+/* ── M2: procurement & COO approvals ───────────────────────────────────── */
+
+export const getProcurementSettingsApi = () =>
+  api.get<ProcurementSettings>("/inventory/procurement/settings").then((r) => r.data)
+
+export const updateProcurementSettingsApi = (body: {
+  auto_approve_cap_aed: number | null
+  receipt_form_url: string | null
+}) => api.put<ProcurementSettings>("/inventory/procurement/settings", body).then((r) => r.data)
+
+export const getProcurementSummaryApi = () =>
+  api.get<ProcurementSummary>("/inventory/procurement/summary").then((r) => r.data)
+
+export const checkProcurementEligibilityApi = (body: {
+  request_type: ProcurementRequestType
+  target_warehouse_id?: string | null
+  lines: ProcurementLineInput[]
+  exclude_request_id?: string | null
+}) =>
+  api
+    .post<ProcurementEligibilityResult>("/inventory/procurement/check-eligibility", body)
+    .then((r) => r.data)
+
+export const getProcurementRequestsApi = (params: {
+  status?: string
+  warehouse_id?: string
+  fulfillment_mode?: string
+  request_type?: string
+  mine?: boolean
+  q?: string
+} = {}) =>
+  api.get<ProcurementRequestListItem[]>("/inventory/procurement", { params }).then((r) => r.data)
+
+export const getProcurementRequestApi = (requestId: string) =>
+  api.get<ProcurementRequestDetail>(`/inventory/procurement/${requestId}`).then((r) => r.data)
+
+export const createProcurementRequestApi = (body: {
+  title: string
+  request_type: ProcurementRequestType
+  category?: string | null
+  department?: string | null
+  priority: ProcurementPriority
+  target_warehouse_id?: string | null
+  delivery_location?: string | null
+  needed_by?: string | null
+  justification?: string | null
+  options_considered?: string | null
+  fulfillment_mode: ProcurementFulfillmentMode
+  payment_proof_url?: string | null
+  lines: ProcurementLineInput[]
+}) => api.post<ProcurementRequestDetail>("/inventory/procurement", body).then((r) => r.data)
+
+export const updateProcurementRequestApi = ({
+  id,
+  ...body
+}: {
+  id: string
+  title?: string
+  request_type?: ProcurementRequestType
+  category?: string | null
+  department?: string | null
+  priority?: ProcurementPriority
+  target_warehouse_id?: string | null
+  delivery_location?: string | null
+  needed_by?: string | null
+  justification?: string | null
+  options_considered?: string | null
+  fulfillment_mode?: ProcurementFulfillmentMode
+  payment_proof_url?: string | null
+  lines?: ProcurementLineInput[]
+}) => api.patch<ProcurementRequestDetail>(`/inventory/procurement/${id}`, body).then((r) => r.data)
+
+export const approveProcurementRequestApi = ({ id, note }: { id: string; note?: string | null }) =>
+  api
+    .post<ProcurementRequestDetail>(`/inventory/procurement/${id}/approve`, { note: note ?? null })
+    .then((r) => r.data)
+
+export const rejectProcurementRequestApi = ({ id, note }: { id: string; note: string }) =>
+  api
+    .post<ProcurementRequestDetail>(`/inventory/procurement/${id}/reject`, { note })
+    .then((r) => r.data)
+
+export const requestProcurementClarificationApi = ({ id, note }: { id: string; note: string }) =>
+  api
+    .post<ProcurementRequestDetail>(`/inventory/procurement/${id}/request-clarification`, { note })
+    .then((r) => r.data)
+
+export const resubmitProcurementRequestApi = ({
+  id,
+  ...body
+}: {
+  id: string
+  note?: string | null
+  title?: string
+  request_type?: ProcurementRequestType
+  category?: string | null
+  department?: string | null
+  priority?: ProcurementPriority
+  target_warehouse_id?: string | null
+  delivery_location?: string | null
+  needed_by?: string | null
+  justification?: string | null
+  options_considered?: string | null
+  fulfillment_mode?: ProcurementFulfillmentMode
+  payment_proof_url?: string | null
+  lines?: ProcurementLineInput[]
+}) =>
+  api.post<ProcurementRequestDetail>(`/inventory/procurement/${id}/resubmit`, body).then((r) => r.data)
+
+export const updateProcurementProcessingApi = ({
+  id,
+  ...body
+}: {
+  id: string
+  fulfillment_mode?: ProcurementFulfillmentMode
+  assigned_buyer_id?: string | null
+  payment_proof_url?: string | null
+  mark_purchased?: boolean | null
+  note?: string | null
+  lines?: {
+    line_id: string
+    vendor_id?: string | null
+    actual_unit_price_aed?: number | null
+    product_url?: string | null
+    notes?: string | null
+    sync_vendor_price?: boolean
+  }[]
+}) =>
+  api
+    .patch<ProcurementRequestDetail>(`/inventory/procurement/${id}/processing`, body)
+    .then((r) => r.data)
+
+export const uploadProcurementReceiptApi = ({ id, file }: { id: string; file: File }) => {
+  const form = new FormData()
+  form.append("file", file)
+  return api
+    .post<ProcurementRequestDetail>(`/inventory/procurement/${id}/receipt`, form)
+    .then((r) => r.data)
+}
+
+export const confirmProcurementReceiptFormApi = ({
+  id,
+  note,
+}: {
+  id: string
+  note?: string | null
+}) =>
+  api
+    .post<ProcurementRequestDetail>(`/inventory/procurement/${id}/confirm-receipt-form`, {
+      note: note ?? null,
+    })
+    .then((r) => r.data)
+
+export const receiveProcurementRequestApi = ({
+  id,
+  ...body
+}: {
+  id: string
+  target_warehouse_id?: string | null
+  note?: string | null
+  mark_closed_short?: boolean
+  lines: {
+    line_id: string
+    receive_qty: number
+    actual_unit_price_aed?: number | null
+    vendor_id?: string | null
+    product_url?: string | null
+  }[]
+}) =>
+  api.post<ProcurementRequestDetail>(`/inventory/procurement/${id}/receive`, body).then((r) => r.data)
+
+export const cancelProcurementRequestApi = ({ id, note }: { id: string; note?: string | null }) =>
+  api
+    .post<ProcurementRequestDetail>(`/inventory/procurement/${id}/cancel`, { note: note ?? null })
+    .then((r) => r.data)
+
+export const addProcurementNoteApi = ({ id, body }: { id: string; body: string }) =>
+  api.post<ProcurementRequestDetail>(`/inventory/procurement/${id}/notes`, { body }).then((r) => r.data)
+
+export const downloadProcurementTemplateApi = async () => {
+  const res = await api.get("/inventory/procurement/import/template", { responseType: "blob" })
+  const url = URL.createObjectURL(res.data)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = "spacepoint_procurement_list_template.xlsx"
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+export const parseProcurementXlsxApi = (file: File) => {
+  const form = new FormData()
+  form.append("file", file)
+  return api.post<ProcurementParseResult>("/inventory/procurement/parse-xlsx", form).then((r) => r.data)
+}
+
+export const updateProcurementLabelsApi = ({
+  id,
+  labels,
+}: {
+  id: string
+  labels: string[]
+}) =>
+  api
+    .patch<ProcurementRequestDetail>(`/inventory/procurement/${id}/labels`, { labels })
+    .then((r) => r.data)
+
+export const importProcurementXlsxApi = ({
+  file,
+  title,
+  target_warehouse_id,
+  fulfillment_mode,
+  priority,
+  justification,
+  dryRun,
+}: {
+  file: File
+  title: string
+  target_warehouse_id?: string | null
+  fulfillment_mode?: ProcurementFulfillmentMode
+  priority?: ProcurementPriority
+  justification?: string | null
+  dryRun: boolean
+}) => {
+  const form = new FormData()
+  form.append("file", file)
+  form.append("title", title)
+  if (target_warehouse_id) form.append("target_warehouse_id", target_warehouse_id)
+  if (fulfillment_mode) form.append("fulfillment_mode", fulfillment_mode)
+  if (priority) form.append("priority", priority)
+  if (justification) form.append("justification", justification)
+  return api
+    .post<ProcurementImportResult>("/inventory/procurement/import", form, {
+      params: { dry_run: dryRun },
+    })
+    .then((r) => r.data)
+}
+
+/* ── M3: Clients Hub ───────────────────────────────────────────────────── */
+
+export const getClientIndividualsApi = (params: {
+  q?: string
+  clients_only?: boolean
+  stage?: "all" | "client" | "lead"
+} = {}) =>
+  api.get<ClientIndividual[]>("/inventory/clients/individuals", { params }).then((r) => r.data)
+
+export const getClientIndividualApi = (contactId: string) =>
+  api.get<ClientIndividualDetail>(`/inventory/clients/individuals/${contactId}`).then((r) => r.data)
+
+export const createClientIndividualApi = (body: {
+  full_name: string
+  email?: string | null
+  primary_phone_e164?: string | null
+  whatsapp_e164?: string | null
+  country?: string | null
+  city?: string | null
+  trn?: string | null
+  billing_address?: string | null
+  organization_id?: string | null
+  organization_name?: string | null
+  notes?: string | null
+  client_stage?: "lead" | "client"
+}) => api.post<ClientIndividualDetail>("/inventory/clients/individuals", body).then((r) => r.data)
+
+export const updateClientIndividualApi = ({
+  id,
+  ...body
+}: {
+  id: string
+  full_name?: string
+  email?: string | null
+  primary_phone_e164?: string | null
+  whatsapp_e164?: string | null
+  country?: string | null
+  city?: string | null
+  trn?: string | null
+  billing_address?: string | null
+  organization_id?: string | null
+  organization_name?: string | null
+  notes?: string | null
+  lifecycle_stage?: string
+  client_stage?: "lead" | "client"
+}) =>
+  api.patch<ClientIndividualDetail>(`/inventory/clients/individuals/${id}`, body).then((r) => r.data)
+
+export const deleteClientIndividualApi = (
+  contactId: string,
+  params?: { mode?: "hard" | "hide"; delete_records?: boolean },
+) =>
+  api.delete(`/inventory/clients/individuals/${contactId}`, { params }).then((r) => r.data)
+
+export const getClientOrganizationsApi = (params: { q?: string } = {}) =>
+  api.get<ClientOrganization[]>("/inventory/clients/organizations", { params }).then((r) => r.data)
+
+export const getClientOrganizationApi = (orgId: string) =>
+  api.get<ClientOrganizationDetail>(`/inventory/clients/organizations/${orgId}`).then((r) => r.data)
+
+export const createClientOrganizationApi = (body: {
+  name_latin: string
+  name_arabic?: string | null
+  org_type?: string
+  country?: string | null
+  city?: string | null
+  trn?: string | null
+  billing_address?: string | null
+  billing_email?: string | null
+  billing_phone?: string | null
+  commercial_notes?: string | null
+  primary_contact_id?: string | null
+}) =>
+  api.post<ClientOrganizationDetail>("/inventory/clients/organizations", body).then((r) => r.data)
+
+export const updateClientOrganizationApi = ({
+  id,
+  ...body
+}: {
+  id: string
+  name_latin?: string
+  name_arabic?: string | null
+  org_type?: string
+  country?: string | null
+  city?: string | null
+  trn?: string | null
+  billing_address?: string | null
+  billing_email?: string | null
+  billing_phone?: string | null
+  commercial_notes?: string | null
+  primary_contact_id?: string | null
+}) =>
+  api.patch<ClientOrganizationDetail>(`/inventory/clients/organizations/${id}`, body).then((r) => r.data)
+
+/* ── M3: Commercial PDF Documents ──────────────────────────────────────── */
+
+export const getCommercialSettingsApi = () =>
+  api.get<CommercialSettings>("/inventory/commercial-docs/settings").then((r) => r.data)
+
+export const updateCommercialSettingsApi = (body: Partial<CommercialSettings>) =>
+  api.put<CommercialSettings>("/inventory/commercial-docs/settings", body).then((r) => r.data)
+
+export const uploadCommercialStampApi = (file: File) => {
+  const form = new FormData()
+  form.append("file", file)
+  return api
+    .put<CommercialSettings>("/inventory/commercial-docs/settings/stamp", form)
+    .then((r) => r.data)
+}
+
+export const deleteCommercialStampApi = () =>
+  api.delete<CommercialSettings>("/inventory/commercial-docs/settings/stamp").then((r) => r.data)
+
+export const uploadCommercialSignatureApi = (file: File) => {
+  const form = new FormData()
+  form.append("file", file)
+  return api
+    .put<CommercialSettings>("/inventory/commercial-docs/settings/signature", form)
+    .then((r) => r.data)
+}
+
+export const deleteCommercialSignatureApi = () =>
+  api.delete<CommercialSettings>("/inventory/commercial-docs/settings/signature").then((r) => r.data)
+
+export const getCommercialDocsApi = (params: {
+  doc_type?: string
+  status?: string
+  q?: string
+  contact_id?: string
+  organization_id?: string
+  shop_order_id?: string
+  website_lead_id?: string
+} = {}) =>
+  api.get<CommercialDocument[]>("/inventory/commercial-docs", { params }).then((r) => r.data)
+
+export const getCommercialDocApi = (docId: string) =>
+  api.get<CommercialDocumentDetail>(`/inventory/commercial-docs/${docId}`).then((r) => r.data)
+
+export const createCommercialDocApi = (body: {
+  doc_type: CommercialDocType
+  doc_number?: string | null
+  status?: CommercialDocStatus
+  title?: string | null
+  contact_id?: string | null
+  organization_id?: string | null
+  shop_order_id?: string | null
+  website_lead_id?: string | null
+  client_name?: string | null
+  client_organization_name?: string | null
+  client_trn?: string | null
+  client_email?: string | null
+  client_phone?: string | null
+  client_address?: string | null
+  issue_date?: string | null
+  due_or_valid_date?: string | null
+  vat_rate_pct?: number
+  payment_method?: string | null
+  payment_reference?: string | null
+  intro_text?: string | null
+  payment_terms?: string | null
+  terms_conditions?: string | null
+  notes?: string | null
+  include_stamp?: boolean
+  include_signature?: boolean
+  include_bank_details?: boolean
+  lines: CommercialDocLineInput[]
+}) =>
+  api.post<CommercialDocumentDetail>("/inventory/commercial-docs", body).then((r) => r.data)
+
+export const updateCommercialDocApi = ({
+  id,
+  ...body
+}: {
+  id: string
+  doc_number?: string
+  status?: CommercialDocStatus
+  title?: string | null
+  contact_id?: string | null
+  organization_id?: string | null
+  client_name?: string
+  client_organization_name?: string | null
+  client_trn?: string | null
+  client_email?: string | null
+  client_phone?: string | null
+  client_address?: string | null
+  issue_date?: string
+  due_or_valid_date?: string | null
+  vat_rate_pct?: number
+  payment_method?: string | null
+  payment_reference?: string | null
+  intro_text?: string | null
+  payment_terms?: string | null
+  terms_conditions?: string | null
+  notes?: string | null
+  include_stamp?: boolean
+  include_signature?: boolean
+  include_bank_details?: boolean
+  lines?: CommercialDocLineInput[]
+}) =>
+  api.patch<CommercialDocumentDetail>(`/inventory/commercial-docs/${id}`, body).then((r) => r.data)
+
+export const deleteCommercialDocApi = (docId: string) =>
+  api.delete(`/inventory/commercial-docs/${docId}`).then((r) => r.data)
+
+export const convertCommercialDocApi = ({
+  id,
+  ...body
+}: {
+  id: string
+  target_type: "invoice" | "receipt"
+  payment_method?: string | null
+  payment_reference?: string | null
+  due_or_valid_date?: string | null
+  notes?: string | null
+}) =>
+  api
+    .post<CommercialDocumentDetail>(`/inventory/commercial-docs/${id}/convert`, body)
+    .then((r) => r.data)
+
+export const previewCommercialDocPdfApi = async (body: {
+  doc_type: CommercialDocType
+  doc_number?: string | null
+  status?: CommercialDocStatus
+  title?: string | null
+  contact_id?: string | null
+  organization_id?: string | null
+  shop_order_id?: string | null
+  client_name?: string | null
+  client_organization_name?: string | null
+  client_trn?: string | null
+  client_email?: string | null
+  client_phone?: string | null
+  client_address?: string | null
+  issue_date?: string | null
+  due_or_valid_date?: string | null
+  vat_rate_pct?: number
+  payment_method?: string | null
+  payment_reference?: string | null
+  intro_text?: string | null
+  payment_terms?: string | null
+  terms_conditions?: string | null
+  notes?: string | null
+  include_stamp?: boolean
+  include_signature?: boolean
+  include_bank_details?: boolean
+  lines: CommercialDocLineInput[]
+}) => {
+  const res = await api.post("/inventory/commercial-docs/preview-pdf", body, {
+    responseType: "blob",
+  })
+  const url = URL.createObjectURL(res.data)
+  window.open(url, "_blank", "noopener,noreferrer")
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+export const openCommercialDocPdfApi = async ({
+  id,
+  docNumber,
+  download = false,
+}: {
+  id: string
+  docNumber: string
+  download?: boolean
+}) => {
+  const res = await api.get(`/inventory/commercial-docs/${id}/pdf`, {
+    params: { download },
+    responseType: "blob",
+  })
+  const url = URL.createObjectURL(res.data)
+  if (download) {
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `${docNumber}.pdf`
+    a.click()
+    URL.revokeObjectURL(url)
+  } else {
+    window.open(url, "_blank", "noopener,noreferrer")
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  }
+}
+
+/* ── Shop Delivery Options, Providers, Checkout Policy & Store Visibility ─ */
+
+export const getLogisticsSettingsApi = () =>
+  api.get<ShopLogisticsSettings>("/inventory/logistics/settings").then((r) => r.data)
+
+export const updateLogisticsSettingsApi = (body: {
+  store_visible?: boolean
+  config?: ShopLogisticsConfig
+}) => api.put<ShopLogisticsSettings>("/inventory/logistics/settings", body).then((r) => r.data)
+
+export const simulateLogisticsApi = (body: {
+  order_subtotal_aed: number
+  weight_kg: number
+  delivery_option_id: string
+  is_remote: boolean
+}) => api.post<LogisticsSimulationResult>("/inventory/logistics/simulate", body).then((r) => r.data)
+
+/* ── M5: Hardware Coverage (Warranty & Care+) & Support Tickets ──────────── */
+
+export const getCoverageTiersApi = () =>
+  api.get<CoverageTiersConfig>("/inventory/coverages/tiers").then((r) => r.data)
+
+export const updateCoverageTiersApi = (tiers: CoverageTierConfig[]) =>
+  api.put<CoverageTiersConfig>("/inventory/coverages/tiers", { tiers }).then((r) => r.data)
+
+export const getCoveragesApi = (params: {
+  plan_tier?: string
+  status?: string
+  expiring_days?: number
+  q?: string
+} = {}) =>
+  api.get<HardwareCoverage[]>("/inventory/coverages", { params }).then((r) => r.data)
+
+export const getCoverageApi = (id: string) =>
+  api.get<HardwareCoverageDetail>(`/inventory/coverages/${id}`).then((r) => r.data)
+
+export const createCoverageApi = (body: {
+  kit_id?: string | null
+  serial_number: string
+  product_name: string
+  plan_tier: CoveragePlanTier
+  contact_id?: string | null
+  organization_id?: string | null
+  shop_order_id?: string | null
+  purchase_date?: string | null
+  warranty_expires_at?: string | null
+  verification_deadline?: string | null
+  care_plus_expires_at?: string | null
+  max_incidents?: number | null
+  service_fee_aed?: number | null
+  annual_inspection_included?: boolean | null
+  notes?: string | null
+}) => api.post<HardwareCoverageDetail>("/inventory/coverages", body).then((r) => r.data)
+
+export const updateCoverageApi = ({
+  id,
+  ...body
+}: {
+  id: string
+  serial_number?: string
+  product_name?: string
+  contact_id?: string | null
+  organization_id?: string | null
+  plan_tier?: CoveragePlanTier
+  status?: CoverageStatus
+  purchase_date?: string | null
+  warranty_expires_at?: string | null
+  verification_deadline?: string | null
+  care_plus_expires_at?: string | null
+  max_incidents?: number | null
+  incidents_used?: number | null
+  service_fee_aed?: number | null
+  annual_inspection_included?: boolean | null
+  notes?: string | null
+}) => api.patch<HardwareCoverageDetail>(`/inventory/coverages/${id}`, body).then((r) => r.data)
+
+export const deleteCoverageApi = (id: string) =>
+  api.delete(`/inventory/coverages/${id}`).then(() => undefined)
+
+export const recordCoverageIncidentApi = ({
+  coverageId,
+  ...body
+}: {
+  coverageId: string
+  ticket_id?: string | null
+  incident_type: CoverageIncidentType
+  counts_toward_allowance?: boolean
+  service_fee_aed?: number | null
+  summary: string
+  resolution_notes?: string | null
+}) =>
+  api
+    .post<HardwareCoverageDetail>(`/inventory/coverages/${coverageId}/incidents`, body)
+    .then((r) => r.data)
+
+export const createCoverageRenewalQuoteApi = ({
+  coverageId,
+  ...body
+}: {
+  coverageId: string
+  plan_tier: string
+  renewal_price_aed: number
+  notes?: string | null
+}) =>
+  api
+    .post<CommercialDocumentDetail>(`/inventory/coverages/${coverageId}/renewal-quote`, body)
+    .then((r) => r.data)
+
+export const renewCoverageApi = ({
+  coverageId,
+  ...body
+}: {
+  coverageId: string
+  plan_tier: string
+  months?: number
+  notes?: string | null
+}) =>
+  api.post<HardwareCoverageDetail>(`/inventory/coverages/${coverageId}/renew`, body).then((r) => r.data)
+
+export const getSupportTicketsApi = (params: {
+  status?: string
+  priority?: string
+  q?: string
+} = {}) =>
+  api.get<SupportTicket[]>("/inventory/tickets", { params }).then((r) => r.data)
+
+export const getSupportTicketApi = (id: string) =>
+  api.get<SupportTicketDetail>(`/inventory/tickets/${id}`).then((r) => r.data)
+
+export const createSupportTicketApi = (body: {
+  subject: string
+  category: TicketCategory
+  priority: TicketPriority
+  customer_name: string
+  customer_email: string
+  customer_phone?: string | null
+  organization_name?: string | null
+  contact_id?: string | null
+  organization_id?: string | null
+  shop_order_id?: string | null
+  order_number_ref?: string | null
+  serial_number_ref?: string | null
+  labels?: string[]
+  initial_message: string
+}) => api.post<SupportTicketDetail>("/inventory/tickets", body).then((r) => r.data)
+
+export const updateSupportTicketApi = ({
+  id,
+  ...body
+}: {
+  id: string
+  status?: TicketStatus
+  priority?: TicketPriority
+  category?: TicketCategory
+  labels?: string[]
+  order_number_ref?: string | null
+  serial_number_ref?: string | null
+}) => api.patch<SupportTicketDetail>(`/inventory/tickets/${id}`, body).then((r) => r.data)
+
+export const deleteSupportTicketApi = (id: string) =>
+  api.delete(`/inventory/tickets/${id}`).then(() => undefined)
+
+export const postSupportTicketMessageApi = ({
+  ticketId,
+  body,
+  is_internal_note,
+}: {
+  ticketId: string
+  body: string
+  is_internal_note: boolean
+}) =>
+  api
+    .post<SupportTicketDetail>(`/inventory/tickets/${ticketId}/messages`, {
+      body,
+      is_internal_note,
+    })
+    .then((r) => r.data)
+
+export const uploadSupportTicketAttachmentApi = ({
+  ticketId,
+  file,
+}: {
+  ticketId: string
+  file: File
+}) => {
+  const fd = new FormData()
+  fd.append("file", file)
+  return api
+    .post<SupportTicketDetail>(`/inventory/tickets/${ticketId}/attachments`, fd, {
+      headers: { "Content-Type": "multipart/form-data" },
+    })
+    .then((r) => r.data)
+}
+
+export const processSupportTicketRmaApi = ({
+  ticketId,
+  ...body
+}: {
+  ticketId: string
+  rma_action: RmaAction
+  warehouse_id: string
+  kit_id?: string | null
+  replacement_kit_id?: string | null
+  item_id?: string | null
+  qty?: number
+  consume_care_plus_incident?: boolean
+  notes?: string | null
+}) =>
+  api.post<SupportTicketDetail>(`/inventory/tickets/${ticketId}/rma`, body).then((r) => r.data)

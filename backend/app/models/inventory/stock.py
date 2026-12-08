@@ -33,3 +33,5 @@ class StockLevel(Base):
         UUID(as_uuid=True), ForeignKey("warehouses.id", ondelete="CASCADE"), nullable=False
     )
     qty = Column(Integer, nullable=False, default=0)
+    expected_amount = Column(Integer, nullable=True)
+    damaged_qty = Column(Integer, nullable=False, default=0, server_default="0")

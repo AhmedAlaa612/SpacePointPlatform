@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, DateTime, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, Integer, String
 
 from app.db.base import Base
 
@@ -46,6 +46,7 @@ class WebsiteConfig(Base):
         default="https://www.instagram.com/spacepoint.ae",
     )
     social_youtube = Column(String(255), nullable=True, default="")
+    store_visible = Column(Boolean, nullable=False, default=True, server_default="true")
     updated_at = Column(
         DateTime(timezone=True),
         nullable=False,

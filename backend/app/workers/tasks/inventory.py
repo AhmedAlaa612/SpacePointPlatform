@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 
 UNCOUNTED_TYPE = "inventory_uncounted_kits"
 OVERDUE_TYPE = "inventory_overdue"
+COVERAGE_EXPIRING_TYPE = "inventory_coverage_expiring"
 
 
 async def _already_nudged(db: AsyncSession, user_id, notif_type: str, key: str) -> bool:
@@ -144,6 +145,64 @@ async def _remind_overdue(db: AsyncSession) -> int:
     return sent
 
 
+async def _remind_expiring_coverages(db: AsyncSession) -> int:
+    """Notify ops/COO once per (coverage, expiry_date) when Care+/Warranty expires within 30d."""
+    from sqlalchemy import or_
+    from app.models.enums import UserRole
+    from app.models.inventory.coverage import HardwareCoverage
+
+    today = date.today()
+    cutoff = today + timedelta(days=30)
+    rows = (
+        await db.execute(
+            select(HardwareCoverage).where(
+                HardwareCoverage.status == "active",
+                or_(
+                    (HardwareCoverage.care_plus_expires_at.is_not(None))
+                    & (HardwareCoverage.care_plus_expires_at <= cutoff)
+                    & (HardwareCoverage.care_plus_expires_at >= today),
+                    (HardwareCoverage.care_plus_expires_at.is_(None))
+                    & (HardwareCoverage.warranty_expires_at <= cutoff)
+                    & (HardwareCoverage.warranty_expires_at >= today),
+                ),
+            )
+        )
+    ).scalars().all()
+    if not rows:
+        return 0
+
+    ops_roles = [UserRole.operations, UserRole.coo]
+    ops_users = (
+        await db.execute(
+            select(User).where(
+                User.status == "active",
+                or_(*[User.roles.any(r) for r in ops_roles]),
+            )
+        )
+    ).scalars().all()
+
+    sent = 0
+    for cov in rows:
+        exp_dt = cov.care_plus_expires_at or cov.warranty_expires_at
+        dedup_key = f"{cov.id}:{exp_dt.isoformat()}"
+        for u in ops_users:
+            if await _already_nudged(db, u.id, COVERAGE_EXPIRING_TYPE, dedup_key):
+                continue
+            await create_notification(
+                db,
+                user_id=u.id,
+                title=f"Coverage expiring soon ({cov.coverage_number})",
+                body=(
+                    f"{cov.product_name} ({cov.serial_number}) expires on {exp_dt.isoformat()}. "
+                    f"[{dedup_key}]"
+                ),
+                type=COVERAGE_EXPIRING_TYPE,
+                link="/operations/inventory/coverage",
+            )
+            sent += 1
+    return sent
+
+
 async def send_inventory_reminders(ctx: dict) -> dict:
     """ARQ cron entry point. Opens its own session — a worker job has no
     request to borrow one from."""
@@ -153,9 +212,20 @@ async def send_inventory_reminders(ctx: dict) -> dict:
         async with sessionmaker() as db:
             uncounted = await _remind_uncounted(db)
             due = await _remind_overdue(db)
+            cov_exp = await _remind_expiring_coverages(db)
             await db.commit()
     finally:
         await engine.dispose()
 
-    logger.info("inventory reminders: %s uncounted, %s overdue", uncounted, due)
-    return {"uncounted": uncounted, "overdue": due, "at": datetime.now(timezone.utc).isoformat()}
+    logger.info(
+        "inventory reminders: %s uncounted, %s overdue, %s expiring coverages",
+        uncounted,
+        due,
+        cov_exp,
+    )
+    return {
+        "uncounted": uncounted,
+        "overdue": due,
+        "expiring_coverages": cov_exp,
+        "at": datetime.now(timezone.utc).isoformat(),
+    }

@@ -103,6 +103,8 @@ async def _build_contact_detail(db: AsyncSession, contact: Contact) -> ContactDe
         owner_user_id=contact.owner_user_id,
         organization_id=contact.organization_id,
         organization_name=organization_name,
+        trn=contact.trn,
+        billing_address=contact.billing_address,
         merged_into_id=contact.merged_into_id,
         notes=contact.notes,
         created_at=contact.created_at,

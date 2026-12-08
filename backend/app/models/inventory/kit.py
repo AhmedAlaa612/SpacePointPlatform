@@ -46,9 +46,17 @@ class Kit(Base):
     # goes in the code.
     public_token = Column(String(64), nullable=False, unique=True)
 
-    # working|damaged|retired|lost. `damaged` is reversible and anyone can
-    # flag it; `retired`/`lost` are terminal and ops-only.
+    # working|damaged|retired|lost|sold. `damaged` is reversible and anyone can
+    # flag it; `retired`/`lost`/`sold` are terminal and ops-only.
     status = Column(String(16), nullable=False, default="working")
+
+    sold_to_contact_id = Column(
+        UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    sold_order_id = Column(
+        UUID(as_uuid=True), ForeignKey("shop_orders.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    sold_at = Column(DateTime(timezone=True), nullable=True)
 
     current_location_id = Column(
         UUID(as_uuid=True), ForeignKey("locations.id", ondelete="RESTRICT"),

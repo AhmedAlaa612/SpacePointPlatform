@@ -24,6 +24,7 @@ import {
   Layers,
   LayoutGrid,
   LayoutList,
+  LifeBuoy,
   ListChecks,
   ListTodo,
   LogOut,
@@ -36,11 +37,14 @@ import {
   QrCode,
   Settings as SettingsIcon,
   Share2,
+  ShieldCheck,
+  ShoppingBag,
   ShoppingCart,
   Tag,
   Target,
   Ticket,
   Trophy,
+  Truck,
   UserCog,
   Users,
   Video,
@@ -164,8 +168,17 @@ const ICONS: Record<string, LucideIcon> = {
   "My Kits & Items": Boxes,
   Stock: LayoutList,
   Fulfilment: Wrench,
+  Procurement: ShoppingBag,
   "Delivery Settings": SettingsIcon,
   Catalogue: ClipboardList,
+  Vendors: Truck,
+  Clients: Users,
+  "Invoices & Quotes": FileText,
+  Sales: ShoppingCart,
+  "Program Requests": GraduationCap,
+  "Coverage & Care+": ShieldCheck,
+  "Support & RMA": LifeBuoy,
+  "Program Estimator": Layers,
   Shop: ShoppingCart,
   Learn: GraduationCap,
   Students: Users,
@@ -246,13 +259,37 @@ const ADMIN_NAV_ITEMS: NavItem[] = [
   mk("Operations", "/operations/dashboard"),
 ];
 
+const SALES_GROUP = mkGroup("Sales", undefined, [
+  mk("Shop", "/operations/inventory/shop"),
+  mk("Program Requests", "/operations/sales/program-requests"),
+  mk("Clients", "/operations/inventory/clients"),
+  mk("Invoices & Quotes", "/operations/inventory/commercial-docs"),
+  mk("Coverage & Care+", "/operations/inventory/coverage"),
+  mk("Support & RMA", "/operations/inventory/tickets"),
+]);
+
+const SALES_GROUP_STOREKEEPER = mkGroup("Sales", undefined, [
+  mk("Shop", "/operations/inventory/shop"),
+  mk("Coverage & Care+", "/operations/inventory/coverage"),
+  mk("Support & RMA", "/operations/inventory/tickets"),
+]);
+
+const INVENTORY_GROUP_STOREKEEPER = mkGroup("Inventory", undefined, [
+  mk("Kits", "/operations/inventory"),
+  mk("Stock", "/operations/inventory/stock"),
+  mk("Warehouses", "/operations/inventory/warehouses"),
+  mk("Fulfilment", "/operations/inventory/fulfilment"),
+  mk("Procurement", "/operations/inventory/procurement"),
+  mk("Catalogue", "/operations/inventory/catalog"),
+]);
+
 const INVENTORY_GROUP = mkGroup("Inventory", undefined, [
   mk("Kits", "/operations/inventory"),
   mk("Stock", "/operations/inventory/stock"),
   mk("Warehouses", "/operations/inventory/warehouses"),
   mk("Fulfilment", "/operations/inventory/fulfilment"),
+  mk("Procurement", "/operations/inventory/procurement"),
   mk("Catalogue", "/operations/inventory/catalog"),
-  mk("Shop", "/operations/inventory/shop"),
 ]);
 
 const PROGRAMS_GROUP = mkGroup("Programs", undefined, [
@@ -268,7 +305,7 @@ const WEBSITE_GROUP = mkGroup("Website", undefined, [
   mk("Events", "/operations/website/events"),
   mk("Programs & Pricing", "/operations/website/programs"),
   mk("Case Studies", "/operations/website/case-studies"),
-  mk("Estimator & Requests", "/operations/website/estimator"),
+  mk("Program Estimator", "/operations/website/estimator"),
   mk("Partners & Clients", "/operations/website/partners"),
   mk("FAQs", "/operations/website/faqs"),
   mk("Media & Press", "/operations/website/media"),
@@ -291,6 +328,7 @@ const OPERATIONS_NAV_ITEMS: NavItem[] = [
   LMS_OPS_GROUP,
   INVENTORY_GROUP,
   WEBSITE_GROUP,
+  SALES_GROUP,
   MENTORS_GROUP,
   mk("Organizations", "/operations/organizations"),
   mk("Learn", "/learn"),
@@ -407,7 +445,8 @@ function getNavItems(
     // stay off this nav entirely; those aren't the storekeeper's job.
     if (activeRole === "storekeeper") {
       return [
-        INVENTORY_GROUP,
+        INVENTORY_GROUP_STOREKEEPER,
+        SALES_GROUP_STOREKEEPER,
         mk("Learn", "/learn"),
         mk("Profile & Settings", "/operations/profile"),
       ];
@@ -419,6 +458,7 @@ function getNavItems(
     if (activeRole === "coo") {
       return [
         INVENTORY_GROUP,
+        SALES_GROUP,
         mk("Learn", "/learn"),
         mk("Profile & Settings", "/operations/profile"),
       ];
@@ -579,7 +619,8 @@ function getNavItems(
   }
   if (activeRole === "storekeeper") {
     return [
-      INVENTORY_GROUP,
+      INVENTORY_GROUP_STOREKEEPER,
+      SALES_GROUP_STOREKEEPER,
       mk("Learn", "/learn"),
       mk("Profile & Settings", "/operations/profile"),
     ];
@@ -587,6 +628,7 @@ function getNavItems(
   if (activeRole === "coo") {
     return [
       INVENTORY_GROUP,
+      SALES_GROUP,
       mk("Learn", "/learn"),
       mk("Profile & Settings", "/operations/profile"),
     ];
@@ -612,13 +654,15 @@ function getNavItems(
 const isActive = (pathname: string, to?: string) =>
   !to || to === "#"
     ? false
-    : to === "/interns" ||
-      to === "/ambassadors" ||
-      to === "/admin" ||
-      to === "/instructors/dashboard" ||
-      to === "/operations/website"
-      ? pathname === to
-      : pathname.startsWith(to);
+    : to === "/operations/inventory"
+      ? pathname === to || pathname.startsWith("/operations/inventory/kits")
+      : to === "/interns" ||
+        to === "/ambassadors" ||
+        to === "/admin" ||
+        to === "/instructors/dashboard" ||
+        to === "/operations/website"
+        ? pathname === to
+        : pathname === to || pathname.startsWith(`${to}/`);
 
 /* ─────────────────────────── sub-pieces ─────────────────────────── */
 
@@ -634,6 +678,7 @@ function resolveNotificationLink(n: Notification): string | null {
   if (title.includes("lead")) return "/ambassadors/admin/leads";
   if (title.includes("course submitted")) return "/lms-authoring/courses";
   if (title.includes("learning path")) return "/lms-authoring/learning-paths";
+  if (title.includes("procurement") || title.includes("clarification")) return "/operations/inventory/procurement";
   return null;
 }
 

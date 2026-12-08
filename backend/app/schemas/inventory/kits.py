@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-KitStatus = Literal["working", "damaged", "retired", "lost"]
+KitStatus = Literal["working", "damaged", "retired", "lost", "sold"]
 MovementReason = Literal[
     "issue", "return", "transfer", "refill", "receive", "writeoff", "adjust", "sold"
 ]
@@ -88,6 +88,13 @@ class KitOut(BaseModel):
     notes: str | None
 
 
+class KitSellIn(BaseModel):
+    contact_id: uuid.UUID
+    organization_id: uuid.UUID | None = None
+    plan_tier: str | None = Field(default=None, max_length=64)
+    notes: str | None = None
+
+
 class KitListItem(KitOut):
     """List view. `shortage_count` drives the completeness badge and is
     computed in one query for the whole page, never per row."""
@@ -96,6 +103,13 @@ class KitListItem(KitOut):
     location_name: str
     warehouse_name: str
     holder_name: str | None = None
+    sold_to_contact_id: uuid.UUID | None = None
+    sold_to_contact_name: str | None = None
+    sold_at: datetime | None = None
+    coverage_id: uuid.UUID | None = None
+    coverage_number: str | None = None
+    coverage_plan_tier: str | None = None
+    coverage_status: str | None = None
     shortage_count: int = 0
 
 
@@ -105,6 +119,13 @@ class KitDetailOut(KitOut):
     location_name: str
     warehouse_name: str
     holder_name: str | None = None
+    sold_to_contact_id: uuid.UUID | None = None
+    sold_to_contact_name: str | None = None
+    sold_at: datetime | None = None
+    coverage_id: uuid.UUID | None = None
+    coverage_number: str | None = None
+    coverage_plan_tier: str | None = None
+    coverage_status: str | None = None
     public_token: str
     contents: list[KitContentOut] = []
     shortages: list[KitShortageOut] = []
@@ -205,6 +226,9 @@ class StockLevelOut(BaseModel):
     warehouse_id: uuid.UUID
     warehouse_name: str
     qty: int
+    expected_amount: int | None = None
+    damaged_qty: int = 0
+    shortfall: int = 0
     cabins: list[ItemCabinBriefOut] = []
 
 
@@ -231,12 +255,64 @@ class MovementOut(BaseModel):
     created_at: datetime | None
     confirmed_by: uuid.UUID | None
     confirmed_at: datetime | None
+    item_name: str | None = None
+    kit_label: str | None = None
     from_location_name: str | None = None
     from_warehouse_name: str | None = None
     from_user_name: str | None = None
     to_location_name: str | None = None
     to_warehouse_name: str | None = None
     to_user_name: str | None = None
+
+
+class StockExpectedSetIn(BaseModel):
+    item_id: uuid.UUID
+    warehouse_id: uuid.UUID
+    expected_amount: int | None = Field(default=None, ge=0)
+
+
+class StockExpectedBulkIn(BaseModel):
+    levels: list[StockExpectedSetIn]
+
+
+StockDamageActionType = Literal[
+    "mark_damaged",
+    "repair",
+    "writeoff_usable",
+    "writeoff_damaged",
+]
+
+
+class StockDamageActionIn(BaseModel):
+    item_id: uuid.UUID
+    warehouse_id: uuid.UUID
+    action: StockDamageActionType
+    qty: int = Field(ge=1)
+    reason: str = Field(min_length=1)
+
+
+class StockDamageActionOut(BaseModel):
+    stock_level: StockLevelOut
+    movement: MovementOut
+
+
+class ExpectedImportRowOut(BaseModel):
+    row_number: int
+    item_name: str
+    warehouse_name: str
+    expected_amount: int | None = None
+    status: Literal["create", "update", "skip", "error"]
+    reason: str | None = None
+
+
+class ExpectedImportResultOut(BaseModel):
+    dry_run: bool
+    total_rows: int
+    created: int
+    updated: int
+    skipped: int
+    errors: int
+    rows: list[ExpectedImportRowOut]
 
 
 class PublicKitOut(BaseModel):

@@ -16,10 +16,13 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.inventory.item import Item
 from app.models.inventory.kit import Kit, KitItem
+from app.models.inventory.location import Location
 from app.models.inventory.movement import Movement
 from app.models.inventory.stock import StockLevel
 from app.models.inventory.warehouse import Warehouse
+from app.models.user import User
 
 # `sold` is here from the start even though the shop is unbuilt: a kit leaving
 # permanently is awkward to retrofit into a ledger that assumes return.
@@ -347,3 +350,84 @@ async def overdue(db: AsyncSession, *, as_of: date | None = None) -> list[Moveme
         if not returned:
             still_out.append(issue)
     return still_out
+
+
+async def enrich_movements(db: AsyncSession, movements: list[Movement]) -> list[dict]:
+    """Attach display names (item_name, kit_label, warehouse/location/user names)
+    in bulk so ledger and overdue endpoints never trigger per-row queries."""
+    if not movements:
+        return []
+
+    loc_ids = {m.from_location_id for m in movements if m.from_location_id} | {
+        m.to_location_id for m in movements if m.to_location_id
+    }
+    wh_ids = {m.from_warehouse_id for m in movements if m.from_warehouse_id} | {
+        m.to_warehouse_id for m in movements if m.to_warehouse_id
+    }
+    user_ids = {m.from_user_id for m in movements if m.from_user_id} | {
+        m.to_user_id for m in movements if m.to_user_id
+    }
+    item_ids = {m.item_id for m in movements if m.item_id}
+    kit_ids = {m.kit_id for m in movements if m.kit_id}
+
+    locations = (
+        dict((await db.execute(select(Location.id, Location.name).where(Location.id.in_(loc_ids)))).all())
+        if loc_ids
+        else {}
+    )
+    warehouses = (
+        dict((await db.execute(select(Warehouse.id, Warehouse.name).where(Warehouse.id.in_(wh_ids)))).all())
+        if wh_ids
+        else {}
+    )
+    users = (
+        dict((await db.execute(select(User.id, User.full_name).where(User.id.in_(user_ids)))).all())
+        if user_ids
+        else {}
+    )
+    items = (
+        dict((await db.execute(select(Item.id, Item.name).where(Item.id.in_(item_ids)))).all())
+        if item_ids
+        else {}
+    )
+    kits = (
+        dict((await db.execute(select(Kit.id, Kit.label).where(Kit.id.in_(kit_ids)))).all())
+        if kit_ids
+        else {}
+    )
+
+    enriched = []
+    for m in movements:
+        enriched.append(
+            {
+                "id": m.id,
+                "kit_id": m.kit_id,
+                "item_id": m.item_id,
+                "qty": m.qty,
+                "from_location_id": m.from_location_id,
+                "from_warehouse_id": m.from_warehouse_id,
+                "from_user_id": m.from_user_id,
+                "from_kit_id": m.from_kit_id,
+                "to_location_id": m.to_location_id,
+                "to_warehouse_id": m.to_warehouse_id,
+                "to_user_id": m.to_user_id,
+                "to_kit_id": m.to_kit_id,
+                "session_id": m.session_id,
+                "reason": m.reason,
+                "due_back_on": m.due_back_on,
+                "note": m.note,
+                "created_by": m.created_by,
+                "created_at": m.created_at,
+                "confirmed_by": m.confirmed_by,
+                "confirmed_at": m.confirmed_at,
+                "item_name": items.get(m.item_id) if m.item_id else None,
+                "kit_label": kits.get(m.kit_id) if m.kit_id else None,
+                "from_location_name": locations.get(m.from_location_id) if m.from_location_id else None,
+                "from_warehouse_name": warehouses.get(m.from_warehouse_id) if m.from_warehouse_id else None,
+                "from_user_name": users.get(m.from_user_id) if m.from_user_id else None,
+                "to_location_name": locations.get(m.to_location_id) if m.to_location_id else None,
+                "to_warehouse_name": warehouses.get(m.to_warehouse_id) if m.to_warehouse_id else None,
+                "to_user_name": users.get(m.to_user_id) if m.to_user_id else None,
+            }
+        )
+    return enriched

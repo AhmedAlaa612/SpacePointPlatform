@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils"
 export default function LocationDetail() {
   const { locationId } = useParams({ from: "/auth/operations/inventory/locations/$locationId" })
   const { activeRole } = useAuth()
-  const canManage = activeRole === "admin" || activeRole === "operations"
+  const canManage = activeRole === "admin" || activeRole === "operations" || activeRole === "coo"
 
   const [activeTab, setActiveTab] = useState<"kits" | "stock">("kits")
   const [search, setSearch] = useState("")

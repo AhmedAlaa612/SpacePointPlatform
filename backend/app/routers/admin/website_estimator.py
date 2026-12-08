@@ -11,11 +11,14 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import require_website_admin
+from app.core.dependencies import require_inventory_manage, require_website_admin
 from app.db.session import get_db
+from app.models.inventory.commercial_document import CommercialDocument
+from app.models.spine.contact import Contact
+from app.models.spine.organization import Organization
 from app.models.website_case_study import WebsiteCaseStudy
 from app.models.website_estimator import WebsiteAudienceGroup, WebsiteEstimatorProgram
 from app.models.website_newsletter import WebsiteLead
@@ -29,12 +32,18 @@ from app.schemas.website_estimator import (
     EstimatorProgramCreate,
     EstimatorProgramOut,
     EstimatorProgramUpdate,
+    EstimatorRequestCreateIn,
     EstimatorRequestUpdateIn,
 )
 from app.schemas.website_newsletter import LeadOut
+from app.services.inventory.clients import (
+    ensure_contact_lead_or_client,
+    promote_contact_to_client,
+)
 from app.services.website_estimator import (
     build_estimator_analytics,
     ensure_estimator_seeded,
+    generate_reference_code,
     render_estimate_request_pdf,
 )
 
@@ -42,13 +51,37 @@ from app.services.website_estimator import (
 router = APIRouter(
     prefix="/website/estimator",
     tags=["admin-website-estimator"],
-    dependencies=[Depends(require_website_admin)],
 )
 
-ALLOWED_REQUEST_STATUSES = {"new", "proposal_sent", "call_booked", "won", "lost"}
+ALLOWED_REQUEST_STATUSES = {"new", "proposal_sent", "call_booked", "won", "lost", "closed"}
 
 
-@router.get("/analytics", response_model=EstimatorAnalyticsOut)
+def _clean_labels(raw: list[str] | None) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in raw or []:
+        clean = str(item).strip()[:40]
+        if clean and clean.lower() not in seen:
+            seen.add(clean.lower())
+            out.append(clean)
+    return out
+
+
+def _serialize_lead(row: WebsiteLead, doc_count: int = 0) -> LeadOut:
+    data = LeadOut.model_validate(row)
+    return data.model_copy(
+        update={
+            "labels": list(row.labels or []),
+            "document_count": doc_count,
+        }
+    )
+
+
+@router.get(
+    "/analytics",
+    response_model=EstimatorAnalyticsOut,
+    dependencies=[Depends(require_website_admin)],
+)
 async def get_estimator_analytics(
     days: int = Query(default=30, ge=1, le=365),
     audience_slugs: Optional[list[str]] = Query(default=None),
@@ -63,11 +96,16 @@ async def get_estimator_analytics(
     )
 
 
-@router.get("/requests", response_model=list[LeadOut])
+@router.get(
+    "/requests",
+    response_model=list[LeadOut],
+    dependencies=[Depends(require_inventory_manage)],
+)
 async def list_estimator_requests(
     status_filter: Optional[str] = Query(default=None, alias="status"),
     request_mode: Optional[str] = Query(default=None),
     audience_slug: Optional[str] = Query(default=None),
+    contact_id: Optional[UUID] = Query(default=None),
     search: Optional[str] = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ):
@@ -82,6 +120,8 @@ async def list_estimator_requests(
         stmt = stmt.where(WebsiteLead.request_mode == request_mode)
     if audience_slug:
         stmt = stmt.where(WebsiteLead.audience_slug == audience_slug)
+    if contact_id:
+        stmt = stmt.where(WebsiteLead.contact_id == contact_id)
     if search:
         term = f"%{search.strip()}%"
         stmt = stmt.where(
@@ -93,11 +133,134 @@ async def list_estimator_requests(
                 WebsiteLead.program_name.ilike(term),
             )
         )
-    rows = (await db.execute(stmt)).scalars().all()
-    return rows
+    rows = list((await db.execute(stmt)).scalars().all())
+    doc_counts: dict[UUID, int] = {}
+    if rows:
+        lead_ids = [r.id for r in rows]
+        counts_rows = (
+            await db.execute(
+                select(CommercialDocument.website_lead_id, func.count(CommercialDocument.id))
+                .where(CommercialDocument.website_lead_id.in_(lead_ids))
+                .group_by(CommercialDocument.website_lead_id)
+            )
+        ).all()
+        doc_counts = {lid: int(cnt) for lid, cnt in counts_rows if lid}
+    return [_serialize_lead(r, doc_counts.get(r.id, 0)) for r in rows]
 
 
-@router.patch("/requests/{lead_id}", response_model=LeadOut)
+@router.post(
+    "/requests",
+    response_model=LeadOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_inventory_manage)],
+)
+async def create_estimator_request(
+    body: EstimatorRequestCreateIn,
+    db: AsyncSession = Depends(get_db),
+):
+    if body.status not in ALLOWED_REQUEST_STATUSES:
+        raise HTTPException(status_code=400, detail="Invalid request status")
+
+    contact_id = body.contact_id
+    contact_name = (body.contact_name or "").strip() or None
+    email = (body.email or "").strip().lower() or None
+    phone = (body.phone or "").strip() or None
+    org_name = (body.organization_name or "").strip() or None
+
+    if contact_id is not None:
+        contact = await db.get(Contact, contact_id)
+        if contact is None:
+            raise HTTPException(status_code=404, detail="Selected client not found")
+        contact_name = contact_name or contact.full_name
+        email = email or (contact.email or "").strip().lower() or None
+        phone = phone or contact.primary_phone_e164
+        if not org_name and contact.organization_id:
+            org = await db.get(Organization, contact.organization_id)
+            if org:
+                org_name = org.name_latin
+    else:
+        if not email and not contact_name:
+            raise HTTPException(status_code=422, detail="Select a client or provide contact details")
+        contact = await ensure_contact_lead_or_client(
+            db,
+            full_name=contact_name or org_name or (email or "Lead"),
+            email=email,
+            phone=phone,
+            organization_name=org_name,
+            source="program_request_manual",
+        )
+        contact_id = contact.id
+        contact_name = contact_name or contact.full_name
+        email = email or (contact.email or "").strip().lower() or None
+        phone = phone or contact.primary_phone_e164
+
+    ref_code = await generate_reference_code(db)
+    per_part = (
+        int(round(body.estimated_total_aed / body.participants))
+        if body.estimated_total_aed and body.participants
+        else None
+    )
+    row = WebsiteLead(
+        contact_id=contact_id,
+        labels=_clean_labels(body.labels),
+        email=email or "",
+        lead_type="estimator",
+        status=body.status,
+        reference_code=ref_code,
+        request_mode=body.request_mode or "proposal",
+        contact_name=contact_name,
+        organization_name=org_name,
+        phone=phone,
+        audience_slug=body.audience_slug,
+        audience_label=body.audience_label,
+        goal_text=body.goal_text,
+        program_slug=body.program_slug,
+        program_name=(body.program_name or "").strip() or "Custom Training Program",
+        participants=body.participants,
+        cohorts=body.cohorts or 1,
+        age_group=body.age_group,
+        language=body.language,
+        location_pref=body.location_pref,
+        preferred_start=body.preferred_start,
+        schedule_pref=body.schedule_pref,
+        estimated_total_aed=body.estimated_total_aed,
+        per_participant_aed=per_part,
+        kits_needed=body.kits_needed,
+        instructors_label=body.instructors_label,
+        admin_notes=body.admin_notes,
+        snapshot={},
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _serialize_lead(row, 0)
+
+
+@router.get(
+    "/requests/{lead_id}",
+    response_model=LeadOut,
+    dependencies=[Depends(require_inventory_manage)],
+)
+async def get_estimator_request(
+    lead_id: UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    lead = await db.get(WebsiteLead, lead_id)
+    if not lead or lead.lead_type != "estimator":
+        raise HTTPException(status_code=404, detail="Program request not found")
+    doc_cnt = await db.scalar(
+        select(func.count(CommercialDocument.id)).where(
+            CommercialDocument.website_lead_id == lead.id
+        )
+    )
+    return _serialize_lead(lead, int(doc_cnt or 0))
+
+
+@router.patch(
+    "/requests/{lead_id}",
+    response_model=LeadOut,
+    dependencies=[Depends(require_inventory_manage)],
+)
 async def update_estimator_request(
     lead_id: UUID,
     body: EstimatorRequestUpdateIn,
@@ -113,13 +276,79 @@ async def update_estimator_request(
         lead.status = body.status
     if body.admin_notes is not None:
         lead.admin_notes = body.admin_notes
+    if body.labels is not None:
+        lead.labels = _clean_labels(body.labels)
+    if body.contact_id is not None:
+        contact = await db.get(Contact, body.contact_id)
+        if contact is None:
+            raise HTTPException(status_code=404, detail="Selected client not found")
+        lead.contact_id = contact.id
+    elif lead.contact_id is None and (lead.email or lead.contact_name):
+        # Backfill link for pre-update requests automatically on first touch
+        linked = await ensure_contact_lead_or_client(
+            db,
+            full_name=lead.contact_name or lead.organization_name or lead.email or "Lead",
+            email=lead.email or None,
+            phone=lead.phone,
+            organization_name=lead.organization_name,
+            source="program_estimator",
+        )
+        lead.contact_id = linked.id
+    if body.status == "won" and lead.contact_id is not None:
+        c = await db.get(Contact, lead.contact_id)
+        if c is not None:
+            await promote_contact_to_client(db, c, source="program_request_won")
+    for fld in (
+        "contact_name",
+        "organization_name",
+        "phone",
+        "program_name",
+        "participants",
+        "cohorts",
+        "age_group",
+        "language",
+        "location_pref",
+        "preferred_start",
+        "schedule_pref",
+        "estimated_total_aed",
+    ):
+        val = getattr(body, fld)
+        if val is not None:
+            setattr(lead, fld, val)
+    if lead.estimated_total_aed and lead.participants:
+        lead.per_participant_aed = int(round(lead.estimated_total_aed / lead.participants))
     lead.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(lead)
-    return lead
+    doc_cnt = await db.scalar(
+        select(func.count(CommercialDocument.id)).where(
+            CommercialDocument.website_lead_id == lead.id
+        )
+    )
+    return _serialize_lead(lead, int(doc_cnt or 0))
 
 
-@router.get("/requests/{lead_id}/pdf")
+@router.delete(
+    "/requests/{lead_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_inventory_manage)],
+)
+async def delete_estimator_request(
+    lead_id: UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    lead = await db.get(WebsiteLead, lead_id)
+    if not lead or lead.lead_type != "estimator":
+        raise HTTPException(status_code=404, detail="Program request not found")
+    await db.delete(lead)
+    await db.commit()
+    return None
+
+
+@router.get(
+    "/requests/{lead_id}/pdf",
+    dependencies=[Depends(require_inventory_manage)],
+)
 async def download_admin_estimator_request_pdf(
     lead_id: UUID,
     db: AsyncSession = Depends(get_db),
@@ -163,7 +392,11 @@ async def download_admin_estimator_request_pdf(
     )
 
 
-@router.get("/audiences", response_model=list[AudienceGroupOut])
+@router.get(
+    "/audiences",
+    response_model=list[AudienceGroupOut],
+    dependencies=[Depends(require_inventory_manage)],
+)
 async def list_audience_groups(db: AsyncSession = Depends(get_db)):
     await ensure_estimator_seeded(db)
     return (
@@ -176,7 +409,12 @@ async def list_audience_groups(db: AsyncSession = Depends(get_db)):
     ).scalars().all()
 
 
-@router.post("/audiences", response_model=AudienceGroupOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/audiences",
+    response_model=AudienceGroupOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_website_admin)],
+)
 async def create_audience_group(
     body: AudienceGroupCreate,
     db: AsyncSession = Depends(get_db),
@@ -195,7 +433,11 @@ async def create_audience_group(
     return row
 
 
-@router.put("/audiences/{audience_id}", response_model=AudienceGroupOut)
+@router.put(
+    "/audiences/{audience_id}",
+    response_model=AudienceGroupOut,
+    dependencies=[Depends(require_website_admin)],
+)
 async def update_audience_group(
     audience_id: UUID,
     body: AudienceGroupUpdate,
@@ -213,7 +455,11 @@ async def update_audience_group(
     return row
 
 
-@router.delete("/audiences/{audience_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/audiences/{audience_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_website_admin)],
+)
 async def delete_audience_group(
     audience_id: UUID,
     db: AsyncSession = Depends(get_db),
@@ -225,7 +471,11 @@ async def delete_audience_group(
     await db.commit()
 
 
-@router.get("/programs", response_model=list[EstimatorProgramOut])
+@router.get(
+    "/programs",
+    response_model=list[EstimatorProgramOut],
+    dependencies=[Depends(require_inventory_manage)],
+)
 async def list_estimator_programs(db: AsyncSession = Depends(get_db)):
     await ensure_estimator_seeded(db)
     return (
@@ -238,7 +488,12 @@ async def list_estimator_programs(db: AsyncSession = Depends(get_db)):
     ).scalars().all()
 
 
-@router.post("/programs", response_model=EstimatorProgramOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/programs",
+    response_model=EstimatorProgramOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_website_admin)],
+)
 async def create_estimator_program(
     body: EstimatorProgramCreate,
     db: AsyncSession = Depends(get_db),
@@ -257,7 +512,11 @@ async def create_estimator_program(
     return row
 
 
-@router.put("/programs/{program_id}", response_model=EstimatorProgramOut)
+@router.put(
+    "/programs/{program_id}",
+    response_model=EstimatorProgramOut,
+    dependencies=[Depends(require_website_admin)],
+)
 async def update_estimator_program(
     program_id: UUID,
     body: EstimatorProgramUpdate,
@@ -275,7 +534,11 @@ async def update_estimator_program(
     return row
 
 
-@router.delete("/programs/{program_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/programs/{program_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_website_admin)],
+)
 async def delete_estimator_program(
     program_id: UUID,
     db: AsyncSession = Depends(get_db),
@@ -287,7 +550,11 @@ async def delete_estimator_program(
     await db.commit()
 
 
-@router.put("/case-studies/{case_study_id}/mapping", response_model=WebsiteCaseStudyOut)
+@router.put(
+    "/case-studies/{case_study_id}/mapping",
+    response_model=WebsiteCaseStudyOut,
+    dependencies=[Depends(require_website_admin)],
+)
 async def update_case_study_mapping(
     case_study_id: UUID,
     body: CaseStudyMappingUpdateIn,

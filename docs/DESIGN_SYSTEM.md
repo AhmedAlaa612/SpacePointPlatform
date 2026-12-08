@@ -8,8 +8,8 @@
 ## 1. Core Principles
 
 1. **No Gradients:** Solid, flat colors only. Strictly forbidden to use gradient fills, gradient text, or gradient borders.
-2. **No Emojis:** Never use emojis in UI elements, status tags, buttons, or headers. Use clean SVG vector icons (Lucide-style) or clear typographic labels.
-3. **No In-UI Explanatory Clutter:** Do not add helper text, explanatory paragraphs, or microcopy next to buttons or inputs explaining how they work or their rules. The interface must be self-evident, clean, and confident.
+2. **No Emojis or Sparkles Icons:** Never use emojis or the `Sparkles` icon in UI elements, status tags, buttons, or headers. Use clean SVG vector icons (Lucide-style) or clear typographic labels.
+3. **No In-UI Explanatory Clutter:** Do not add page header subtitles, helper text, explanatory paragraphs, or microcopy next to headings, buttons, or inputs explaining how they work or their rules. The interface must be self-evident, clean, and confident.
 4. **Large, High-Legibility Typography:** Clean sans-serif font stack (Inter, Geist, or system sans) with clear hierarchy, large readable headers, and strong optical contrast.
 5. **Direct-on-Background Forms:** When creating or editing an item, place form fields and text directly on the canvas background—avoid nesting cards inside cards.
 6. **No Text Truncation (`...`):** Never use `truncate`, `text-ellipsis`, or `line-clamp` that cuts off labels, titles, or metadata with `...` (`text-overflow: ellipsis`). Size grids cleanly or allow natural line wrapping so every label remains readable in full.
@@ -51,3 +51,11 @@ The color palette is strictly restrained to Purple, Black, White, and Grayscale.
 - **Action Density:** Primary action clearly situated; secondary actions grouped; no redundant advisory copy.
 - **No Dot-Separated Metadata Strings:** Never concatenate multiple metadata values with middle dots (`·`). Render each field as a spaced icon-labelled inline item or a distinct chip.
 - **Never Cut Off Text with Ellipsis:** Never clip KPI card titles, table column headers, or identity strings with `...` (`truncate`). Adjust grid columns, spacing, or line wrapping instead.
+
+---
+
+## 5. Component Architecture & Reusability
+
+- **Prioritize Shared Components & Modals:** Never duplicate simplified mini-forms for creating core entities (Clients, Items, Products, Kits, Orders, Commercial Docs). Always extract and reuse the canonical shared modal/drawer (`ClientFormModal`, `ClientPickerField`, `ItemModal`, `ShopProductModal`, `BulkCreateKitsModal`, `ShopOrderDetailDrawer`, `CommercialDocModal`) across every page and workflow so behavior, validation, and fields stay 100% consistent.
+- **No Hardcoding Domain Values:** Never hardcode tiers, prices, categories, delivery options, or entity lists in frontend components when they belong to configurable backend settings or live database records. Fetch them dynamically from their single source of truth.
+- **Relational Entity Integrity:** Link records by real IDs (`item_id`, `kit_id`, `shop_order_id`, `contact_id`, `coverage_id`) via shared pickers with create shortcuts (`+ Client`, `+ New Kit`, `+ New Product`, `+ Item`) rather than asking staff to re-type names, emails, or serial numbers by hand.

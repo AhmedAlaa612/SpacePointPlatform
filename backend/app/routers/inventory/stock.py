@@ -30,14 +30,16 @@ role, I can use it" — no inventory page may show a control that then 403s
 for a role that can reach the page.
 """
 
+import io
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import require_storekeeper
+from app.core.dependencies import require_inventory_manage, require_storekeeper
 from app.db.session import get_db
 from app.models.inventory.item import Item
 from app.models.inventory.location import Location
@@ -47,17 +49,97 @@ from app.models.inventory.movement import Movement
 from app.models.inventory.stock import StockLevel
 from app.models.user import User
 from app.schemas.inventory.kits import (
+    ExpectedImportResultOut,
     ItemCabinBriefOut,
     MovementOut,
     StockAdjustBulkIn,
     StockAdjustIn,
+    StockDamageActionIn,
+    StockDamageActionOut,
+    StockExpectedBulkIn,
+    StockExpectedSetIn,
     StockLevelOut,
     StockMoveIn,
 )
 from app.services import storage
-from app.services.inventory import adjust_stock, confirm, move, overdue
+from app.services.inventory import (
+    adjust_stock,
+    apply_stock_damage_action,
+    confirm,
+    enrich_movements,
+    generate_expected_template_xlsx,
+    import_expected_levels_xlsx,
+    move,
+    overdue,
+    set_expected_amount,
+    set_expected_bulk,
+)
 
 router = APIRouter(prefix="/inventory", tags=["inventory-stock"])
+
+
+async def _serialize_stock_level(db: AsyncSession, level: StockLevel) -> StockLevelOut:
+    item = await db.get(Item, level.item_id)
+    wh = await db.get(Warehouse, level.warehouse_id)
+    loc = await db.get(Location, wh.location_id) if wh else None
+    cabins_stmt = (
+        select(
+            ItemCabinAssignment.cabin_id,
+            WarehouseCabin.name.label("cabin_name"),
+            ItemCabinAssignment.box_id,
+            WarehouseBox.name.label("box_name"),
+            ItemCabinAssignment.notes,
+        )
+        .join(WarehouseCabin, WarehouseCabin.id == ItemCabinAssignment.cabin_id)
+        .outerjoin(WarehouseBox, WarehouseBox.id == ItemCabinAssignment.box_id)
+        .where(
+            ItemCabinAssignment.warehouse_id == level.warehouse_id,
+            ItemCabinAssignment.item_id == level.item_id,
+        )
+        .order_by(WarehouseCabin.sort_order, WarehouseCabin.name, WarehouseBox.sort_order.nullslast())
+    )
+    cabin_rows = (await db.execute(cabins_stmt)).all()
+    img_url = (
+        await storage.resolve_url(item.image_bucket, item.image_path)
+        if item and item.image_bucket and item.image_path
+        else None
+    )
+    datasheet_url = (
+        await storage.resolve_url(item.datasheet_bucket, item.datasheet_path)
+        if item and item.datasheet_bucket and item.datasheet_path
+        else None
+    )
+    shortfall = (
+        max(0, level.expected_amount - level.qty)
+        if level.expected_amount is not None
+        else 0
+    )
+    return StockLevelOut(
+        item_id=level.item_id,
+        item_name=item.name if item else "",
+        category=item.category if item else None,
+        subcategory=item.subcategory if item else None,
+        image_url=img_url,
+        datasheet_url=datasheet_url,
+        location_id=loc.id if loc else wh.location_id,
+        location_name=loc.name if loc else "",
+        warehouse_id=level.warehouse_id,
+        warehouse_name=wh.name if wh else "",
+        qty=level.qty,
+        expected_amount=level.expected_amount,
+        damaged_qty=level.damaged_qty or 0,
+        shortfall=shortfall,
+        cabins=[
+            ItemCabinBriefOut(
+                cabin_id=cab_id,
+                cabin_name=cab_name,
+                box_id=b_id,
+                box_name=b_name,
+                notes=c_notes,
+            )
+            for cab_id, cab_name, b_id, b_name, c_notes in cabin_rows
+        ],
+    )
 
 
 @router.get("/stock", response_model=list[StockLevelOut])
@@ -145,6 +227,13 @@ async def list_stock(
                 warehouse_id=wh.id,
                 warehouse_name=wh.name,
                 qty=level.qty,
+                expected_amount=level.expected_amount,
+                damaged_qty=level.damaged_qty or 0,
+                shortfall=(
+                    max(0, level.expected_amount - level.qty)
+                    if level.expected_amount is not None
+                    else 0
+                ),
                 cabins=cabins_by_stock.get((wh.id, item.id), []),
             )
         )
@@ -244,6 +333,98 @@ async def adjust_bulk(
     return movements
 
 
+@router.put("/stock/expected", response_model=StockLevelOut)
+async def set_stock_expected(
+    body: StockExpectedSetIn,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_inventory_manage),
+):
+    """Set or clear the expected par level for an item in a warehouse."""
+    level = await set_expected_amount(
+        db,
+        item_id=body.item_id,
+        warehouse_id=body.warehouse_id,
+        expected_amount=body.expected_amount,
+    )
+    await db.commit()
+    await db.refresh(level)
+    return await _serialize_stock_level(db, level)
+
+
+@router.put("/stock/expected/bulk", response_model=list[StockLevelOut])
+async def set_stock_expected_bulk(
+    body: StockExpectedBulkIn,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_inventory_manage),
+):
+    """Bulk update expected par levels across item/warehouse pairs."""
+    updated = await set_expected_bulk(
+        db,
+        levels=[(row.item_id, row.warehouse_id, row.expected_amount) for row in body.levels],
+    )
+    await db.commit()
+    out: list[StockLevelOut] = []
+    for level in updated:
+        await db.refresh(level)
+        out.append(await _serialize_stock_level(db, level))
+    return out
+
+
+@router.get("/stock/expected/template")
+async def download_expected_template(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_inventory_manage),
+):
+    """Download an .xlsx template for bulk par-level updates."""
+    data = await generate_expected_template_xlsx(db)
+    return StreamingResponse(
+        io.BytesIO(data),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="spacepoint_par_levels_template.xlsx"'},
+    )
+
+
+@router.post("/stock/expected/import", response_model=ExpectedImportResultOut)
+async def import_expected_levels(
+    file: UploadFile = File(...),
+    dry_run: bool = Query(default=False),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_inventory_manage),
+):
+    """Dry-run or commit bulk par-level (expected_amount) updates from an .xlsx file."""
+    content = await file.read()
+    result = await import_expected_levels_xlsx(db, content, dry_run=dry_run)
+    if not dry_run:
+        await db.commit()
+    return result
+
+
+@router.post("/stock/damage", response_model=StockDamageActionOut, status_code=status.HTTP_201_CREATED)
+async def damage_or_writeoff_stock(
+    body: StockDamageActionIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_storekeeper),
+):
+    """Quarantine damaged loose units, repair them back to usable, or permanently write off."""
+    level, movement = await apply_stock_damage_action(
+        db,
+        actor_user_id=current_user.id,
+        item_id=body.item_id,
+        warehouse_id=body.warehouse_id,
+        action=body.action,
+        qty=body.qty,
+        reason=body.reason,
+    )
+    await db.commit()
+    await db.refresh(level)
+    await db.refresh(movement)
+    enriched = await enrich_movements(db, [movement])
+    return StockDamageActionOut(
+        stock_level=await _serialize_stock_level(db, level),
+        movement=MovementOut(**enriched[0]),
+    )
+
+
 # ── the ledger ──────────────────────────────────────────────────────────────
 
 @router.get("/movements", response_model=list[MovementOut])
@@ -266,7 +447,8 @@ async def list_movements(
     if unconfirmed_only:
         # The gap that matters: marked out, never acknowledged.
         stmt = stmt.where(Movement.confirmed_at.is_(None))
-    return (await db.execute(stmt)).scalars().all()
+    rows = (await db.execute(stmt)).scalars().all()
+    return await enrich_movements(db, rows)
 
 
 @router.post("/movements/{movement_id}/confirm", response_model=MovementOut)
@@ -283,7 +465,7 @@ async def confirm_movement(
     await confirm(db, movement, actor_user_id=current_user.id)
     await db.commit()
     await db.refresh(movement)
-    return movement
+    return (await enrich_movements(db, [movement]))[0]
 
 
 @router.get("/overdue", response_model=list[MovementOut])
@@ -295,4 +477,5 @@ async def list_overdue(
     """Issued to a person, past its due date, not yet returned. Nothing
     without a deadline ever appears — otherwise the list becomes noise and
     stops being read."""
-    return await overdue(db, as_of=as_of)
+    rows = await overdue(db, as_of=as_of)
+    return await enrich_movements(db, rows)

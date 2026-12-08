@@ -52,13 +52,50 @@ from app.services.inventory.holdings import (
     return_own_item,
     return_own_kit,
 )
-from app.services.inventory.movements import MOVEMENT_REASONS, confirm, count_kit, move, overdue
+from app.services.inventory.movements import (
+    MOVEMENT_REASONS,
+    confirm,
+    count_kit,
+    enrich_movements,
+    move,
+    overdue,
+)
+from app.services.inventory.procurement import (
+    add_note,
+    approve_request,
+    cancel_request,
+    confirm_receipt_form,
+    create_request,
+    evaluate_par_eligibility,
+    generate_procurement_template_xlsx,
+    get_procurement_settings,
+    get_procurement_summary,
+    get_request_detail,
+    import_procurement_xlsx,
+    list_requests,
+    parse_procurement_xlsx,
+    receive_request,
+    reject_request,
+    request_clarification,
+    resubmit_request,
+    update_processing,
+    update_procurement_settings,
+    update_request,
+    upload_receipt,
+)
 from app.services.inventory.session_kits import (
     confirm_kit_returns,
     mark_kits_received,
     mark_kits_returned,
 )
-from app.services.inventory.stock import adjust_stock
+from app.services.inventory.stock import (
+    adjust_stock,
+    apply_stock_damage_action,
+    generate_expected_template_xlsx,
+    import_expected_levels_xlsx,
+    set_expected_amount,
+    set_expected_bulk,
+)
 
 __all__ = [
     "kit_shortages",
@@ -69,6 +106,12 @@ __all__ = [
     "overdue",
     "MOVEMENT_REASONS",
     "adjust_stock",
+    "set_expected_amount",
+    "set_expected_bulk",
+    "apply_stock_damage_action",
+    "generate_expected_template_xlsx",
+    "import_expected_levels_xlsx",
+    "enrich_movements",
     "count_kit",
     # session loop (I2-1/I2-2)
     "assign_kits",
