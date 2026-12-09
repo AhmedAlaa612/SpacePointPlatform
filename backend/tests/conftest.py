@@ -90,6 +90,7 @@ async def _engine():
         await conn.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS hidden_sections JSONB NOT NULL DEFAULT '[]'::jsonb;"))
         await conn.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS preview_token VARCHAR(64);"))
         await conn.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS submitted_for_review_at TIMESTAMPTZ;"))
+        await conn.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS timeline_timezone VARCHAR(64) NOT NULL DEFAULT 'Asia/Dubai';"))
         await conn.execute(text("ALTER TABLE website_case_studies ADD COLUMN IF NOT EXISTS live_linked BOOLEAN NOT NULL DEFAULT FALSE;"))
         await conn.execute(text("ALTER TABLE website_case_studies ADD COLUMN IF NOT EXISTS overrides JSONB NOT NULL DEFAULT '{}'::jsonb;"))
         await conn.execute(text("ALTER TABLE website_case_studies ADD COLUMN IF NOT EXISTS hidden_sections JSONB NOT NULL DEFAULT '[]'::jsonb;"))

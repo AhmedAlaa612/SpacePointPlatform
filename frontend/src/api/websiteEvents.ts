@@ -26,6 +26,12 @@ export interface EventJourneyStage {
 export interface EventTimelineRow {
   date: string
   milestone: string
+  /** Optional HH:MM value from a native time picker. */
+  start_time?: string
+  /** Optional HH:MM value from a native time picker. */
+  end_time?: string
+  /** Optional venue/location for this specific milestone. */
+  location?: string
 }
 
 export interface EventDeliverablePhase {
@@ -149,6 +155,8 @@ export interface WebsiteEvent {
 
   // 6. Timeline
   timeline: EventTimelineRow[]
+  /** IANA timezone the timeline times are authored in. */
+  timeline_timezone: string
   timeline_note: string | null
 
   // 7. Deliverables

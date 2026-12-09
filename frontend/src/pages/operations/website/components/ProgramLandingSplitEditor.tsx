@@ -46,6 +46,9 @@ import {
 import { Spinner } from "@/pages/admin/components/common"
 import { useToast } from "@/components/ui/toast"
 import { cn, getErrorMessage } from "@/lib/utils"
+import { DEFAULT_EVENT_TIMEZONE, getEventTimezoneOptions } from "@/lib/timezones"
+
+const EVENT_TIMEZONE_OPTIONS = getEventTimezoneOptions()
 
 function FieldSourceBadge({
   source,
@@ -248,7 +251,14 @@ export function ProgramLandingSplitEditor({
 
   // Journey & Timeline
   const [journeyStages, setJourneyStages] = useState<{ stage: string; title: string; description: string }[]>([])
-  const [timeline, setTimeline] = useState<{ date: string; milestone: string }[]>([])
+  const [timeline, setTimeline] = useState<{
+    date: string
+    milestone: string
+    start_time?: string
+    end_time?: string
+    location?: string
+  }[]>([])
+  const [timelineTimezone, setTimelineTimezone] = useState(DEFAULT_EVENT_TIMEZONE)
   const [timelineNote, setTimelineNote] = useState("")
 
   // Deliverables & Awards
@@ -347,9 +357,16 @@ export function ProgramLandingSplitEditor({
     )
     setTimeline(
       Array.isArray(page.timeline)
-        ? page.timeline.map((t: any) => ({ date: t.date || "", milestone: t.milestone || "" }))
+        ? page.timeline.map((t: any) => ({
+            date: t.date || "",
+            milestone: t.milestone || "",
+            start_time: t.start_time || "",
+            end_time: t.end_time || "",
+            location: t.location || "",
+          }))
         : [],
     )
+    setTimelineTimezone(page.timeline_timezone || DEFAULT_EVENT_TIMEZONE)
     setTimelineNote(page.timeline_note || "")
     setDeliverables(
       Array.isArray(page.deliverables)
@@ -513,6 +530,7 @@ export function ProgramLandingSplitEditor({
       eligibility_note: eligibilityNote || null,
       journey_stages: standaloneStages,
       timeline: timeline.filter((t) => t.date.trim() || t.milestone.trim()),
+      timeline_timezone: timelineTimezone || DEFAULT_EVENT_TIMEZONE,
       timeline_note: timelineNote || null,
       deliverables: deliverables.filter((d) => d.phase.trim() || d.items.length > 0),
       deliverables_note: deliverablesNote || null,
@@ -683,6 +701,7 @@ export function ProgramLandingSplitEditor({
         eligibility_note: eligibilityNote.trim() || null,
         journey_stages: syncedStages,
         timeline: timeline.filter((t) => t.date.trim() || t.milestone.trim()),
+        timeline_timezone: timelineTimezone || DEFAULT_EVENT_TIMEZONE,
         timeline_note: timelineNote.trim() || null,
         deliverables: deliverables.filter((d) => d.phase.trim() || d.items.length > 0),
         deliverables_note: deliverablesNote.trim() || null,
@@ -1626,7 +1645,12 @@ export function ProgramLandingSplitEditor({
                     {!readOnly && (
                       <button
                         type="button"
-                        onClick={() => setTimeline((p) => [...p, { date: "", milestone: "" }])}
+                        onClick={() =>
+                          setTimeline((p) => [
+                            ...p,
+                            { date: "", milestone: "", start_time: "", end_time: "", location: "" },
+                          ])
+                        }
                         className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
                       >
                         <Plus size={12} /> Add Date
@@ -1634,17 +1658,67 @@ export function ProgramLandingSplitEditor({
                     )}
                   </div>
                   {timeline.map((t, i) => (
-                    <div key={i} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                      <input
-                        type="text"
-                        disabled={readOnly}
-                        value={t.date}
-                        onChange={(e) =>
-                          setTimeline((p) => p.map((x, idx) => (idx === i ? { ...x, date: e.target.value } : x)))
-                        }
-                        placeholder="Date (e.g. Oct 15)"
-                        className="sm:col-span-4 h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
-                      />
+                    <div
+                      key={i}
+                      className="rounded-xl border border-border bg-background/40 p-2.5 space-y-2"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                        <input
+                          type="text"
+                          disabled={readOnly}
+                          value={t.date}
+                          onChange={(e) =>
+                            setTimeline((p) => p.map((x, idx) => (idx === i ? { ...x, date: e.target.value } : x)))
+                          }
+                          placeholder="Date (e.g. Oct 15)"
+                          className="sm:col-span-4 h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
+                        />
+                        <input
+                          type="time"
+                          disabled={readOnly}
+                          value={t.start_time || ""}
+                          onChange={(e) =>
+                            setTimeline((p) =>
+                              p.map((x, idx) => (idx === i ? { ...x, start_time: e.target.value } : x)),
+                            )
+                          }
+                          title="Start time (optional)"
+                          className="sm:col-span-2 h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
+                        />
+                        <input
+                          type="time"
+                          disabled={readOnly}
+                          value={t.end_time || ""}
+                          onChange={(e) =>
+                            setTimeline((p) =>
+                              p.map((x, idx) => (idx === i ? { ...x, end_time: e.target.value } : x)),
+                            )
+                          }
+                          title="End time (optional)"
+                          className="sm:col-span-2 h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          disabled={readOnly}
+                          value={t.location || ""}
+                          onChange={(e) =>
+                            setTimeline((p) =>
+                              p.map((x, idx) => (idx === i ? { ...x, location: e.target.value } : x)),
+                            )
+                          }
+                          placeholder="Location (optional)"
+                          className="sm:col-span-3 h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
+                        />
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => setTimeline((p) => p.filter((_, idx) => idx !== i))}
+                            className="sm:col-span-1 p-1 text-muted-foreground hover:text-rose-500 cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </div>
                       <input
                         type="text"
                         disabled={readOnly}
@@ -1653,19 +1727,30 @@ export function ProgramLandingSplitEditor({
                           setTimeline((p) => p.map((x, idx) => (idx === i ? { ...x, milestone: e.target.value } : x)))
                         }
                         placeholder="Milestone description"
-                        className="sm:col-span-7 h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
+                        className="w-full h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
                       />
-                      {!readOnly && (
-                        <button
-                          type="button"
-                          onClick={() => setTimeline((p) => p.filter((_, idx) => idx !== i))}
-                          className="sm:col-span-1 p-1 text-muted-foreground hover:text-rose-500 cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      )}
                     </div>
                   ))}
+                  <label className="flex flex-col gap-1 pt-1">
+                    <span className="text-xs font-semibold text-muted-foreground">
+                      Timeline timezone
+                    </span>
+                    <select
+                      disabled={readOnly}
+                      value={timelineTimezone || DEFAULT_EVENT_TIMEZONE}
+                      onChange={(e) => setTimelineTimezone(e.target.value)}
+                      className="h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
+                    >
+                      {EVENT_TIMEZONE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-[11px] text-muted-foreground">
+                      Visitors see this timezone under the timeline.
+                    </span>
+                  </label>
                   <label className="flex flex-col gap-1 pt-1">
                     <span className="text-xs font-semibold text-muted-foreground">Timeline Note (optional)</span>
                     <input
@@ -2073,7 +2158,7 @@ export function ProgramLandingSplitEditor({
                           eligibility_intro: eligibilityIntro || "",
                           eligibility_rows: eligibilityRows.map((r) => ({ label: r.label, requirement: r.requirement })),
                           eligibility_note: eligibilityNote || "",
-                          timeline: timeline.map((t) => ({ date: t.date, milestone: t.milestone })),
+                          timeline: timeline.map((t) => ({ ...t })),
                           deliverables: deliverables.map((d) => ({ phase: d.phase, deadline: d.deadline, items: [...d.items] })),
                           awards_text: awardsText || "",
                           registration_deadline: registrationDeadline || "",
@@ -2410,7 +2495,7 @@ export function ProgramLandingSplitEditor({
                     {timeline.map((t, i) => {
                       const arT = (arContent.timeline || [])[i] || {}
                       return (
-                        <div key={i} className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div key={i} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <input
                             type="text"
                             disabled={readOnly}
@@ -2429,6 +2514,20 @@ export function ProgramLandingSplitEditor({
                               setArListItem("timeline", i, timeline, { date: arT.date ?? t.date, milestone: e.target.value })
                             }
                             placeholder={t.milestone || "الحدث"}
+                            className="h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
+                          />
+                          <input
+                            type="text"
+                            disabled={readOnly}
+                            value={arT.location ?? ""}
+                            onChange={(e) =>
+                              setArListItem("timeline", i, timeline, {
+                                date: arT.date ?? t.date,
+                                milestone: arT.milestone ?? t.milestone,
+                                location: e.target.value,
+                              })
+                            }
+                            placeholder={t.location || "الموقع (اختياري)"}
                             className="h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
                           />
                         </div>

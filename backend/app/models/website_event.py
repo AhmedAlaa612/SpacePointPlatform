@@ -164,8 +164,14 @@ class WebsiteEvent(Base):
     journey_stages = Column(JSONB, nullable=False, default=list, server_default="[]")
 
     # 6. Timeline / Important Dates
-    # [{ "date": "11 October", "milestone": "Student team registration opens" }, ...]
+    # [{ "date": "11 October", "start_time": "18:00", "end_time": "19:00",
+    #    "location": "Abu Dhabi University Auditorium", "milestone": "Student team registration opens" }, ...]
     timeline = Column(JSONB, nullable=False, default=list, server_default="[]")
+    # IANA timezone the timeline times are authored in (e.g. "Asia/Dubai").
+    # Shown to visitors under the timeline; defaults to UAE time.
+    timeline_timezone = Column(
+        String(64), nullable=False, default="Asia/Dubai", server_default="Asia/Dubai"
+    )
     timeline_note = Column(Text, nullable=True)
 
     # 7. Requirements & Deliverables

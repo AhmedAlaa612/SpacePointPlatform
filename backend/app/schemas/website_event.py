@@ -114,6 +114,7 @@ class WebsiteEventBase(BaseModel):
 
     # 6. Timeline
     timeline: list[dict[str, Any]] = Field(default_factory=list)
+    timeline_timezone: str = "Asia/Dubai"
     timeline_note: str | None = None
 
     # 7. Deliverables
@@ -186,6 +187,7 @@ class WebsiteEventUpdate(BaseModel):
 
     journey_stages: list[dict[str, Any]] | None = None
     timeline: list[dict[str, Any]] | None = None
+    timeline_timezone: str | None = None
     timeline_note: str | None = None
 
     deliverables: list[dict[str, Any]] | None = None

@@ -18,6 +18,7 @@ import {
   Upload,
 } from "lucide-react"
 import { cn, getErrorMessage } from "@/lib/utils"
+import { DEFAULT_EVENT_TIMEZONE, getEventTimezoneOptions } from "@/lib/timezones"
 import { Spinner } from "@/components/ui/primitives"
 import { ImageCropModal } from "@/components/ui/ImageCropModal"
 import { useToast } from "@/components/ui/toast"
@@ -44,6 +45,7 @@ import {
   updateAdminMegaEvent,
   updateAdminOrganizationAccount,
   updateAdminWebsiteEvent,
+  type EventTimelineRow,
   type MegaEvent,
   type MegaEventCreateInput,
   type OrganizationAccountSummary,
@@ -84,6 +86,8 @@ const COUNTRIES = [
 
 const inputCls =
   "w-full h-10 rounded-xl border border-border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+
+const EVENT_TIMEZONE_OPTIONS = getEventTimezoneOptions()
 
 const textareaCls =
   "w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
@@ -505,6 +509,7 @@ export function emptyEventDraft(defaults?: Partial<WebsiteEventInput>): WebsiteE
     eligibility_note: "",
     journey_stages: [],
     timeline: [],
+    timeline_timezone: DEFAULT_EVENT_TIMEZONE,
     timeline_note: "",
     deliverables: [],
     deliverables_note: "",
@@ -1420,55 +1425,120 @@ export function EventEditorModal({
                 <button
                   type="button"
                   onClick={() =>
-                    set("timeline", [...(form.timeline || []), { date: "", milestone: "" }])
+                    set("timeline", [
+                      ...(form.timeline || []),
+                      { date: "", start_time: "", end_time: "", location: "", milestone: "" },
+                    ])
                   }
                   className="inline-flex items-center gap-1.5 rounded-xl bg-primary/15 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/25 transition"
                 >
                   <Plus className="h-3.5 w-3.5" /> Add Milestone
                 </button>
               </div>
-              {(form.timeline || []).map((row, idx) => (
-                <div key={idx} className="grid grid-cols-1 gap-3 md:grid-cols-12 items-center">
-                  <div className="md:col-span-4">
-                    <input
-                      value={row.date}
-                      onChange={(e) => {
-                        const next = [...(form.timeline || [])]
-                        next[idx] = { ...row, date: e.target.value }
-                        set("timeline", next)
-                      }}
-                      placeholder="Date (e.g. 11 October)"
-                      className={inputCls}
-                    />
+              {(form.timeline || []).map((row, idx) => {
+                const updateRow = (patch: Partial<EventTimelineRow>) => {
+                  const next = [...(form.timeline || [])]
+                  next[idx] = { ...row, ...patch }
+                  set("timeline", next)
+                }
+                return (
+                  <div
+                    key={idx}
+                    className="rounded-xl border border-border bg-background/40 p-3 space-y-3"
+                  >
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+                      <label className="md:col-span-3 space-y-1">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          Date
+                        </span>
+                        <input
+                          value={row.date || ""}
+                          onChange={(e) => updateRow({ date: e.target.value })}
+                          placeholder="e.g. 11 October"
+                          className={inputCls}
+                        />
+                      </label>
+                      <label className="md:col-span-2 space-y-1">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          Start time
+                        </span>
+                        <input
+                          type="time"
+                          value={row.start_time || ""}
+                          onChange={(e) => updateRow({ start_time: e.target.value })}
+                          className={inputCls}
+                        />
+                      </label>
+                      <label className="md:col-span-2 space-y-1">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          End time
+                        </span>
+                        <input
+                          type="time"
+                          value={row.end_time || ""}
+                          onChange={(e) => updateRow({ end_time: e.target.value })}
+                          className={inputCls}
+                        />
+                      </label>
+                      <label className="md:col-span-4 space-y-1">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          Location (optional)
+                        </span>
+                        <input
+                          value={row.location || ""}
+                          onChange={(e) => updateRow({ location: e.target.value })}
+                          placeholder="e.g. Abu Dhabi University Auditorium"
+                          className={inputCls}
+                        />
+                      </label>
+                      <div className="md:col-span-1 flex items-end justify-end pb-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            set(
+                              "timeline",
+                              (form.timeline || []).filter((_, i) => i !== idx)
+                            )
+                          }
+                          className="text-muted-foreground hover:text-foreground p-1.5"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        Milestone
+                      </span>
+                      <input
+                        value={row.milestone || ""}
+                        onChange={(e) => updateRow({ milestone: e.target.value })}
+                        placeholder="Milestone description"
+                        className={inputCls}
+                      />
+                    </label>
                   </div>
-                  <div className="md:col-span-7">
-                    <input
-                      value={row.milestone}
-                      onChange={(e) => {
-                        const next = [...(form.timeline || [])]
-                        next[idx] = { ...row, milestone: e.target.value }
-                        set("timeline", next)
-                      }}
-                      placeholder="Milestone description"
-                      className={inputCls}
-                    />
-                  </div>
-                  <div className="md:col-span-1 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        set(
-                          "timeline",
-                          (form.timeline || []).filter((_, i) => i !== idx)
-                        )
-                      }
-                      className="text-muted-foreground hover:text-foreground p-1.5"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                )
+              })}
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Timeline timezone
+                </span>
+                <select
+                  value={form.timeline_timezone || DEFAULT_EVENT_TIMEZONE}
+                  onChange={(e) => set("timeline_timezone", e.target.value)}
+                  className={inputCls}
+                >
+                  {EVENT_TIMEZONE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-xs text-muted-foreground">
+                  Visitors see this timezone under the timeline. Defaults to UAE time.
+                </span>
+              </label>
               <InputField
                 label="Timeline Footnote"
                 value={form.timeline_note || ""}
