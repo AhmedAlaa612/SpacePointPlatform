@@ -103,10 +103,21 @@ export const getOpsDashboardApi = () =>
 
 export const getOpsDashboardOverviewApi = (params: {
   range: DashboardRange
+  kind?: MilestoneKindFilter
+  page?: number
+  page_size?: number
+  include_milestones?: boolean
+}) =>
+  api
+    .get<OpsDashboardOverview>("/sessions/dashboard/overview", { params })
+    .then((r) => r.data)
+
+export const getOpsDashboardMilestonesApi = (params: {
+  range: DashboardRange
   kind: MilestoneKindFilter
   page: number
   page_size?: number
 }) =>
   api
-    .get<OpsDashboardOverview>("/sessions/dashboard/overview", { params })
+    .get<PaginatedMilestones>("/sessions/dashboard/milestones", { params })
     .then((r) => r.data)

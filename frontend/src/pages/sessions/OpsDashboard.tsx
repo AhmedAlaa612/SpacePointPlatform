@@ -19,6 +19,7 @@ import {
   ResponsiveContainer,
 } from "recharts"
 import {
+  getOpsDashboardMilestonesApi,
   getOpsDashboardOverviewApi,
   type DashboardRange,
   type MilestoneKindFilter,
@@ -76,13 +77,29 @@ export default function OpsDashboard() {
   const [showAllCodes, setShowAllCodes] = useState(false)
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["ops-dashboard-overview", range, kind, page],
-    queryFn: () =>
-      getOpsDashboardOverviewApi({ range, kind, page, page_size: MILESTONES_PAGE_SIZE }),
+    queryKey: ["ops-dashboard-overview", range],
+    queryFn: () => getOpsDashboardOverviewApi({ range, include_milestones: false }),
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
-    staleTime: 20_000,
+    staleTime: 25_000,
   })
+
+  const { data: milestonesData, isLoading: milestonesLoading } = useQuery({
+    queryKey: ["ops-dashboard-milestones", range, kind, page],
+    queryFn: () =>
+      getOpsDashboardMilestonesApi({ range, kind, page, page_size: MILESTONES_PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+    staleTime: 15_000,
+  })
+
+  const milestones = milestonesData ?? {
+    items: [],
+    total: 0,
+    page: 1,
+    page_size: MILESTONES_PAGE_SIZE,
+    total_pages: 1,
+  }
 
   const rangeLabel = range === "all" ? "All time" : range
 
@@ -434,13 +451,17 @@ export default function OpsDashboard() {
                   </div>
                 </div>
 
-                {data.milestones.items.length === 0 ? (
+                {milestonesLoading && !milestonesData ? (
+                  <div className="py-8 flex justify-center">
+                    <Spinner />
+                  </div>
+                ) : milestones.items.length === 0 ? (
                   <div className="py-8">
                     <EmptyState title="No milestones in this timeframe" />
                   </div>
                 ) : (
                   <div className="divide-y divide-border">
-                    {data.milestones.items.map((item) => {
+                    {milestones.items.map((item) => {
                       const badgeCls = TONE_BADGE[item.tone] ?? TONE_BADGE.neutral
                       const content = (
                         <div className="py-2.5 flex items-center justify-between gap-3 text-xs">
@@ -483,12 +504,12 @@ export default function OpsDashboard() {
 
               <div className="pt-3 border-t border-border flex items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>
-                  Page {data.milestones.page} of {data.milestones.total_pages} ({data.milestones.total} total)
+                  Page {milestones.page} of {milestones.total_pages} ({milestones.total} total)
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={data.milestones.page <= 1}
+                    disabled={milestones.page <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[10px] border border-border hover:border-primary/50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-foreground"
                   >
@@ -496,8 +517,8 @@ export default function OpsDashboard() {
                   </button>
                   <button
                     type="button"
-                    disabled={data.milestones.page >= data.milestones.total_pages}
-                    onClick={() => setPage((p) => Math.min(data.milestones.total_pages, p + 1))}
+                    disabled={milestones.page >= milestones.total_pages}
+                    onClick={() => setPage((p) => Math.min(milestones.total_pages, p + 1))}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[10px] border border-border hover:border-primary/50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-foreground"
                   >
                     Next <ChevronRight size={13} />

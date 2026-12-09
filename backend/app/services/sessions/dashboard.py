@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta, timezone
 import math
+import sys
+import time
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import Integer, and_, case, cast, distinct, func, or_, select, union, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.games.run import GameParticipant
@@ -45,7 +47,6 @@ from app.schemas.sessions.dashboard import (
     WarehouseInventoryDeltaOut,
     WarehouseMovementRowOut,
 )
-from app.services.lms.admin_progress import courses_overview, missions_overview
 
 
 async def get_ops_dashboard(db: AsyncSession) -> OpsDashboardOut:
@@ -87,25 +88,26 @@ async def get_ops_dashboard(db: AsyncSession) -> OpsDashboardOut:
         )
     ) or 0
 
-    total_records_30d = await db.scalar(
-        select(func.count(AttendanceRecord.id)).where(
-            AttendanceRecord.recorded_at >= thirty_days_ago
+    total_records_30d, present_records_30d = (
+        await db.execute(
+            select(
+                func.count(AttendanceRecord.id),
+                func.count(AttendanceRecord.id).filter(AttendanceRecord.att_status == "present"),
+            ).where(AttendanceRecord.recorded_at >= thirty_days_ago)
         )
-    ) or 0
-    present_records_30d = await db.scalar(
-        select(func.count(AttendanceRecord.id)).where(
-            AttendanceRecord.att_status == "present",
-            AttendanceRecord.recorded_at >= thirty_days_ago,
-        )
-    ) or 0
+    ).one()
+    total_records_30d = total_records_30d or 0
+    present_records_30d = present_records_30d or 0
     attendance_rate = (present_records_30d / total_records_30d) if total_records_30d else 0.0
 
-    unpaid = (await db.execute(
-        select(
-            func.count(Registration.id),
-            func.coalesce(func.sum(Registration.price_charged), 0),
-        ).where(Registration.payment_status == "unpaid")
-    )).one()
+    unpaid = (
+        await db.execute(
+            select(
+                func.count(Registration.id),
+                func.coalesce(func.sum(Registration.price_charged), 0),
+            ).where(Registration.payment_status == "unpaid")
+        )
+    ).one()
     unpaid_count = unpaid[0] or 0
     unpaid_sum = unpaid[1]
 
@@ -149,112 +151,349 @@ _RANGE_BUCKET_COUNT: dict[DashboardRange, int] = {
     "all": 6,
 }
 
+# Short-TTL in-process cache for the heavy overview snapshot (keyed by range_key).
+# Bypassed automatically under pytest so test mutations are never masked.
+_OVERVIEW_CACHE_TTL_SEC = 30.0
+_overview_cache: dict[DashboardRange, tuple[float, OpsDashboardOverviewOut]] = {}
+
+
+def clear_ops_dashboard_cache() -> None:
+    _overview_cache.clear()
+
+
+def _cache_enabled() -> bool:
+    return "pytest" not in sys.modules
+
 
 def _resolve_cutoff(now: datetime, range_key: DashboardRange) -> datetime | None:
     delta = _RANGE_DELTAS[range_key]
     return now - delta if delta is not None else None
 
 
-async def _collect_activity_events(
-    db: AsyncSession,
-    cutoff: datetime | None,
-) -> list[tuple[uuid.UUID, datetime]]:
-    """Collect (user_id, occurred_at) across all student LMS, mission, quiz, and game signals."""
-    pairs: list[tuple[uuid.UUID, datetime]] = []
+def _activity_union(cutoff: datetime | None):
+    """Build a SQL UNION ALL of (user_id, ts) across all 6 student activity signals.
 
-    ip_stmt = select(ItemProgress.user_id, ItemProgress.updated_at).where(
-        ItemProgress.updated_at.isnot(None)
-    )
+    Pushing filtering and distinct/bucket aggregation into SQL avoids streaming tens of
+    thousands of raw activity rows into Python (and avoids doing it twice for prior-period deltas).
+    """
+    ip_stmt = select(
+        ItemProgress.user_id.label("user_id"),
+        ItemProgress.updated_at.label("ts"),
+    ).where(ItemProgress.user_id.isnot(None), ItemProgress.updated_at.isnot(None))
+
     lpip_stmt = (
-        select(LmsProgramAssignment.user_id, LmsProgramItemProgress.updated_at)
+        select(
+            LmsProgramAssignment.user_id.label("user_id"),
+            LmsProgramItemProgress.updated_at.label("ts"),
+        )
         .join(LmsProgramAssignment, LmsProgramAssignment.id == LmsProgramItemProgress.assignment_id)
         .where(
             LmsProgramAssignment.mode == "participant",
+            LmsProgramAssignment.user_id.isnot(None),
             LmsProgramItemProgress.updated_at.isnot(None),
         )
     )
-    quiz_stmt = select(CohortQuizAttempt.user_id, CohortQuizAttempt.started_at).where(
-        CohortQuizAttempt.started_at.isnot(None)
-    )
+
+    quiz_stmt = select(
+        CohortQuizAttempt.user_id.label("user_id"),
+        CohortQuizAttempt.started_at.label("ts"),
+    ).where(CohortQuizAttempt.user_id.isnot(None), CohortQuizAttempt.started_at.isnot(None))
+
+    mission_ts = func.coalesce(MissionAttempt.submitted_at, MissionAttempt.started_at)
     mission_stmt = select(
-        MissionAttempt.user_id,
-        func.coalesce(MissionAttempt.submitted_at, MissionAttempt.started_at),
-    ).where(MissionAttempt.user_id.isnot(None))
-    arcade_stmt = select(ArcadeGameAttempt.user_id, ArcadeGameAttempt.completed_at).where(
-        ArcadeGameAttempt.completed_at.isnot(None)
-    )
-    game_stmt = select(GameParticipant.user_id, GameParticipant.joined_at).where(
-        GameParticipant.joined_at.isnot(None)
-    )
+        MissionAttempt.user_id.label("user_id"),
+        mission_ts.label("ts"),
+    ).where(MissionAttempt.user_id.isnot(None), mission_ts.isnot(None))
+
+    arcade_stmt = select(
+        ArcadeGameAttempt.user_id.label("user_id"),
+        ArcadeGameAttempt.completed_at.label("ts"),
+    ).where(ArcadeGameAttempt.user_id.isnot(None), ArcadeGameAttempt.completed_at.isnot(None))
+
+    game_stmt = select(
+        GameParticipant.user_id.label("user_id"),
+        GameParticipant.joined_at.label("ts"),
+    ).where(GameParticipant.user_id.isnot(None), GameParticipant.joined_at.isnot(None))
 
     if cutoff is not None:
         ip_stmt = ip_stmt.where(ItemProgress.updated_at >= cutoff)
         lpip_stmt = lpip_stmt.where(LmsProgramItemProgress.updated_at >= cutoff)
         quiz_stmt = quiz_stmt.where(CohortQuizAttempt.started_at >= cutoff)
         mission_stmt = mission_stmt.where(
-            func.coalesce(MissionAttempt.submitted_at, MissionAttempt.started_at) >= cutoff
+            or_(
+                MissionAttempt.submitted_at >= cutoff,
+                and_(MissionAttempt.submitted_at.is_(None), MissionAttempt.started_at >= cutoff),
+            )
         )
         arcade_stmt = arcade_stmt.where(ArcadeGameAttempt.completed_at >= cutoff)
         game_stmt = game_stmt.where(GameParticipant.joined_at >= cutoff)
 
-    for stmt in (ip_stmt, lpip_stmt, quiz_stmt, mission_stmt, arcade_stmt, game_stmt):
-        rows = (await db.execute(stmt)).all()
-        for uid, ts in rows:
-            if uid is not None and ts is not None:
-                if ts.tzinfo is None:
-                    ts = ts.replace(tzinfo=timezone.utc)
-                pairs.append((uid, ts))
-    return pairs
+    return union_all(ip_stmt, lpip_stmt, quiz_stmt, mission_stmt, arcade_stmt, game_stmt)
 
 
-def _bucket_learner_trend(
-    events: list[tuple[uuid.UUID, datetime]],
+async def _fetch_activity_metrics(
+    db: AsyncSession,
     now: datetime,
     range_key: DashboardRange,
     cutoff: datetime | None,
-) -> list[int]:
+) -> tuple[int, list[int], str]:
+    """Compute (active_learners, learner_trend, learner_delta_label) purely in SQL."""
     n_buckets = _RANGE_BUCKET_COUNT[range_key]
-    if not events:
-        return [0] * n_buckets
 
-    if cutoff is None:
-        start = min(ts for _, ts in events)
-        if start >= now - timedelta(hours=1):
-            start = now - timedelta(days=30)
+    if range_key in ("24h", "7d", "30d"):
+        delta = _RANGE_DELTAS[range_key]
+        assert delta is not None and cutoff is not None
+        prev_start = now - (delta * 2)
+        act_2x = _activity_union(prev_start).subquery("act_2x")
+        active_learners, prev_learners = (
+            await db.execute(
+                select(
+                    func.count(distinct(act_2x.c.user_id)).filter(act_2x.c.ts >= cutoff),
+                    func.count(distinct(act_2x.c.user_id)).filter(act_2x.c.ts < cutoff),
+                )
+            )
+        ).one()
+        active_learners = int(active_learners or 0)
+        prev_learners = int(prev_learners or 0)
+        if prev_learners <= 0:
+            delta_label = f"Last {range_key}"
+        else:
+            pct = round(((active_learners - prev_learners) / prev_learners) * 100)
+            sign = "+" if pct > 0 else ""
+            delta_label = f"{sign}{pct}% vs prior {range_key}"
+        trend_start = cutoff
+    elif range_key == "1h":
+        assert cutoff is not None
+        act_cur = _activity_union(cutoff).subquery("act_cur")
+        active_learners = int(
+            (await db.scalar(select(func.count(distinct(act_cur.c.user_id))))) or 0
+        )
+        delta_label = "Last 60 min"
+        trend_start = cutoff
     else:
-        start = cutoff
+        act_all = _activity_union(None).subquery("act_all")
+        active_learners_raw, min_ts = (
+            await db.execute(
+                select(
+                    func.count(distinct(act_all.c.user_id)),
+                    func.min(act_all.c.ts),
+                )
+            )
+        ).one()
+        active_learners = int(active_learners_raw or 0)
+        delta_label = "Across all records"
+        if active_learners == 0 or min_ts is None:
+            return 0, [0] * n_buckets, delta_label
+        if min_ts.tzinfo is None:
+            min_ts = min_ts.replace(tzinfo=timezone.utc)
+        trend_start = now - timedelta(days=30) if min_ts >= now - timedelta(hours=1) else min_ts
 
-    span = max((now - start).total_seconds(), 1.0)
-    bucket_sets: list[set[uuid.UUID]] = [set() for _ in range(n_buckets)]
-    for uid, ts in events:
-        ratio = (ts - start).total_seconds() / span
-        idx = min(n_buckets - 1, max(0, int(ratio * n_buckets)))
-        bucket_sets[idx].add(uid)
-    return [len(s) for s in bucket_sets]
+    if active_learners == 0:
+        return 0, [0] * n_buckets, delta_label
+
+    span = max((now - trend_start).total_seconds(), 1.0)
+    start_epoch = trend_start.timestamp()
+    act_trend = _activity_union(cutoff).subquery("act_trend")
+    bucket_expr = func.least(
+        n_buckets - 1,
+        func.greatest(
+            0,
+            cast(
+                func.floor(((func.extract("epoch", act_trend.c.ts) - start_epoch) / span) * n_buckets),
+                Integer,
+            ),
+        ),
+    ).label("bucket")
+
+    bucket_rows = (
+        await db.execute(
+            select(bucket_expr, func.count(distinct(act_trend.c.user_id)))
+            .group_by(bucket_expr)
+        )
+    ).all()
+    trend = [0] * n_buckets
+    for b_idx, cnt in bucket_rows:
+        if b_idx is not None and 0 <= int(b_idx) < n_buckets:
+            trend[int(b_idx)] = int(cnt or 0)
+
+    return active_learners, trend, delta_label
 
 
-async def _delta_label(
+async def _fetch_course_and_mission_completion(
     db: AsyncSession,
-    active_count: int,
-    now: datetime,
-    range_key: DashboardRange,
-) -> str:
-    if range_key == "1h":
-        return "Last 60 min"
-    if range_key == "all":
-        return "Across all records"
+    cutoff: datetime | None,
+) -> tuple[float, float, int]:
+    """Compute (avg_course_completion_pct, avg_mission_completion_pct, funnel_completed_users) in SQL.
 
-    delta = _RANGE_DELTAS[range_key]
-    assert delta is not None
-    prev_start = now - (delta * 2)
-    prev_end = now - delta
-    prev_events = await _collect_activity_events(db, prev_start)
-    prev_users = {uid for uid, ts in prev_events if ts < prev_end}
-    if not prev_users:
-        return f"Last {range_key}"
-    pct = round(((active_count - len(prev_users)) / len(prev_users)) * 100)
-    sign = "+" if pct > 0 else ""
-    return f"{sign}{pct}% vs prior {range_key}"
+    Replaces the N+1 `courses_overview()` loop (3 queries per course), the full ORM scan in
+    `missions_overview()`, and the duplicate `ItemProgress` scan for funnel completions.
+    """
+    # 1. Course completion rate across all enrollments (matches batch_course_completion semantics)
+    mod_counts = (
+        select(
+            CourseModule.course_id.label("course_id"),
+            CourseModule.id.label("module_id"),
+            func.count(ModuleItem.id).label("total_items"),
+            func.count(ModuleItem.id).filter(ModuleItem.is_required.is_(True)).label("req_items"),
+        )
+        .outerjoin(ModuleItem, ModuleItem.module_id == CourseModule.id)
+        .group_by(CourseModule.course_id, CourseModule.id)
+        .cte("dash_mod_counts")
+    )
+    course_req = (
+        select(
+            Course.id.label("course_id"),
+            func.coalesce(func.sum(mod_counts.c.req_items), 0).label("req_total"),
+            func.count(mod_counts.c.module_id)
+            .filter(mod_counts.c.total_items == 0)
+            .label("empty_mods"),
+        )
+        .outerjoin(mod_counts, mod_counts.c.course_id == Course.id)
+        .group_by(Course.id)
+        .cte("dash_course_req")
+    )
+    user_done = (
+        select(
+            ItemProgress.user_id.label("user_id"),
+            CourseModule.course_id.label("course_id"),
+            func.count(distinct(ItemProgress.item_id)).label("done_req"),
+        )
+        .join(ModuleItem, ModuleItem.id == ItemProgress.item_id)
+        .join(CourseModule, CourseModule.id == ModuleItem.module_id)
+        .where(
+            ModuleItem.is_required.is_(True),
+            ItemProgress.status.in_(["completed", "skipped"]),
+        )
+        .group_by(ItemProgress.user_id, CourseModule.course_id)
+        .cte("dash_user_done")
+    )
+    total_course_enrolled, total_course_completed = (
+        await db.execute(
+            select(
+                func.count(Enrollment.id),
+                func.count(Enrollment.id).filter(
+                    and_(
+                        course_req.c.empty_mods == 0,
+                        func.coalesce(user_done.c.done_req, 0) >= course_req.c.req_total,
+                    )
+                ),
+            )
+            .join(course_req, course_req.c.course_id == Enrollment.course_id)
+            .outerjoin(
+                user_done,
+                and_(
+                    user_done.c.user_id == Enrollment.user_id,
+                    user_done.c.course_id == Enrollment.course_id,
+                ),
+            )
+        )
+    ).one()
+    total_course_enrolled = int(total_course_enrolled or 0)
+    total_course_completed = int(total_course_completed or 0)
+    avg_course_pct = (
+        round((total_course_completed / total_course_enrolled) * 100, 1)
+        if total_course_enrolled > 0
+        else 0.0
+    )
+
+    # 2. Mission completion rate across all solo + team attempts (matches missions_overview semantics)
+    uma = union_all(
+        select(
+            MissionAttempt.mission_id.label("mission_id"),
+            MissionAttempt.user_id.label("user_id"),
+            case((MissionAttempt.status == "passed", 1), else_=0).label("passed"),
+        )
+        .join(Mission, Mission.id == MissionAttempt.mission_id)
+        .where(MissionAttempt.user_id.isnot(None)),
+        select(
+            MissionAttempt.mission_id.label("mission_id"),
+            MissionAttemptMember.user_id.label("user_id"),
+            case((MissionAttempt.status == "passed", 1), else_=0).label("passed"),
+        )
+        .join(Mission, Mission.id == MissionAttempt.mission_id)
+        .join(MissionAttemptMember, MissionAttemptMember.attempt_id == MissionAttempt.id)
+        .where(MissionAttempt.user_id.is_(None)),
+    ).cte("dash_uma")
+    per_mission_student = (
+        select(
+            uma.c.mission_id,
+            uma.c.user_id,
+            func.max(uma.c.passed).label("is_passed"),
+        )
+        .group_by(uma.c.mission_id, uma.c.user_id)
+        .cte("dash_per_mission_student")
+    )
+    total_mission_attempted, total_mission_passed = (
+        await db.execute(
+            select(
+                func.count(),
+                func.count().filter(per_mission_student.c.is_passed == 1),
+            ).select_from(per_mission_student)
+        )
+    ).one()
+    total_mission_attempted = int(total_mission_attempted or 0)
+    total_mission_passed = int(total_mission_passed or 0)
+    avg_mission_pct = (
+        round((total_mission_passed / total_mission_attempted) * 100, 1)
+        if total_mission_attempted > 0
+        else 0.0
+    )
+
+    # 3. Funnel completed_users: distinct learners who passed >=1 mission or completed >=1 course
+    mission_ts_expr = func.coalesce(
+        MissionAttempt.decided_at, MissionAttempt.submitted_at, MissionAttempt.started_at
+    )
+    solo_passed = select(MissionAttempt.user_id.label("user_id")).where(
+        MissionAttempt.status == "passed",
+        MissionAttempt.user_id.isnot(None),
+    )
+    team_passed = (
+        select(MissionAttemptMember.user_id.label("user_id"))
+        .join(MissionAttempt, MissionAttempt.id == MissionAttemptMember.attempt_id)
+        .where(
+            MissionAttempt.status == "passed",
+            MissionAttemptMember.user_id.isnot(None),
+        )
+    )
+    if cutoff is not None:
+        solo_passed = solo_passed.where(mission_ts_expr >= cutoff)
+        team_passed = team_passed.where(mission_ts_expr >= cutoff)
+
+    req_per_course = (
+        select(
+            CourseModule.course_id.label("course_id"),
+            func.count(ModuleItem.id).label("req_cnt"),
+        )
+        .join(ModuleItem, ModuleItem.module_id == CourseModule.id)
+        .where(ModuleItem.is_required.is_(True))
+        .group_by(CourseModule.course_id)
+        .having(func.count(ModuleItem.id) > 0)
+        .cte("dash_req_per_course")
+    )
+    course_completers = (
+        select(ItemProgress.user_id.label("user_id"))
+        .join(ModuleItem, ModuleItem.id == ItemProgress.item_id)
+        .join(CourseModule, CourseModule.id == ModuleItem.module_id)
+        .join(req_per_course, req_per_course.c.course_id == CourseModule.course_id)
+        .where(
+            ModuleItem.is_required.is_(True),
+            ItemProgress.status.in_(["completed", "skipped"]),
+        )
+        .group_by(ItemProgress.user_id, CourseModule.course_id, req_per_course.c.req_cnt)
+        .having(func.count(ItemProgress.id) >= req_per_course.c.req_cnt)
+    )
+    if cutoff is not None:
+        course_completers = course_completers.having(
+            and_(
+                func.max(ItemProgress.completed_at).isnot(None),
+                func.max(ItemProgress.completed_at) >= cutoff,
+            )
+        )
+
+    completed_u = union(solo_passed, team_passed, course_completers).subquery("dash_completed_u")
+    completed_count = int((await db.scalar(select(func.count()).select_from(completed_u))) or 0)
+
+    return avg_course_pct, avg_mission_pct, completed_count
 
 
 async def _fetch_team_summary(
@@ -265,14 +504,14 @@ async def _fetch_team_summary(
     cohort_filter = Cohort.status == "running" if range_key != "all" else Cohort.status != "cancelled"
     teams = (
         await db.execute(
-            select(Team.id, Team.final_locked_at, Team.created_at)
-        .join(Cohort, Cohort.id == Team.cohort_id)
-        .where(
-            Team.is_observer.is_(False),
-            cohort_filter,
-            Cohort.is_template_legacy.is_(False),
-            Cohort.management_mode == "spacepoint",
-        )
+            select(Team.id, Team.final_locked_at)
+            .join(Cohort, Cohort.id == Team.cohort_id)
+            .where(
+                Team.is_observer.is_(False),
+                cohort_filter,
+                Cohort.is_template_legacy.is_(False),
+                Cohort.management_mode == "spacepoint",
+            )
         )
     ).all()
     if not teams:
@@ -282,16 +521,21 @@ async def _fetch_team_summary(
     locked = sum(1 for t in teams if t.final_locked_at is not None)
 
     active_ids: set[uuid.UUID] = set()
-    tip_stmt = select(LmsProgramTeamItemProgress.team_id).where(
+    tip_stmt = select(distinct(LmsProgramTeamItemProgress.team_id)).where(
         LmsProgramTeamItemProgress.team_id.in_(team_ids),
         LmsProgramTeamItemProgress.updated_at.isnot(None),
     )
-    ma_stmt = select(MissionAttempt.team_id).where(MissionAttempt.team_id.in_(team_ids))
+    ma_stmt = select(distinct(MissionAttempt.team_id)).where(
+        MissionAttempt.team_id.in_(team_ids)
+    )
 
     if cutoff is not None:
         tip_stmt = tip_stmt.where(LmsProgramTeamItemProgress.updated_at >= cutoff)
         ma_stmt = ma_stmt.where(
-            func.coalesce(MissionAttempt.submitted_at, MissionAttempt.started_at) >= cutoff
+            or_(
+                MissionAttempt.submitted_at >= cutoff,
+                and_(MissionAttempt.submitted_at.is_(None), MissionAttempt.started_at >= cutoff),
+            )
         )
         for t in teams:
             if t.final_locked_at is not None:
@@ -321,7 +565,6 @@ async def _fetch_team_summary(
 
 async def _fetch_top_invite_codes(
     db: AsyncSession,
-    active_users: set[uuid.UUID],
     cutoff: datetime | None,
 ) -> list[TopInviteCodeOut]:
     codes = (
@@ -336,22 +579,30 @@ async def _fetch_top_invite_codes(
         return []
 
     code_ids = [c.id for c in codes]
-    redemption_stmt = select(
-        UserInvitationCode.invitation_code_id,
-        UserInvitationCode.user_id,
-    ).where(UserInvitationCode.invitation_code_id.in_(code_ids))
-    if cutoff is not None:
-        redemption_stmt = redemption_stmt.where(UserInvitationCode.redeemed_at >= cutoff)
+    act_sub = _activity_union(cutoff).subquery("ic_act")
+    active_users_sub = select(distinct(act_sub.c.user_id).label("user_id")).subquery("ic_active_u")
 
-    users_by_code: dict[uuid.UUID, set[uuid.UUID]] = {}
-    for cid, uid in (await db.execute(redemption_stmt)).all():
-        users_by_code.setdefault(cid, set()).add(uid)
+    stats_stmt = (
+        select(
+            UserInvitationCode.invitation_code_id,
+            func.count(distinct(UserInvitationCode.user_id)),
+            func.count(distinct(active_users_sub.c.user_id)),
+        )
+        .outerjoin(active_users_sub, active_users_sub.c.user_id == UserInvitationCode.user_id)
+        .where(UserInvitationCode.invitation_code_id.in_(code_ids))
+        .group_by(UserInvitationCode.invitation_code_id)
+    )
+    if cutoff is not None:
+        stats_stmt = stats_stmt.where(UserInvitationCode.redeemed_at >= cutoff)
+
+    stats_by_code: dict[uuid.UUID, tuple[int, int]] = {}
+    for cid, redeemed_cnt, active_cnt in (await db.execute(stats_stmt)).all():
+        stats_by_code[cid] = (int(redeemed_cnt or 0), int(active_cnt or 0))
 
     rows: list[TopInviteCodeOut] = []
     for c in codes:
-        uids = users_by_code.get(c.id, set())
-        redeemed = len(uids) if cutoff is not None else max(c.used_count, len(uids))
-        active = len(uids & active_users)
+        redeemed_in_window, active = stats_by_code.get(c.id, (0, 0))
+        redeemed = redeemed_in_window if cutoff is not None else max(c.used_count, redeemed_in_window)
         if cutoff is not None and redeemed == 0:
             continue
         rows.append(
@@ -384,19 +635,7 @@ async def _fetch_active_programs(db: AsyncSession) -> list[ActiveProgramProgress
         return []
 
     cohort_ids = [c.id for c in running_cohorts]
-    assignments = (
-        await db.execute(
-            select(LmsProgramAssignment).where(
-                LmsProgramAssignment.cohort_id.in_(cohort_ids),
-                LmsProgramAssignment.mode == "participant",
-            )
-        )
-    ).scalars().all()
-
-    by_cohort: dict[uuid.UUID, list[LmsProgramAssignment]] = {}
-    for a in assignments:
-        if a.cohort_id is not None:
-            by_cohort.setdefault(a.cohort_id, []).append(a)
+    program_ids = list({c.program_id for c in running_cohorts if c.program_id is not None})
 
     overrides = {
         ov.cohort_id: ov.id
@@ -408,46 +647,69 @@ async def _fetch_active_programs(db: AsyncSession) -> list[ActiveProgramProgress
             )
         ).scalars().all()
     }
-    base_lms_by_program = {
-        lp.program_id: lp.id
-        for lp in (await db.execute(select(LmsProgram).where(LmsProgram.program_id.isnot(None)))).scalars().all()
-        if lp.program_id is not None
-    }
+    base_lms_by_program = (
+        {
+            lp.program_id: lp.id
+            for lp in (
+                await db.execute(
+                    select(LmsProgram).where(LmsProgram.program_id.in_(program_ids))
+                )
+            ).scalars().all()
+            if lp.program_id is not None
+        }
+        if program_ids
+        else {}
+    )
 
+    owner_ids = list(set(overrides.values()) | set(base_lms_by_program.values()))
     req_items_by_owner: dict[tuple[str, uuid.UUID], int] = {}
-    for owner_type, owner_id, cnt in (
-        await db.execute(
-            select(
-                LmsProgramItem.owner_type,
-                LmsProgramItem.owner_id,
-                func.count(LmsProgramItem.id),
-            )
-            .where(LmsProgramItem.optional.is_(False))
-            .group_by(LmsProgramItem.owner_type, LmsProgramItem.owner_id)
-        )
-    ).all():
-        req_items_by_owner[(owner_type, owner_id)] = cnt
-
-    assignment_ids = [a.id for a in assignments]
-    progress_stats: dict[uuid.UUID, tuple[int, int]] = {}
-    if assignment_ids:
-        for aid, done_cnt, touched_cnt in (
+    if owner_ids:
+        for owner_type, owner_id, cnt in (
             await db.execute(
                 select(
-                    LmsProgramItemProgress.assignment_id,
-                    func.count(LmsProgramItemProgress.id).filter(LmsProgramItemProgress.status == "done"),
-                    func.count(LmsProgramItemProgress.id).filter(LmsProgramItemProgress.updated_at.isnot(None)),
+                    LmsProgramItem.owner_type,
+                    LmsProgramItem.owner_id,
+                    func.count(LmsProgramItem.id),
                 )
-                .where(LmsProgramItemProgress.assignment_id.in_(assignment_ids))
-                .group_by(LmsProgramItemProgress.assignment_id)
+                .where(
+                    LmsProgramItem.optional.is_(False),
+                    LmsProgramItem.owner_id.in_(owner_ids),
+                )
+                .group_by(LmsProgramItem.owner_type, LmsProgramItem.owner_id)
             )
         ).all():
-            progress_stats[aid] = (done_cnt or 0, touched_cnt or 0)
+            req_items_by_owner[(owner_type, owner_id)] = int(cnt or 0)
+
+    # Single SQL aggregate over assignments + progress for just these <= 6 cohorts
+    per_assignment = (
+        await db.execute(
+            select(
+                LmsProgramAssignment.cohort_id,
+                LmsProgramAssignment.id,
+                func.count(LmsProgramItemProgress.id).filter(LmsProgramItemProgress.status == "done"),
+                func.count(LmsProgramItemProgress.id).filter(LmsProgramItemProgress.updated_at.isnot(None)),
+            )
+            .outerjoin(
+                LmsProgramItemProgress,
+                LmsProgramItemProgress.assignment_id == LmsProgramAssignment.id,
+            )
+            .where(
+                LmsProgramAssignment.cohort_id.in_(cohort_ids),
+                LmsProgramAssignment.mode == "participant",
+            )
+            .group_by(LmsProgramAssignment.cohort_id, LmsProgramAssignment.id)
+        )
+    ).all()
+
+    by_cohort: dict[uuid.UUID, list[tuple[int, int]]] = {}
+    for cid, _aid, done_cnt, touched_cnt in per_assignment:
+        if cid is not None:
+            by_cohort.setdefault(cid, []).append((int(done_cnt or 0), int(touched_cnt or 0)))
 
     out: list[ActiveProgramProgressOut] = []
     for cohort in running_cohorts:
-        cohort_assignments = by_cohort.get(cohort.id, [])
-        total_students = len(cohort_assignments)
+        cohort_rows = by_cohort.get(cohort.id, [])
+        total_students = len(cohort_rows)
         if cohort.id in overrides:
             required_total = req_items_by_owner.get(("cohort_override", overrides[cohort.id]), 0)
         elif cohort.program_id in base_lms_by_program:
@@ -471,8 +733,7 @@ async def _fetch_active_programs(db: AsyncSession) -> list[ActiveProgramProgress
 
         completed_n = 0
         active_n = 0
-        for a in cohort_assignments:
-            done_cnt, touched_cnt = progress_stats.get(a.id, (0, 0))
+        for done_cnt, touched_cnt in cohort_rows:
             if required_total > 0 and done_cnt >= required_total:
                 completed_n += 1
             elif done_cnt > 0 or touched_cnt > 0:
@@ -570,7 +831,10 @@ async def _fetch_milestones(
         )
         if cutoff is not None:
             stmt = stmt.where(
-                func.coalesce(MissionAttempt.decided_at, MissionAttempt.submitted_at) >= cutoff
+                or_(
+                    MissionAttempt.decided_at >= cutoff,
+                    and_(MissionAttempt.decided_at.is_(None), MissionAttempt.submitted_at >= cutoff),
+                )
             )
         for row in (await db.execute(stmt)).all():
             ts = row.decided_at or row.submitted_at
@@ -710,10 +974,23 @@ async def _fetch_milestones(
     )
 
 
+async def get_ops_dashboard_milestones(
+    db: AsyncSession,
+    range_key: DashboardRange = "7d",
+    kind: MilestoneKindFilter = "all",
+    page: int = 1,
+    page_size: int = 10,
+) -> PaginatedMilestonesOut:
+    now = datetime.now(timezone.utc)
+    cutoff = _resolve_cutoff(now, range_key)
+    return await _fetch_milestones(db, cutoff, kind, page, page_size)
+
+
 async def _fetch_warehouse_inventory(
     db: AsyncSession,
     cutoff: datetime | None,
 ) -> tuple[list[WarehouseInventoryDeltaOut], list[WarehouseMovementRowOut]]:
+    """Aggregate warehouse added/removed deltas in SQL and load ONLY the latest 8 movements."""
     warehouses = (
         await db.execute(
             select(Warehouse)
@@ -722,20 +999,35 @@ async def _fetch_warehouse_inventory(
         )
     ).scalars().all()
     wh_names: dict[uuid.UUID, str] = {w.id: w.name for w in warehouses}
-    added_by_wh: dict[uuid.UUID, int] = {w.id: 0 for w in warehouses}
-    removed_by_wh: dict[uuid.UUID, int] = {w.id: 0 for w in warehouses}
 
-    mv_stmt = select(Movement).order_by(Movement.created_at.desc())
+    amount_expr = func.abs(func.coalesce(Movement.qty, 1))
+    add_stmt = (
+        select(Movement.to_warehouse_id, func.coalesce(func.sum(amount_expr), 0))
+        .where(Movement.to_warehouse_id.isnot(None))
+        .group_by(Movement.to_warehouse_id)
+    )
+    rem_stmt = (
+        select(Movement.from_warehouse_id, func.coalesce(func.sum(amount_expr), 0))
+        .where(Movement.from_warehouse_id.isnot(None))
+        .group_by(Movement.from_warehouse_id)
+    )
+    recent_stmt = (
+        select(Movement)
+        .where(or_(Movement.to_warehouse_id.isnot(None), Movement.from_warehouse_id.isnot(None)))
+        .order_by(Movement.created_at.desc())
+        .limit(8)
+    )
     if cutoff is not None:
-        mv_stmt = mv_stmt.where(Movement.created_at >= cutoff)
-    movements = (await db.execute(mv_stmt)).scalars().all()
+        add_stmt = add_stmt.where(Movement.created_at >= cutoff)
+        rem_stmt = rem_stmt.where(Movement.created_at >= cutoff)
+        recent_stmt = recent_stmt.where(Movement.created_at >= cutoff)
 
-    for m in movements:
-        amount = abs(m.qty) if m.qty is not None else 1
-        if m.to_warehouse_id is not None:
-            added_by_wh[m.to_warehouse_id] = added_by_wh.get(m.to_warehouse_id, 0) + amount
-        if m.from_warehouse_id is not None:
-            removed_by_wh[m.from_warehouse_id] = removed_by_wh.get(m.from_warehouse_id, 0) + amount
+    added_by_wh: dict[uuid.UUID, int] = {
+        wid: int(total or 0) for wid, total in (await db.execute(add_stmt)).all()
+    }
+    removed_by_wh: dict[uuid.UUID, int] = {
+        wid: int(total or 0) for wid, total in (await db.execute(rem_stmt)).all()
+    }
 
     wh_summaries = [
         WarehouseInventoryDeltaOut(
@@ -748,10 +1040,9 @@ async def _fetch_warehouse_inventory(
     ]
     wh_summaries.sort(key=lambda r: (r.added + r.removed, r.warehouse_name), reverse=True)
 
-    recent_raw = [
-        m for m in movements
-        if m.to_warehouse_id is not None or m.from_warehouse_id is not None
-    ][:8]
+    recent_raw = (await db.execute(recent_stmt)).scalars().all()
+    if not recent_raw:
+        return wh_summaries, []
 
     item_ids = {m.item_id for m in recent_raw if m.item_id is not None}
     kit_ids = {m.kit_id for m in recent_raw if m.kit_id is not None}
@@ -821,149 +1112,68 @@ async def _fetch_warehouse_inventory(
     return wh_summaries, recent_rows
 
 
-async def get_ops_dashboard_overview(
+async def _compute_overview_snapshot(
     db: AsyncSession,
-    range_key: DashboardRange = "7d",
-    kind: MilestoneKindFilter = "all",
-    page: int = 1,
-    page_size: int = 8,
+    range_key: DashboardRange,
 ) -> OpsDashboardOverviewOut:
     now = datetime.now(timezone.utc)
     today = now.date()
     cutoff = _resolve_cutoff(now, range_key)
 
-    active_cohorts = await db.scalar(
-        select(func.count(Cohort.id)).where(
-            Cohort.status == "running",
-            Cohort.is_template_legacy.is_(False),
-            Cohort.management_mode == "spacepoint",
-        )
-    ) or 0
-    upcoming_sessions_7d = await db.scalar(
-        select(func.count(Session.id))
-        .join(Cohort, Cohort.id == Session.cohort_id)
-        .where(
-            Session.meeting_date.between(today, today + timedelta(days=7)),
-            Cohort.is_template_legacy.is_(False),
-            Cohort.management_mode == "spacepoint",
-        )
-    ) or 0
-
-    activity_events = await _collect_activity_events(db, cutoff)
-    active_users = {uid for uid, _ in activity_events}
-    active_learners = len(active_users)
-    learner_trend = _bucket_learner_trend(activity_events, now, range_key, cutoff)
-    learner_delta_label = await _delta_label(db, active_learners, now, range_key)
-
-    enrolled_course_users = set(
-        (await db.execute(select(Enrollment.user_id).where(Enrollment.status == "active"))).scalars().all()
-    )
-    assigned_cohort_users = set(
+    active_cohorts = int(
         (
-            await db.execute(
-                select(LmsProgramAssignment.user_id).where(LmsProgramAssignment.mode == "participant")
+            await db.scalar(
+                select(func.count(Cohort.id)).where(
+                    Cohort.status == "running",
+                    Cohort.is_template_legacy.is_(False),
+                    Cohort.management_mode == "spacepoint",
+                )
             )
-        ).scalars().all()
-    )
-    enrolled_users = enrolled_course_users | assigned_cohort_users | active_users
-
-    # Completed >= 1 course (weighted >= 100%) or passed >= 1 mission
-    course_rows = await courses_overview(db)
-    mission_rows = await missions_overview(db)
-
-    total_course_enrolled = sum(r["enrolled_count"] for r in course_rows)
-    total_course_completed = sum(r["completed_count"] for r in course_rows)
-    avg_course_pct = (
-        round((total_course_completed / total_course_enrolled) * 100, 1)
-        if total_course_enrolled > 0
-        else 0.0
-    )
-
-    total_mission_attempted = sum(r["attempted_count"] for r in mission_rows)
-    total_mission_passed = sum(r["passed_count"] for r in mission_rows)
-    avg_mission_pct = (
-        round((total_mission_passed / total_mission_attempted) * 100, 1)
-        if total_mission_attempted > 0
-        else 0.0
-    )
-
-    # Distinct learners who completed a course or passed a mission
-    completed_users: set[uuid.UUID] = set()
-    passed_mission_stmt = select(MissionAttempt.user_id).where(
-        MissionAttempt.status == "passed",
-        MissionAttempt.user_id.isnot(None),
-    )
-    if cutoff is not None:
-        passed_mission_stmt = passed_mission_stmt.where(
-            func.coalesce(MissionAttempt.decided_at, MissionAttempt.submitted_at, MissionAttempt.started_at) >= cutoff
         )
-    for uid in (await db.execute(passed_mission_stmt)).scalars().all():
-        if uid is not None:
-            completed_users.add(uid)
-
-    team_passed_stmt = (
-        select(MissionAttemptMember.user_id)
-        .join(MissionAttempt, MissionAttempt.id == MissionAttemptMember.attempt_id)
-        .where(MissionAttempt.status == "passed")
+        or 0
     )
-    if cutoff is not None:
-        team_passed_stmt = team_passed_stmt.where(
-            func.coalesce(MissionAttempt.decided_at, MissionAttempt.submitted_at, MissionAttempt.started_at) >= cutoff
-        )
-    for (uid,) in (await db.execute(team_passed_stmt)).all():
-        if uid is not None:
-            completed_users.add(uid)
-
-    # Students who completed a course (batch_course_completion check already gave total_course_completed,
-    # and we include students whose required course items are all completed)
-    req_count_rows = (
-        await db.execute(
-            select(CourseModule.course_id, func.count(ModuleItem.id))
-            .join(ModuleItem, ModuleItem.module_id == CourseModule.id)
-            .where(ModuleItem.is_required.is_(True))
-            .group_by(CourseModule.course_id)
-        )
-    ).all()
-    req_by_course = {cid: cnt for cid, cnt in req_count_rows if cnt > 0}
-    if req_by_course:
-        done_stmt = (
-            select(
-                ItemProgress.user_id,
-                CourseModule.course_id,
-                func.count(ItemProgress.id),
-                func.max(ItemProgress.completed_at),
+    upcoming_sessions_7d = int(
+        (
+            await db.scalar(
+                select(func.count(Session.id))
+                .join(Cohort, Cohort.id == Session.cohort_id)
+                .where(
+                    Session.meeting_date.between(today, today + timedelta(days=7)),
+                    Cohort.is_template_legacy.is_(False),
+                    Cohort.management_mode == "spacepoint",
+                )
             )
-            .join(ModuleItem, ModuleItem.id == ItemProgress.item_id)
-            .join(CourseModule, CourseModule.id == ModuleItem.module_id)
-            .where(
-                ModuleItem.is_required.is_(True),
-                ItemProgress.status.in_(["completed", "skipped"]),
-            )
-            .group_by(ItemProgress.user_id, CourseModule.course_id)
         )
-        for uid, cid, done_cnt, max_completed_at in (await db.execute(done_stmt)).all():
-            need = req_by_course.get(cid)
-            if need and done_cnt >= need:
-                if cutoff is None or (
-                    max_completed_at is not None
-                    and (
-                        max_completed_at
-                        if max_completed_at.tzinfo is not None
-                        else max_completed_at.replace(tzinfo=timezone.utc)
-                    ) >= cutoff
-                ):
-                    completed_users.add(uid)
+        or 0
+    )
+
+    active_learners, learner_trend, learner_delta_label = await _fetch_activity_metrics(
+        db, now, range_key, cutoff
+    )
+
+    act_sub = _activity_union(cutoff).subquery("enr_act")
+    enrolled_u = union(
+        select(Enrollment.user_id.label("user_id")).where(Enrollment.status == "active"),
+        select(LmsProgramAssignment.user_id.label("user_id")).where(
+            LmsProgramAssignment.mode == "participant"
+        ),
+        select(act_sub.c.user_id.label("user_id")),
+    ).subquery("enrolled_u")
+    enrolled_count = int((await db.scalar(select(func.count()).select_from(enrolled_u))) or 0)
+
+    avg_course_pct, avg_mission_pct, completed_count = await _fetch_course_and_mission_completion(
+        db, cutoff
+    )
 
     funnel = DashboardFunnelOut(
-        enrolled=len(enrolled_users),
+        enrolled=enrolled_count,
         active=active_learners,
-        completed=len(completed_users),
+        completed=completed_count,
     )
 
     active_teams = await _fetch_team_summary(db, cutoff, range_key)
-    top_invite_codes = await _fetch_top_invite_codes(db, active_users, cutoff)
+    top_invite_codes = await _fetch_top_invite_codes(db, cutoff)
     active_programs = await _fetch_active_programs(db)
-    milestones = await _fetch_milestones(db, cutoff, kind, page, page_size)
     warehouses, recent_movements = await _fetch_warehouse_inventory(db, cutoff)
 
     return OpsDashboardOverviewOut(
@@ -979,7 +1189,37 @@ async def get_ops_dashboard_overview(
         avg_mission_completion_pct=avg_mission_pct,
         top_invite_codes=top_invite_codes,
         active_programs=active_programs,
-        milestones=milestones,
+        milestones=PaginatedMilestonesOut(items=[], total=0, page=1, page_size=10, total_pages=1),
         warehouses=warehouses,
         recent_movements=recent_movements,
     )
+
+
+async def get_ops_dashboard_overview(
+    db: AsyncSession,
+    range_key: DashboardRange = "7d",
+    kind: MilestoneKindFilter = "all",
+    page: int = 1,
+    page_size: int = 8,
+    include_milestones: bool = True,
+) -> OpsDashboardOverviewOut:
+    snapshot: OpsDashboardOverviewOut | None = None
+    now_mono = time.monotonic()
+
+    if _cache_enabled():
+        cached = _overview_cache.get(range_key)
+        if cached is not None and (now_mono - cached[0]) < _OVERVIEW_CACHE_TTL_SEC:
+            snapshot = cached[1]
+
+    if snapshot is None:
+        snapshot = await _compute_overview_snapshot(db, range_key)
+        if _cache_enabled():
+            _overview_cache[range_key] = (now_mono, snapshot)
+
+    if not include_milestones:
+        return snapshot
+
+    now = datetime.now(timezone.utc)
+    cutoff = _resolve_cutoff(now, range_key)
+    milestones = await _fetch_milestones(db, cutoff, kind, page, page_size)
+    return snapshot.model_copy(update={"milestones": milestones})

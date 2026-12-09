@@ -1,61 +1,99 @@
-# SpacePoint Design System
+# SpacePoint Design System & Engineering Standards
 
-> **Source of Truth** for UI/UX design tokens, layout principles, and styling rules across SpacePoint Portal and LMS.
-> Initiated: November 2026.
+> **Authoritative Source of Truth** for UI/UX design tokens, shared components, pagination, backend performance, documentation hygiene, and verification standards across the SpacePoint Portal and LMS.
+> Last Updated: December 2026.
 
 ---
 
-## 1. Core Principles
+## 1. Core Visual Principles
 
 1. **No Gradients:** Solid, flat colors only. Strictly forbidden to use gradient fills, gradient text, or gradient borders.
 2. **No Emojis or Sparkles Icons:** Never use emojis or the `Sparkles` icon in UI elements, status tags, buttons, or headers. Use clean SVG vector icons (Lucide-style) or clear typographic labels.
-3. **No In-UI Explanatory Clutter:** Do not add page header subtitles, helper text, explanatory paragraphs, or microcopy next to headings, buttons, or inputs explaining how they work or their rules. The interface must be self-evident, clean, and confident.
-4. **Large, High-Legibility Typography:** Clean sans-serif font stack (Inter, Geist, or system sans) with clear hierarchy, large readable headers, and strong optical contrast.
-5. **Direct-on-Background Forms:** When creating or editing an item, place form fields and text directly on the canvas background—avoid nesting cards inside cards.
-6. **No Text Truncation (`...`):** Never use `truncate`, `text-ellipsis`, or `line-clamp` that cuts off labels, titles, or metadata with `...` (`text-overflow: ellipsis`). Size grids cleanly or allow natural line wrapping so every label remains readable in full.
+3. **No In-UI Explanatory Clutter:** Do not add page header subtitles, helper text, explanatory paragraphs, or microcopy next to headings, buttons, or inputs explaining how they work or their rules. The interface must be self-evident, spacious, and confident.
+4. **Large, High-Legibility Typography:** Clean sans-serif font stack (`Inter`, `Outfit` display headers, or system sans) with clear hierarchy, generous breathing room, and strong optical contrast. Always apply `tabular-nums` on KPI counts, percentages, prices, table numbers, and pagination counters so digits align cleanly and never jitter.
+5. **Direct-on-Background Forms:** When creating or editing an item, place form fields and text directly on the canvas background — avoid nesting cards inside cards.
+6. **No Text Truncation (`...`):** Never use `truncate`, `text-ellipsis`, or `line-clamp` that cuts off labels, titles, headers, or metadata with `...` (`text-overflow: ellipsis`). Size grids cleanly or allow natural line wrapping so every label remains readable in full.
 
 ---
 
 ## 2. Color System (Strict Palette)
 
-The color palette is strictly restrained to Purple, Black, White, and Grayscale. The only permitted exceptions are Rose (destructive/critical alerts) and Green (active/success alerts). **Blue, sky, cyan, yellow, amber, orange, and teal colors (e.g., Tailwind `sky-*`, `blue-*`, `amber-*`, `teal-*`) must NEVER be used**—including for info banners, sync badges, or status cards.
+The color palette is strictly restrained to **Purple, Black, White, and Grayscale**. The only permitted exceptions are **Rose** (destructive/critical alerts) and **Green** (active/success states). **Blue, sky, cyan, yellow, amber, orange, and teal colors (e.g., Tailwind `sky-*`, `blue-*`, `amber-*`, `orange-*`, `teal-*`) must NEVER be used** — including for info banners, sync badges, or status cards.
 
 | Token | Hex / Value | Usage |
 |---|---|---|
-| **Purple Primary** | `#7C3AED` / `#6D28D9` | Primary action buttons, active tabs, focused states, brand accents |
+| **Purple Primary** | `#7C3AED` / `#6D28D9` / `#653F84` | Primary action buttons, active tabs/controls, focused states, brand accents |
 | **Purple Dark** | `#4C1D95` | Pressed buttons, deep brand emphasis |
-| **Purple Light / Tint** | `#F5F3FF` (Light) / `#2E1065` (Dark) | Subtle active chip backgrounds, selected row highlights |
-| **Black & Slate** | `#09090B` / `#18181B` / `#27272A` | Backgrounds, primary text, high-contrast borders |
-| **White & Neutral** | `#FFFFFF` / `#F4F4F5` / `#E4E4E7` | Card backgrounds (light), surfaces, borders, secondary text |
+| **Purple Light / Tint** | `#F5F3FF` (Light) / `#2E1065` (Dark) | Subtle active chip tints, selected row highlights |
+| **Black & Slate** | `#09090B` / `#18181B` / `#27272A` | Dark surfaces, primary text, crisp high-contrast borders |
+| **White & Neutral** | `#FFFFFF` / `#F4F4F5` / `#E4E4E7` | Light surfaces, cards, subtle borders, secondary text |
 | **Alert — Rose** | `#E11D48` / `#BE123C` / `#FFE4E6` | Critical alerts, error badges, destructive actions, cancel buttons |
-| **Alert — Green** | `#16A34A` / `#15803D` / `#DCFCE7` | Success badges, active/running status indicators |
+| **Alert — Green** | `#16A34A` / `#15803D` / `#DCFCE7` | Success badges, active/running/completed indicators |
 
 ---
 
-## 3. Geometry & Corner Radii
+## 3. Geometry & Interactive Controls
 
-- **Corner Radius: Strictly `10px` (`rounded-[10px]` in Tailwind)**
-- Applies uniformly to:
-  - Cards and surface containers
-  - Buttons (primary, secondary, icon buttons)
-  - Text inputs, textareas, and select menus
-  - Status chips, badges, and pill tags
-  - Modals, drawers, and popovers
-
----
-
-## 4. Layout & Information Architecture
-
-- **Un-nested Creation Flows:** Creation forms and drawers place labels, inputs, and actions directly onto the background without enclosing them in inner cards or boxes.
-- **Hierarchical Grouping:** Master items (e.g. Programs) anchor their child executions (e.g. Cohorts) directly within their scope, while preserving rapid operational filtering.
-- **Action Density:** Primary action clearly situated; secondary actions grouped; no redundant advisory copy.
+- **Corner Radius: Strictly `10px` (`rounded-[10px]` in Tailwind)** across cards, buttons, inputs, textareas, selects, chips, badges, modals, drawers, and popovers.
+- **Clean Whitespace:** Prefer generous padding (`p-4` / `p-5`, `gap-4` / `gap-5`) and crisp 1px subtle borders (`border-border`) over heavy shadows or cluttered boxes.
 - **No Dot-Separated Metadata Strings:** Never concatenate multiple metadata values with middle dots (`·`). Render each field as a spaced icon-labelled inline item or a distinct chip.
-- **Never Cut Off Text with Ellipsis:** Never clip KPI card titles, table column headers, or identity strings with `...` (`truncate`). Adjust grid columns, spacing, or line wrapping instead.
+- **No Unnecessary Loading Flicker:** Use React Query `placeholderData: keepPreviousData` on paginated and filtered views so changing pages or filters feels instant.
 
 ---
 
-## 5. Component Architecture & Reusability
+## 4. Shared Components, Data Integrity & Zero Hardcoding
 
-- **Prioritize Shared Components & Modals:** Never duplicate simplified mini-forms for creating core entities (Clients, Items, Products, Kits, Orders, Commercial Docs). Always extract and reuse the canonical shared modal/drawer (`ClientFormModal`, `ClientPickerField`, `ItemModal`, `ShopProductModal`, `BulkCreateKitsModal`, `ShopOrderDetailDrawer`, `CommercialDocModal`) across every page and workflow so behavior, validation, and fields stay 100% consistent.
-- **No Hardcoding Domain Values:** Never hardcode tiers, prices, categories, delivery options, or entity lists in frontend components when they belong to configurable backend settings or live database records. Fetch them dynamically from their single source of truth.
-- **Relational Entity Integrity:** Link records by real IDs (`item_id`, `kit_id`, `shop_order_id`, `contact_id`, `coverage_id`) via shared pickers with create shortcuts (`+ Client`, `+ New Kit`, `+ New Product`, `+ Item`) rather than asking staff to re-type names, emails, or serial numbers by hand.
+1. **Reuse Canonical Shared Components & Modals:** Never duplicate simplified mini-forms or bespoke copies of core UI primitives. Always inspect and reuse existing shared components first:
+   - **Pagination & Search:** `PaginationBar` (`frontend/src/components/ui/PaginationBar.tsx`), `useDebouncedValue` (`frontend/src/hooks/useDebouncedValue.ts`), `PaginatedResponse<T>` (`frontend/src/types/pagination.ts`).
+   - **Core Entity Modals & Pickers:** `ClientFormModal`, `ClientPickerField`, `ItemModal`, `ShopProductModal`, `BulkCreateKitsModal`, `ShopOrderDetailDrawer`, `CommercialDocModal`, `AnalysisFunnelWidget`, `EmptyState`, `PageHeader`, `Spinner`.
+   - **LMS Surface Boundary:** Keep `/learn` (student app under `frontend/src/pages/learn/**`) strictly isolated from portal `Sidebar` and `pages/operations/**` per `docs/HANDOFF_LMS.md`.
+2. **Zero Hardcoded Domain or Fake Data:** Never hardcode tiers, prices, categories, providers, demo rows, placeholder metrics, or fallback fake lists in frontend components or backend services. Everything must come from live database records or configurable settings.
+3. **Relational Entity Integrity:** Link entities by real foreign keys (`user_id`, `contact_id`, `organization_id`, `cohort_id`, `course_id`, `mission_id`, `item_id`, `kit_id`, `shop_order_id`, `coverage_id`) via shared pickers — never ask staff to manually re-type identifiers.
+
+---
+
+## 5. Standard Pagination Contract (Default 20 / Page)
+
+Every growing table, roster, progress grid, or feed must be paginated using the shared portal contract:
+
+- **Default Page Size:** `20` per page, with optional page-size selector **`20 / 50 / 100`** (`MAX_PAGE_SIZE = 100`).
+- **Backend Primitive:** `backend/app/schemas/pagination.py` — use `PaginatedResponse[T]`, `DEFAULT_PAGE_SIZE`, `MAX_PAGE_SIZE`, `clamp_pagination(page, page_size)`, `build_page(...)`, and `slice_page(...)`.
+- **Non-Breaking Route Convention:** Add `/paged` endpoints alongside existing unpaginated routes (and register `/paged` **before** `/{id}` path routes in FastAPI so static paths never collide with UUID parameters).
+- **Full-Dataset Preservation:** CSV/XLSX/PDF exports, dropdown pickers, and bulk actions (e.g., batch ZIP downloads, select-all cohort actions) must **always** operate on the full matching dataset, never silently truncated to the current page.
+- **Frontend Wiring:** Debounce search inputs with `useDebouncedValue(..., 250)`, reset `page` to `1` whenever filters/search/pageSize change, keep `placeholderData: keepPreviousData`, and render `<PaginationBar />`.
+
+---
+
+## 6. Backend Performance & Query Engineering
+
+1. **Zero N+1 Queries:** Never run `await db.execute(...)` or `await db.get(...)` inside a Python `for` loop over rows. Batch-fetch related records in one `.in_(ids)` query into a lookup dict, or join directly in SQL (e.g., `batch_course_completion`, batch team/user/contact hydrators).
+2. **Slice Before Hydrating:** Apply SQL `WHERE`, `ORDER BY`, `OFFSET`, and `LIMIT` first, and only hydrate secondary joins, progress calculations, or signed storage URLs for the 20 items on the current page.
+3. **Aggregate in SQL, Not Python:** Never stream entire tables or full ORM objects into Python just to count, sum, deduplicate, or compute percentages. Push `COUNT(DISTINCT ...)`, `FILTER (WHERE ...)`, `GROUP BY`, `CASE`, `UNION ALL`, and `LIMIT` directly into PostgreSQL.
+4. **Decouple Heavy vs. Interactive Queries:** Do not bundle slow overview/KPI aggregations with interactive filterable/paginated widgets in one React Query key. Split them into independent endpoints/queries (like `/sessions/dashboard/overview` + `/sessions/dashboard/milestones`) and consider a short TTL cache (bypassed under `pytest`) for expensive read-only snapshots.
+5. **Race-Safe Get-or-Create:** For uniquely constrained tables (e.g. `item_progress`, quiz attempts, certificates), wrap `INSERT` in `async with db.begin_nested():` (SAVEPOINT) and re-`SELECT` on `IntegrityError`.
+
+---
+
+## 7. Documentation & Handoff Hygiene
+
+Whenever you add or significantly change a feature, route, model, workflow, or shared component:
+- **Update the relevant domain handoff doc** under `docs/` (e.g. `docs/HANDOFF_LMS.md`, `docs/HANDOFF_SESSIONS.md`, `docs/HANDOFF_INVENTORY.md`, `docs/HANDOFF_COMPETITIONS.md`, `docs/HANDOFF_GROUND_STATION.md`, `docs/HANDOFF.md`).
+- **Update `docs/DESIGN_SYSTEM.md`** if you introduce a new reusable UI primitive or architectural convention.
+- Keep doc edits concise, factual, and grounded in exact file paths, routes, and table names — never leave stale route names or outdated comments behind.
+
+---
+
+## 8. Mandatory Pre-Completion Verification Gate
+
+Before declaring any task complete, run and pass all applicable checks:
+
+1. **Frontend Strict TypeScript Check (matches CI):**
+   `npx tsc -p tsconfig.app.json --noEmit` (from `frontend/` — must exit `0` with 0 errors).
+2. **Frontend Production Build:**
+   `npx vite build` (from `frontend/` — must exit `0`).
+3. **Backend Tests:**
+   Run `python -m pytest` on all affected router/service test suites **and** add focused tests for any new endpoints, SQL queries, or edge cases.
+4. **Diff & Cleanliness Check:**
+   Review `git diff` to confirm zero hardcoded mock data, zero forbidden colors/gradients/emojis/`truncate`, zero N+1 loops, and no unintended edits outside task scope.
+5. **Git Discipline:**
+   Never commit or push unless explicitly requested by the user.

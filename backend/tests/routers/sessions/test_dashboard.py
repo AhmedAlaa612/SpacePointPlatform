@@ -258,3 +258,106 @@ async def test_dashboard_requires_operations_or_admin(db, client, intern_headers
 async def test_dashboard_allows_admin(db, client, admin_headers):
     resp = await client.get("/sessions/dashboard", headers=admin_headers)
     assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.asyncio
+async def test_dashboard_overview_and_milestones_sql_aggregates(db, client, ops_headers, ops_user):
+    from app.models.inventory.item import Item
+    from app.models.inventory.location import Location
+    from app.models.inventory.movement import Movement
+    from app.models.inventory.warehouse import Warehouse
+    from app.models.lms.course import Course, CourseModule, ModuleItem
+    from app.models.lms.enrollment import Enrollment, ItemProgress
+
+    now = datetime.now(timezone.utc)
+    student1, _ = await _persist_user(db, ["student"])
+    student2, _ = await _persist_user(db, ["student"])
+
+    # Course with 1 module and 1 required item: student1 completes it, student2 does not -> 50% completion
+    course = Course(id=uuid.uuid4(), title="Dash Course", created_by=ops_user.id)
+    db.add(course)
+    await db.flush()
+    mod = CourseModule(id=uuid.uuid4(), course_id=course.id, title="M1", position=1)
+    db.add(mod)
+    await db.flush()
+    item = ModuleItem(
+        id=uuid.uuid4(), module_id=mod.id, title="Lesson 1", kind="text", position=1, is_required=True, content={}
+    )
+    db.add(item)
+    await db.flush()
+    db.add_all([
+        Enrollment(id=uuid.uuid4(), user_id=student1.id, course_id=course.id, status="active"),
+        Enrollment(id=uuid.uuid4(), user_id=student2.id, course_id=course.id, status="active"),
+        ItemProgress(
+            id=uuid.uuid4(),
+            user_id=student1.id,
+            item_id=item.id,
+            status="completed",
+            completed_at=now - timedelta(hours=2),
+            updated_at=now - timedelta(hours=2),
+        ),
+    ])
+
+    # Warehouse + stock movements (+15 added, -4 removed)
+    loc = Location(id=uuid.uuid4(), name="Dash Loc", is_active=True)
+    db.add(loc)
+    await db.flush()
+    wh = Warehouse(id=uuid.uuid4(), location_id=loc.id, name="Dash Main WH", is_active=True)
+    inv_item = Item(id=uuid.uuid4(), name="Dash Sensor", category="electronics", returnable_default=False)
+    db.add_all([wh, inv_item])
+    await db.flush()
+    db.add_all([
+        Movement(
+            id=uuid.uuid4(),
+            item_id=inv_item.id,
+            qty=15,
+            to_warehouse_id=wh.id,
+            reason="goods_received",
+            created_by=ops_user.id,
+            created_at=now - timedelta(hours=1),
+        ),
+        Movement(
+            id=uuid.uuid4(),
+            item_id=inv_item.id,
+            qty=4,
+            from_warehouse_id=wh.id,
+            reason="issued",
+            created_by=ops_user.id,
+            created_at=now - timedelta(minutes=30),
+        ),
+    ])
+    await db.flush()
+
+    for rng in ("1h", "24h", "7d", "30d", "all"):
+        r = await client.get(
+            f"/sessions/dashboard/overview?range={rng}&include_milestones=false",
+            headers=ops_headers,
+        )
+        assert r.status_code == 200, f"range={rng} failed: {r.text}"
+        body = r.json()
+        assert body["range"] == rng
+        assert body["milestones"]["items"] == []
+
+    ov = (await client.get("/sessions/dashboard/overview?range=7d&include_milestones=false", headers=ops_headers)).json()
+    assert ov["active_learners"] == 1
+    assert ov["funnel"]["enrolled"] == 2
+    assert ov["funnel"]["active"] == 1
+    assert ov["funnel"]["completed"] == 1
+    assert ov["avg_course_completion_pct"] == 50.0
+    assert sum(ov["learner_trend"]) >= 1
+    wh_row = next(w for w in ov["warehouses"] if w["warehouse_id"] == str(wh.id))
+    assert wh_row["added"] == 15
+    assert wh_row["removed"] == 4
+    assert len(ov["recent_movements"]) == 2
+
+    # Dedicated milestones endpoint returns the course milestone independently
+    ms = await client.get("/sessions/dashboard/milestones?range=7d&kind=course&page=1&page_size=10", headers=ops_headers)
+    assert ms.status_code == 200, ms.text
+    ms_body = ms.json()
+    assert ms_body["total"] == 1
+    assert ms_body["items"][0]["kind"] == "course"
+    assert "Lesson 1" in ms_body["items"][0]["title"]
+
+    # Back-compat: overview with default include_milestones=true still populates milestones
+    ov_full = (await client.get("/sessions/dashboard/overview?range=7d&kind=course", headers=ops_headers)).json()
+    assert ov_full["milestones"]["total"] == 1
