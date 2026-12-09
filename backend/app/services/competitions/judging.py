@@ -26,6 +26,7 @@ from app.models.sessions.cohort import Cohort
 from app.models.team import Team
 from app.models.user import User
 from app.services.competitions.timing_windows import resolve_team_timing
+from app.services.competitions.tournament import resolve_cohort_tournament_points
 
 logger = logging.getLogger(__name__)
 
@@ -536,6 +537,11 @@ async def leaderboard(db: AsyncSession, *, cohort_id: uuid.UUID, mode: str = "pa
     ops_max_total = float(sum(c.max_points for c in ops_criteria))
 
     team_cp_map = await _get_team_checkpoint_states(db, cohort_id=cohort.id, team_ids=[t.id for t in teams]) if cohort else {}
+    tournament_pts_map = (
+        await resolve_cohort_tournament_points(db, cohort_id=cohort.id, teams=teams)
+        if cohort
+        else {}
+    )
 
     for team in teams:
         pts_list = team_raw_points.get(team.id, [])
@@ -557,9 +563,12 @@ async def leaderboard(db: AsyncSession, *, cohort_id: uuid.UUID, mode: str = "pa
         ops_pts = _ops_parent_total(ops_criteria, ops_scores)
         ops_scored = bool(ops_scores)
 
+        t_info = tournament_pts_map.get(team.id, {"points": 0.0, "breakdown": []})
+        t_pts = float(t_info.get("points") or 0.0)
+
         judge_base = raw_judge_score if raw_judge_score is not None else 0.0
-        if raw_judge_score is not None or ops_scored:
-            final_score = round(judge_base + ops_pts + timing_pts, 1)
+        if raw_judge_score is not None or ops_scored or t_pts != 0.0:
+            final_score = round(judge_base + ops_pts + timing_pts + t_pts, 1)
         else:
             final_score = None
 
@@ -571,7 +580,7 @@ async def leaderboard(db: AsyncSession, *, cohort_id: uuid.UUID, mode: str = "pa
             "z_score": avg_z,
             "qualification": getattr(team, "qualification", None),
             "judges_scored": count,
-            "status": "unscored" if (count == 0 and not ops_scored) else "scored",
+            "status": "unscored" if (count == 0 and not ops_scored and t_pts == 0.0) else "scored",
             "judge_scores": judge_scores_by_team.get(team.id, []),
             "advanced_to": ", ".join(advanced_to_by_name.get(team.name, [])) or None,
             "timing_adjustment": timing_pts,
@@ -585,6 +594,8 @@ async def leaderboard(db: AsyncSession, *, cohort_id: uuid.UUID, mode: str = "pa
             "ops_max_points": ops_max_total if ops_criteria else None,
             "ops_criterion_scores": ops_scores,
             "ops_criterion_notes": getattr(team, "ops_criterion_notes", None),
+            "tournament_points": round(t_pts, 1),
+            "tournament_breakdown": t_info.get("breakdown") or [],
             "is_observer": getattr(team, "is_observer", False),
         })
 
@@ -718,9 +729,23 @@ async def get_team_score_breakdown(
     ops_pts = _ops_parent_total(ops_criteria, ops_scores)
     ops_max_total = float(sum(c.max_points for c in ops_criteria))
 
+    cohort_teams = (
+        await db.execute(
+            select(Team).where(
+                Team.cohort_id == cohort_id,
+                Team.is_observer.is_(bool(getattr(team, "is_observer", False))),
+            )
+        )
+    ).scalars().all()
+    tournament_pts_map = await resolve_cohort_tournament_points(
+        db, cohort_id=cohort_id, teams=list(cohort_teams)
+    )
+    t_info = tournament_pts_map.get(team.id, {"points": 0.0, "breakdown": []})
+    t_pts = float(t_info.get("points") or 0.0)
+
     judge_base = raw_judge_score if raw_judge_score is not None else 0.0
-    if raw_judge_score is not None or bool(ops_scores):
-        final_score = round(judge_base + ops_pts + timing_info["points"], 1)
+    if raw_judge_score is not None or bool(ops_scores) or t_pts != 0.0:
+        final_score = round(judge_base + ops_pts + timing_info["points"] + t_pts, 1)
     else:
         final_score = None
 
@@ -755,7 +780,7 @@ async def get_team_score_breakdown(
         "team_id": team.id,
         "team_name": team.name,
         "cohort_id": cohort_id,
-        "status": "scored" if (judge_totals or ops_scores) else "unscored",
+        "status": "scored" if (judge_totals or ops_scores or t_pts != 0.0) else "unscored",
         "qualification": team.qualification,
         "raw_judge_score": raw_judge_score,
         "final_score": final_score,
@@ -773,6 +798,8 @@ async def get_team_score_breakdown(
         "ops_criterion_scores": ops_scores,
         "ops_criterion_notes": getattr(team, "ops_criterion_notes", None),
         "ops_breakdown": ops_breakdown,
+        "tournament_points": round(t_pts, 1),
+        "tournament_breakdown": t_info.get("breakdown") or [],
     }
 
 

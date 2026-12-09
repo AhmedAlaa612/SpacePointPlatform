@@ -640,19 +640,21 @@ export function ExportSubmissionsMenu({
       <Button
         variant="outline"
         size="sm"
+        className="h-8 px-2.5 text-xs shrink-0 whitespace-nowrap"
         onClick={() => {
           setOpen((v) => !v)
           setErr(null)
         }}
       >
-        <Download size={14} className="mr-1.5" />
-        Export Submissions (.xlsx)
+        <Download size={13} className="mr-1.5 shrink-0" />
+        <span className="sm:hidden">Export (.xlsx)</span>
+        <span className="hidden sm:inline">Export Submissions (.xlsx)</span>
       </Button>
 
       {open && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 mt-2 w-[360px] sm:w-[440px] max-w-[92vw] rounded-xl border border-border bg-card shadow-xl z-50 p-3.5 flex flex-col gap-3">
+          <div className="fixed inset-0 z-40 bg-black/50 sm:bg-transparent" onClick={() => setOpen(false)} />
+          <div className="fixed inset-x-3 top-1/2 -translate-y-1/2 sm:inset-auto sm:translate-y-0 sm:right-0 sm:top-full sm:mt-2 sm:w-[440px] max-h-[85vh] overflow-y-auto rounded-[10px] border border-border bg-card shadow-xl z-50 p-3.5 flex flex-col gap-3">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h4 className="text-xs font-semibold text-foreground">Export Checklist Submissions (.xlsx)</h4>
@@ -866,23 +868,25 @@ export function ProgressPanel({
               className="h-8 w-full pl-8 pr-3 border border-border bg-background text-foreground rounded-lg text-xs focus:outline-none focus:border-primary transition-colors"
             />
           </div>
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
-            className="h-8 w-auto max-w-fit shrink-0 px-2.5 border border-border bg-background text-foreground rounded-[10px] text-xs font-medium cursor-pointer focus:outline-none focus:border-primary"
-            aria-label="Sort individual progress"
-          >
-            <option value="progress_desc">Sort: Highest progress</option>
-            <option value="progress_asc">Sort: Lowest progress</option>
-            <option value="name_asc">Sort: Name (A-Z)</option>
-            <option value="name_desc">Sort: Name (Z-A)</option>
-          </select>
-          <ExportSubmissionsMenu
-            cohortId={cohortId}
-            lmsProgramId={lmsProgramId}
-            mode={rosterMode}
-            scopeLabel={scopeLabel}
-          />
+          <div className="flex items-center gap-2 flex-nowrap w-full sm:w-auto">
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as any)}
+              className="h-8 min-w-0 flex-1 sm:flex-none !w-auto px-2.5 border border-border bg-background text-foreground rounded-[10px] text-xs font-medium cursor-pointer focus:outline-none focus:border-primary"
+              aria-label="Sort individual progress"
+            >
+              <option value="progress_desc">Sort: Highest progress</option>
+              <option value="progress_asc">Sort: Lowest progress</option>
+              <option value="name_asc">Sort: Name (A-Z)</option>
+              <option value="name_desc">Sort: Name (Z-A)</option>
+            </select>
+            <ExportSubmissionsMenu
+              cohortId={cohortId}
+              lmsProgramId={lmsProgramId}
+              mode={rosterMode}
+              scopeLabel={scopeLabel}
+            />
+          </div>
         </div>
       </div>
 

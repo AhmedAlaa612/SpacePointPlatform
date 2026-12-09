@@ -20,6 +20,9 @@ from app.models.competitions.judging import (
 from app.models.competitions.hint_station import (
     CohortHintChallenge, CohortHintCard, CohortTeamHintReveal,
 )
+from app.models.competitions.tournament import (
+    CohortTournament, CohortTournamentGoal, CohortTournamentMatch,
+)
 
 __all__ = [
     "CompetitionRubric",
@@ -30,4 +33,7 @@ __all__ = [
     "CohortHintChallenge",
     "CohortHintCard",
     "CohortTeamHintReveal",
+    "CohortTournament",
+    "CohortTournamentMatch",
+    "CohortTournamentGoal",
 ]

@@ -50,6 +50,14 @@ export interface CompetitionJudgeScore {
   z_score?: number | null
 }
 
+export interface TournamentPointsBreakdownItem {
+  tournament_id: string
+  tournament_name: string
+  format: string
+  rank: number
+  points: number
+}
+
 export interface CompetitionLeaderboardRow {
   rank: number
   team_id: string
@@ -77,6 +85,8 @@ export interface CompetitionLeaderboardRow {
   ops_max_points?: number | null
   ops_criterion_scores?: Record<string, number>
   ops_criterion_notes?: string | null
+  tournament_points?: number
+  tournament_breakdown?: TournamentPointsBreakdownItem[]
 }
 
 export interface CompetitionVisibilitySettings {
@@ -209,6 +219,8 @@ export interface TeamScoreBreakdown {
   ops_criterion_scores?: Record<string, number>
   ops_criterion_notes?: string | null
   ops_breakdown?: CriterionScoreItem[]
+  tournament_points?: number
+  tournament_breakdown?: TournamentPointsBreakdownItem[]
 }
 
 export interface CompetitionJudge {

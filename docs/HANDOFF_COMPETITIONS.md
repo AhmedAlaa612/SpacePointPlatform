@@ -637,3 +637,38 @@ Previously, Operations staff could only **unlock** a team's Final Submission or 
   - **Operations Lock Modal**: Provides quick-select penalty presets (`No penalty`, `-1 pt`, `-2 pts`, `-3 pts`, `-5 pts`, `-10 pts`), a custom deduction input, and an optional reason/audit note.
 - **`TeamCheckpointGates.tsx` (Teams tab)**:
   - Each open checkpoint gate has a **Lock** button that opens the penalty & note dialog; locked gates display any applied penalty badge and note alongside **Unlock**.
+
+
+---
+
+## 8. Cohort Tournament Management — Drone Soccer Cup & League (December 2026)
+
+### Purpose
+Adds cohort-scoped head-to-head tournament management (built for Drone Soccer cohorts) supporting both **Loser Out (Knockout Cup)** brackets and **League (Football-style Points Table)** competitions, live ringside match scoring with a countdown timer and timestamped goal logs, Ops full match editing anytime, and optional sync of final rankings into an Operations-graded `CompetitionRubric` criterion.
+
+### Backend Architecture & Schema
+- **Models (`backend/app/models/competitions/tournament.py`)** + Alembic migration `a16c7d8e9f01_cohort_tournaments.py` (also auto-created in `main.py` lifespan):
+  - `cohort_tournaments` (`CohortTournament`): `cohort_id`, `name`, `format` (`"cup" | "league"`), `match_duration_seconds` (default `300`), `points_win`/`points_draw`/`points_loss` (default `3/1/0`), `rubric_criterion_key`, `rank_points_config` (JSONB rank → competition points map), `excluded_team_ids` (JSONB list of excluded cohort team UUID strings), `status`.
+  - `cohort_tournament_matches` (`CohortTournamentMatch`): `tournament_id`, `round_number`, `round_label`, `match_order`, `is_third_place`, `team_a_id`/`team_b_id`, `score_a`/`score_b`, `winner_team_id`, `next_match_id`/`next_match_slot` (Cup progression links), `status` (`scheduled|live|paused|completed`), server-anchored timer (`duration_seconds`, `remaining_seconds`, `timer_started_at`, `started_at`, `ended_at`).
+  - `cohort_tournament_goals` (`CohortTournamentGoal`): `match_id`, `team_id`, `side` (`"a"|"b"`), `elapsed_seconds`, `remaining_seconds`, `scored_at`, `recorded_by`.
+- **Service (`backend/app/services/competitions/tournament.py`)**:
+  - Zero-N+1 reads: batch-aggregates match counts via SQL `GROUP BY`, batch-loads matches, goals (`match_id.in_`), teams, and rubric criteria.
+  - **Cup (`generate_cup_bracket`, `_sync_cup_advancement`)**: builds power-of-2 single-elimination brackets with automatic bye advancement, optional 3rd-place playoff fed by Semifinal losers, cascading downstream updates when Ops edits an earlier match, and smart podium resolution (`"winner_only"` when 2nd/3rd aren't decided yet, `"full"` Top-3 once decided).
+  - **League (`generate_league_rounds`, `add_round_matches`, `_compute_standings`)**: repeat-avoiding round generation (1 or X rounds), atomic batch round-card pairing creation (rejects duplicate team in the same round), and ranked points table (`Points → Goal Difference → Goals For → Team Name`).
+  - **Rubric & Leaderboard Live Integration (`resolve_cohort_tournament_points` + `apply_tournament_to_rubric`)**: `leaderboard()` and `get_team_score_breakdown()` (`services/competitions/judging.py`) automatically resolve live tournament rank bonus points (`tournament_points`, `tournament_breakdown`) from any cohort tournament with `rank_points_config` and at least one completed match, adding them into `score`/`final_score` and surfacing them in `CompetitionJudging.tsx` (`Results` table) + `TeamScoreBreakdownModal.tsx`. If `apply_tournament_to_rubric` has already persisted a team's points into `Team.ops_criterion_scores[rubric_criterion_key]`, `resolve_cohort_tournament_points` automatically skips that tournament for that team so points are never double-counted.
+- **Routers (`backend/app/routers/competitions/tournaments.py`, mounted under `routers/competitions/__init__.py`)**:
+  - Ops/Admin (`/competitions/admin/...`): cohort tournament CRUD, `/generate-cup`, `/generate-rounds`, `/round-matches`, `/matches` CRUD/edit anytime, live match actions (`start`, `pause`, `extra-time`, `goal`, `undo-goal`, `end`, `reset`), and `/apply-rubric`.
+  - Judge (`/competitions/judge/...`, cohort-scoped via `require_judge_cohort_access`): list/detail cohort tournaments + live match actions (`start`, `pause`, `extra-time`, `goal`, `undo-goal`, `end`, `reset`).
+
+### Frontend Surfaces
+- **API Client:** `frontend/src/api/tournaments.ts`.
+- **Shared Components (`frontend/src/components/competitions/tournament/`):**
+  - `TournamentPodium.tsx` — `#231134` SpacePoint podium banner with `/space-logo-white.png` watermark (Champion-Only vs Full Top-3).
+  - `TournamentBracketMap.tsx` — dark `#18181B`/`#231134` horizontal SVG-connected knockout bracket map with Ops click-to-advance & Edit actions.
+  - `TournamentMatchCards.tsx` — 2-column VS Arena match cards shared by both Ops and Judge queues (paginated via `PaginationBar`, debounced search, round/status filters).
+  - `TournamentLeagueTable.tsx` — ranked league standings table (`P / W / D / L / GF / GA / GD / Pts / Rubric Pts`, paginated via `PaginationBar`).
+  - `RoundMatchesBuilderModal.tsx` — visual `+ Add Round Matches` pairing card builder that automatically excludes already-placed teams from remaining card dropdowns + repeat-avoiding auto-fill.
+  - `EditMatchModal.tsx` — Ops edit match modal (teams, scores, status, winner override, delete).
+  - `TournamentLiveArena.tsx` — ringside live scoring console reusing `CohortHeader`'s `#231134` hero + `/space-logo-white.png` watermark (`Team 1 [score] — VS + countdown clock — [score] Team 2`) with `Start / Pause`, `End Game`, Cup tie-breaker selector, 50/50 `+1 Goal` / `Undo Goal` pads, and live goal timestamp log.
+  - `OpsTournamentTab.tsx` — Ops tournament tab mounted inside `CohortDetail.tsx` (`Judging → Tournament`) and `CompetitionJudging.tsx` (`Tournament` tab), including persistent Participating Teams include/exclude selection (`excluded_team_ids`) for both Cup and League modes.
+- **Judge Surface:** `frontend/src/pages/judge/JudgeTournament.tsx` mounted at `/judge/tournament` and `/organization/judging/tournament`, linked from `Sidebar.tsx` (`Tournament`).

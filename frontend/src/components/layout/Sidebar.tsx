@@ -100,6 +100,7 @@ const ICONS: Record<string, LucideIcon> = {
   Network: Share2,
   Materials: FolderOpen,
   Leaderboard: Trophy,
+  Tournament: Trophy,
   "My Sessions": GraduationCap,
   Sessions: CalendarDays,
   "This Week": CalendarDays,
@@ -392,6 +393,7 @@ function getNavItems(
     if (orgRole === "judge") {
       return [
         mk("Judging", "/organization/judging"),
+        mk("Tournament", "/organization/judging/tournament"),
         mk("Learn", "/learn"),
       ];
     }
@@ -634,7 +636,7 @@ function getNavItems(
     ];
   }
   if (activeRole === "judge") {
-    return [mk("Teams", "/judge"), mk("Learn", "/learn")];
+    return [mk("Teams", "/judge"), mk("Tournament", "/judge/tournament"), mk("Learn", "/learn")];
   }
   if (activeRole === "intern" || activeRole === "leader") {
     return [

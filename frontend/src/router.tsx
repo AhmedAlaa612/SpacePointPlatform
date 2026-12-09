@@ -102,6 +102,7 @@ import ProgramWizard from "@/pages/admin/ProgramWizard";
 import CompetitionJudging from "@/pages/admin/CompetitionJudging";
 import JudgeTeams from "@/pages/judge/JudgeTeams";
 import JudgeTeamDetail from "@/pages/judge/JudgeTeamDetail";
+import JudgeTournament from "@/pages/judge/JudgeTournament";
 import AdminSessionDetail from "@/pages/admin/SessionDetail";
 import SessionGameAssignmentDetail from "@/pages/admin/SessionGameAssignmentDetail";
 import AdminContacts from "@/pages/admin/Contacts";
@@ -1065,6 +1066,7 @@ const organizationRoutes = [
   createRoute({ getParentRoute: porg, path: "/cohorts/$cohortId/readiness-quiz", component: CohortReadinessQuiz }),
   createRoute({ getParentRoute: porg, path: "/game-runs/$runId", component: GameLiveConsole }),
   createRoute({ getParentRoute: porg, path: "/judging", component: JudgeTeams }),
+  createRoute({ getParentRoute: porg, path: "/judging/tournament", component: JudgeTournament }),
   createRoute({ getParentRoute: porg, path: "/judging/teams/$teamId", component: JudgeTeamDetail }),
   createRoute({ getParentRoute: porg, path: "/events", component: OrganizationEvents }),
   createRoute({
@@ -1106,6 +1108,7 @@ const judgeLayoutRoute = createRoute({
 const pj = () => judgeLayoutRoute;
 const judgeRoutes = [
   createRoute({ getParentRoute: pj, path: "/", component: JudgeTeams }),
+  createRoute({ getParentRoute: pj, path: "/tournament", component: JudgeTournament }),
   createRoute({ getParentRoute: pj, path: "/teams/$teamId", component: JudgeTeamDetail }),
 ];
 

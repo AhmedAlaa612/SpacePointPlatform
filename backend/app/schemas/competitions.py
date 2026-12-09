@@ -156,6 +156,14 @@ class CompetitionJudgeScoreOut(BaseModel):
     z_score: float | None = None
 
 
+class TournamentPointsBreakdownItem(BaseModel):
+    tournament_id: UUID
+    tournament_name: str
+    format: str
+    rank: int
+    points: float
+
+
 class CompetitionLeaderboardRowOut(BaseModel):
     rank: int
     team_id: UUID
@@ -183,6 +191,8 @@ class CompetitionLeaderboardRowOut(BaseModel):
     ops_max_points: float | None = None
     ops_criterion_scores: dict[str, float] = {}
     ops_criterion_notes: str | None = None
+    tournament_points: float = 0.0
+    tournament_breakdown: list[TournamentPointsBreakdownItem] = []
     is_observer: bool = False
 
 
@@ -326,6 +336,8 @@ class TeamScoreBreakdownOut(BaseModel):
     ops_criterion_scores: dict[str, float] = {}
     ops_criterion_notes: str | None = None
     ops_breakdown: list[CriterionScoreItem] = []
+    tournament_points: float = 0.0
+    tournament_breakdown: list[TournamentPointsBreakdownItem] = []
 
 
 class OpsScoreIn(BaseModel):

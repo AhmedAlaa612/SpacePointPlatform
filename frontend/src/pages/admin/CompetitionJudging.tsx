@@ -35,13 +35,14 @@ import {
   type CompetitionLeaderboardRow, type CompetitionPublication, type CompetitionRubric, type CompetitionTeam,
 } from "@/api/competitions"
 import { CompetitionAnalysisTab } from "@/pages/admin/components/CompetitionAnalysis"
+import { OpsTournamentTab } from "@/components/competitions/tournament/OpsTournamentTab"
 import { PageHeader, Spinner, EmptyState } from "@/components/ui/primitives"
 import { Field } from "@/pages/admin/components/common"
 import { useToast } from "@/components/ui/toast"
 import { useAuth } from "@/context/AuthContext"
 import { getErrorMessage } from "@/lib/utils"
 
-type JudgingTab = "roster" | "assign" | "teams" | "analysis" | "rubric" | "judges" | "results"
+type JudgingTab = "roster" | "assign" | "teams" | "analysis" | "rubric" | "judges" | "results" | "tournament"
 const TABS: { key: JudgingTab; label: string }[] = [
   { key: "roster", label: "Roster" },
   { key: "assign", label: "Assign" },
@@ -55,6 +56,7 @@ const TABS: { key: JudgingTab; label: string }[] = [
   { key: "rubric", label: "Rubric" },
   { key: "judges", label: "Judges" },
   { key: "results", label: "Results" },
+  { key: "tournament", label: "Tournament" },
 ]
 
 export default function CompetitionJudging() {
@@ -141,6 +143,9 @@ export default function CompetitionJudging() {
           programId={cohort.program_id}
           onOpenCertificates={() => setCertificatesOpen(true)}
         />
+      )}
+      {tab === "tournament" && (
+        <OpsTournamentTab cohortId={cohort.id} cohortName={cohort.name} />
       )}
 
       <CompetitionCertificatesModal
@@ -2528,6 +2533,7 @@ function LeaderboardTable({
       />
     )
   }
+  const hasTournamentPoints = rows.some((r) => (r.tournament_points ?? 0) !== 0)
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -2539,6 +2545,7 @@ function LeaderboardTable({
             <th className="py-2 pr-3">Final Score</th>
             <th className="py-2 pr-3">Rubric Score</th>
             <th className="py-2 pr-3">Operations</th>
+            {hasTournamentPoints && <th className="py-2 pr-3">Tournament</th>}
             <th className="py-2 pr-3">Timing Adj.</th>
             <th className="py-2 pr-3">Per Judge</th>
             <th className="py-2 pr-3 text-right">Inspection</th>
@@ -2599,7 +2606,7 @@ function LeaderboardTable({
               </td>
               {/* Rubric Score (pure judge average) */}
               <td className="py-2 pr-3 tabular-nums align-top text-muted-foreground">
-                <span>{r.raw_judge_score !== null && r.raw_judge_score !== undefined ? r.raw_judge_score : (r.score ?? "—")}</span>
+                <span>{r.raw_judge_score !== null && r.raw_judge_score !== undefined ? r.raw_judge_score : "—"}</span>
               </td>
               {/* Operations Score & Feedback (clickable to grade or leave feedback) */}
               <td className="py-2 pr-3 align-top">
@@ -2648,6 +2655,23 @@ function LeaderboardTable({
                   </button>
                 )}
               </td>
+              {/* Tournament Rank Points (clickable to open breakdown) */}
+              {hasTournamentPoints && (
+                <td className="py-2 pr-3 align-top tabular-nums">
+                  {(r.tournament_points ?? 0) !== 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onInspectTeam?.(r.team_id)}
+                      title="Click to inspect tournament rank bonus breakdown"
+                      className="inline-flex items-center px-2 py-0.5 rounded-[10px] bg-primary/15 text-primary text-xs font-bold cursor-pointer hover:bg-primary/25 transition-colors"
+                    >
+                      +{r.tournament_points}
+                    </button>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">—</span>
+                  )}
+                </td>
+              )}
               {/* Timing Adjustment (clickable to override) */}
               <td className="py-2 pr-3 align-top">
                 <button

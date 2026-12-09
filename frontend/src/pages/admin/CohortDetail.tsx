@@ -29,6 +29,7 @@ import { CohortConsentsPanel } from "@/pages/admin/components/CohortConsentsPane
 import { CohortProgressPanel, CohortAnalysisPanel } from "@/pages/admin/components/CohortProgressAnalysisPanel"
 import { CohortCertificatesPanel } from "@/pages/admin/components/CohortCertificatesPanel"
 import { RosterTab, AssignTab, TeamsTab, RubricTab, JudgesTab, ResultsTab } from "@/pages/admin/CompetitionJudging"
+import { OpsTournamentTab } from "@/components/competitions/tournament/OpsTournamentTab"
 import { MediaConsentModal } from "@/pages/admin/components/MediaConsentModal"
 import { SessionsTable } from "@/pages/admin/components/SessionsTable"
 import {
@@ -51,11 +52,6 @@ import {
 } from "@/pages/admin/components/OrgCohortHelpers"
 import { updateContactApi } from "@/api/spine/contacts"
 import {
-  listCohortInviteCodesApi,
-  createInviteCodeApi,
-  createInviteCodeGrantApi,
-} from "@/api/lms_admin"
-import {
   CohortCoordinatorsModal,
   CoordinatorAccessBadge,
 } from "@/components/organization/CoordinatorAccessPicker"
@@ -64,6 +60,7 @@ import { ContactDetailModal } from "@/pages/admin/Contacts"
 import { useAuth } from "@/context/AuthContext"
 import { useToast } from "@/components/ui/toast"
 import { CohortHeader, CohortBackButton } from "@/components/cohort/CohortHeader"
+import { SubNavTabs } from "@/components/ui/SubNavTabs"
 import { ScopedAccessModal } from "@/components/ScopedAccessModal"
 import { useMyAccessGrants } from "@/hooks/useMyAccessGrants"
 import { Card } from "@/components/ui/card"
@@ -100,107 +97,7 @@ const TABS: { key: CohortTab; label: string }[] = [
 
 type InstructorSubTab = "staffing" | "roles" | "assessment" | "prequiz" | "reviews"
 type ParticipantSubTab = "students" | "observers" | "assign" | "teams"
-type JudgingSubTab = "rubric" | "judges" | "results"
-
-function CohortInviteCodeBanner({
-  cohortId,
-  cohortName,
-  canManage,
-}: {
-  cohortId: string
-  cohortName: string
-  canManage: boolean
-}) {
-  const qc = useQueryClient()
-  const toast = useToast()
-
-  const { data: codes = [] } = useQuery({
-    queryKey: ["cohort-invite-codes", cohortId],
-    queryFn: () => listCohortInviteCodesApi(cohortId),
-    enabled: Boolean(cohortId),
-  })
-
-  const activeStudentCodes = codes.filter((c) => c.kind === "student" && c.is_active)
-
-  const createMut = useMutation({
-    mutationFn: async () => {
-      const prefix =
-        cohortName
-          .replace(/[^a-zA-Z0-9]+/g, "")
-          .toUpperCase()
-          .slice(0, 6) || "CLASS"
-      const rand = Math.random().toString(36).slice(2, 6).toUpperCase()
-      const code = await createInviteCodeApi({
-        code: `${prefix}-${rand}`,
-        label: `${cohortName} Student Invite`,
-        kind: "student",
-        max_uses: 100,
-        is_active: true,
-      })
-      await createInviteCodeGrantApi(code.id, { cohort_id: cohortId })
-      return code
-    },
-    onSuccess: (created) => {
-      toast.success(`Created invite code ${created.code}`)
-      void qc.invalidateQueries({ queryKey: ["cohort-invite-codes", cohortId] })
-    },
-    onError: (err) => toast.error(getErrorMessage(err, "Failed to create invite code")),
-  })
-
-  const copyLink = (code: string) => {
-    const link = `${window.location.origin}/learn/signup?code=${encodeURIComponent(code)}`
-    void navigator.clipboard.writeText(link)
-    toast.success("Copied student signup link")
-  }
-
-  return (
-    <div className="rounded-xl border border-border bg-muted/20 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-          <Key className="w-3.5 h-3.5 text-primary shrink-0" />
-          <span>Class Invite Link</span>
-        </div>
-        <p className="text-[11px] text-muted-foreground mt-0.5">
-          Students who sign up with this code automatically join this class and its assigned content.
-        </p>
-        {activeStudentCodes.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 mt-2">
-            {activeStudentCodes.map((c) => (
-              <div
-                key={c.id}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-background border border-border text-xs"
-              >
-                <code className="font-mono font-semibold text-foreground">{c.code}</code>
-                <span className="text-[10px] text-muted-foreground">
-                  ({c.used_count}/{c.max_uses})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => copyLink(c.code)}
-                  className="ml-1 inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline cursor-pointer"
-                  title="Copy signup link"
-                >
-                  <Copy className="w-3 h-3" /> Copy link
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-      {canManage && (
-        <button
-          type="button"
-          onClick={() => createMut.mutate()}
-          disabled={createMut.isPending}
-          className="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] border border-primary/40 bg-primary/10 text-primary text-xs font-medium hover:bg-primary/20 transition cursor-pointer disabled:opacity-50"
-        >
-          <Key className="w-3.5 h-3.5" />
-          {createMut.isPending ? "Creating..." : "Generate Class Code"}
-        </button>
-      )}
-    </div>
-  )
-}
+type JudgingSubTab = "rubric" | "judges" | "results" | "tournament"
 
 const WIRE_CARD = "bg-[#231134] text-white border-0 shadow-none rounded-[10px]"
 const WIRE_BTN = "bg-transparent border-[2px] border-[#D7D2CB] rounded-[10px] text-foreground hover:bg-muted/30 transition-colors cursor-pointer"
@@ -882,35 +779,26 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
 
       {tab === "instructors" && (
         <div className="space-y-5">
-          <div className="flex items-center gap-2 flex-wrap">
-            {(!showFinancialsAndLogistics
-              ? ([
-                  { key: "staffing", label: "Staffing" },
-                  { key: "roles", label: "Checklists & Roles" },
-                  { key: "prequiz", label: "Pre-Session Quiz" },
-                  { key: "reviews", label: "Day Reviews" },
-                ] as const)
-              : ([
-                  { key: "staffing", label: "Calls & Staffing" },
-                  { key: "roles", label: "Roles & Checklists" },
-                  { key: "assessment", label: "Assessment Gate" },
-                  { key: "prequiz", label: "Pre-Session Quiz" },
-                  { key: "reviews", label: "Day Reviews" },
-                ] as const)
-            ).map((st) => (
-              <button
-                key={st.key}
-                type="button"
-                onClick={() => setInstructorsSub(st.key)}
-                className={`h-9 px-3.5 rounded-[10px] border-[2px] text-sm font-medium transition-colors cursor-pointer bg-transparent ${instructorsSub === st.key
-                    ? "border-primary text-primary font-semibold"
-                    : "border-[#D7D2CB] text-muted-foreground hover:text-foreground"
-                  }`}
-              >
-                {st.label}
-              </button>
-            ))}
-          </div>
+          <SubNavTabs
+            tabs={
+              !showFinancialsAndLogistics
+                ? ([
+                    { key: "staffing", label: "Staffing" },
+                    { key: "roles", label: "Checklists & Roles" },
+                    { key: "prequiz", label: "Pre-Session Quiz" },
+                    { key: "reviews", label: "Day Reviews" },
+                  ] as const)
+                : ([
+                    { key: "staffing", label: "Calls & Staffing" },
+                    { key: "roles", label: "Roles & Checklists" },
+                    { key: "assessment", label: "Assessment Gate" },
+                    { key: "prequiz", label: "Pre-Session Quiz" },
+                    { key: "reviews", label: "Day Reviews" },
+                  ] as const)
+            }
+            active={instructorsSub}
+            onChange={setInstructorsSub}
+          />
 
           {instructorsSub === "staffing" && (
             useOrgStaffing ? (
@@ -981,25 +869,15 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
 
       {tab === "participants" && (
         <div className="space-y-5">
-          <div className="flex items-center gap-2 flex-wrap">
-            {([
+          <SubNavTabs
+            tabs={[
               { key: "students" as const, label: "Students" },
               ...(hasOrgScope ? [{ key: "observers" as const, label: "Observers" }] : []),
               { key: "teams" as const, label: "Teams" },
-            ]).map((st) => (
-              <button
-                key={st.key}
-                type="button"
-                onClick={() => setParticipantsSub(st.key)}
-                className={`h-9 px-3.5 rounded-[10px] border-[2px] text-sm font-medium transition-colors cursor-pointer bg-transparent ${participantsSub === st.key
-                    ? "border-primary text-primary font-semibold"
-                    : "border-[#D7D2CB] text-muted-foreground hover:text-foreground"
-                  }`}
-              >
-                {st.label}
-              </button>
-            ))}
-          </div>
+            ]}
+            active={participantsSub}
+            onChange={setParticipantsSub}
+          />
 
           {participantsSub === "observers" && hasOrgScope && (
             <OrgObserversSection cohortId={cohort.id} readOnly={isOrgObserver} />
@@ -1019,11 +897,6 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
           {participantsSub === "teams" && <TeamsTab cohortId={cohort.id} cohortName={cohort.name} />}
           {participantsSub === "students" && (
             <div className="space-y-6">
-              <CohortInviteCodeBanner
-                cohortId={cohort.id}
-                cohortName={cohort.name}
-                canManage={canEditCohort}
-              />
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
                   <p className="text-sm font-semibold text-foreground">
@@ -1171,28 +1044,6 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
                                   {r.student_gender}
                                 </span>
                               )}
-                              {showFinancialsAndLogistics && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    setConsentTarget(r)
-                                  }}
-                                  className={`text-xs font-semibold px-2 py-0.5 rounded-full transition-colors cursor-pointer ${r.media_consent_status === "consented"
-                                      ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400 hover:bg-emerald-200"
-                                      : r.media_consent_status === "declined"
-                                        ? "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400 hover:bg-red-200"
-                                        : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground"
-                                    }`}
-                                  title="Click to view details or change Media Consent state"
-                                >
-                                  {r.media_consent_status === "consented"
-                                    ? "Consent: Granted"
-                                    : r.media_consent_status === "declined"
-                                      ? "Consent: Declined"
-                                      : "Consent: Pending"}
-                                </button>
-                              )}
                               {r.ticket_sent ? (
                                 <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400">
                                   Ticket sent
@@ -1209,15 +1060,6 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
                               ) : (
                                 <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">
                                   No onboarding email
-                                </span>
-                              )}
-                              {r.certificate_issued ? (
-                                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">
-                                  Certificate issued
-                                </span>
-                              ) : (
-                                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                                  No certificate
                                 </span>
                               )}
                               {r.status === "cancelled" && (
@@ -1388,25 +1230,16 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
 
       {tab === "judging" && (
         <div className="space-y-5">
-          <div className="flex items-center gap-2 flex-wrap">
-            {([
+          <SubNavTabs
+            tabs={[
               { key: "results", label: "Results & Leaderboard" },
               { key: "rubric", label: "Rubric" },
               { key: "judges", label: "Judges" },
-            ] as const).map((st) => (
-              <button
-                key={st.key}
-                type="button"
-                onClick={() => setJudgingSub(st.key)}
-                className={`h-9 px-3.5 rounded-[10px] border-[2px] text-sm font-medium transition-colors cursor-pointer bg-transparent ${judgingSub === st.key
-                    ? "border-primary text-primary font-semibold"
-                    : "border-[#D7D2CB] text-muted-foreground hover:text-foreground"
-                  }`}
-              >
-                {st.label}
-              </button>
-            ))}
-          </div>
+              { key: "tournament", label: "Tournament" },
+            ] as const}
+            active={judgingSub}
+            onChange={setJudgingSub}
+          />
 
           {judgingSub === "results" && (
             <ResultsTab
@@ -1417,6 +1250,13 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
           )}
           {judgingSub === "rubric" && <RubricTab cohortId={cohort.id} />}
           {judgingSub === "judges" && <JudgesTab cohortId={cohort.id} />}
+          {judgingSub === "tournament" && (
+            <OpsTournamentTab
+              cohortId={cohort.id}
+              cohortName={cohort.name}
+              readOnly={!canEditCohort}
+            />
+          )}
         </div>
       )}
 

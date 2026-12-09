@@ -115,6 +115,7 @@ async def lifespan(app: FastAPI):
         )
         from app.models.website_policy import WebsitePolicy
         from app.models.competitions.hint_station import CohortHintChallenge, CohortHintCard, CohortTeamHintReveal
+        from app.models.competitions.tournament import CohortTournament, CohortTournamentMatch, CohortTournamentGoal
         from app.models.lms.book import LmsBook, LmsBookEdition, LmsBookEnrollment, LmsBookExerciseResponse, LmsBookProgress
         from app.models.scoped_access import ScopedAccessGrant
         from app.models.sessions.cohort import CohortCoordinator
@@ -160,6 +161,9 @@ async def lifespan(app: FastAPI):
                 WebsiteAudienceGroup,
                 WebsiteEstimatorProgram,
                 WebsiteEstimatorEvent,
+                CohortTournament,
+                CohortTournamentMatch,
+                CohortTournamentGoal,
             ):
                 await conn.run_sync(
                     lambda sync_conn, t=_tbl: t.__table__.create(sync_conn, checkfirst=True)
@@ -253,6 +257,7 @@ async def lifespan(app: FastAPI):
             await db.execute(text("ALTER TABLE website_case_studies ADD COLUMN IF NOT EXISTS audience_groups JSONB NOT NULL DEFAULT '[]'::jsonb;"))
             await db.execute(text("ALTER TABLE website_case_studies ADD COLUMN IF NOT EXISTS mapped_program_slug VARCHAR(64);"))
             await db.execute(text("ALTER TABLE website_case_studies ADD COLUMN IF NOT EXISTS default_participants INTEGER;"))
+            await db.execute(text("ALTER TABLE cohort_tournaments ADD COLUMN IF NOT EXISTS excluded_team_ids JSONB NOT NULL DEFAULT '[]'::jsonb;"))
             for _col_ddl in (
                 "reference_code VARCHAR(32)",
                 "request_mode VARCHAR(32)",

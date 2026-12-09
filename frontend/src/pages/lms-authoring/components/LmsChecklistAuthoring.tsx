@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Plus, X, GripVertical, ImagePlus, Users, ExternalLink, Eye, Copy, Rocket } from "lucide-react"
+import { Plus, X, GripVertical, ImagePlus, Users, ExternalLink, Copy, Rocket } from "lucide-react"
 import { EmptyState, Spinner } from "@/components/ui/primitives"
 import { ImageCropModal } from "@/components/ui/ImageCropModal"
 import { ObserverTeamModal } from "@/components/lms/ObserverTeamModal"
@@ -34,7 +34,7 @@ import {
   type LmsProgram, type LmsProgramItem, type LmsProgramItemInput, type LmsProgramItemType,
   type LmsProgramItemLinkLabel,
 } from "@/api/lms_admin"
-import { errorDetail, toDatetimeLocalValue, itemToInput, ITEM_TYPES, TEAM_SCOPABLE_TYPES, ITEM_TYPE_META } from "./LmsChecklistShared"
+import { errorDetail, toDatetimeLocalValue, ITEM_TYPES, TEAM_SCOPABLE_TYPES, ITEM_TYPE_META } from "./LmsChecklistShared"
 
 /** Authoring-side preview for an uploaded guideline video — the same
  * resolve-fresh-on-open posture the Library/training players already use.
@@ -344,42 +344,35 @@ export function CohortOverrideEditor({
           )}
         </div>
       )}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs bg-muted/30 border border-border rounded-xl p-3">
-        <span className="text-muted-foreground flex-1">
-          Test student checklist flows directly or catch up missing items for enrolled students.
-        </span>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => setShowObserverModal(true)}
+          className="h-8 px-2.5 rounded-[10px] border border-border text-xs font-medium text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          title="Try this cohort's checklist as an observer"
+        >
+          Try as Observer
+        </button>
+        {!readOnly && (
           <button
             type="button"
-            onClick={() => setShowObserverModal(true)}
-            className="h-7 px-3 rounded-full border border-indigo-500/30 bg-indigo-500/10 text-xs font-semibold text-indigo-900 dark:text-indigo-200 hover:bg-indigo-500/20 transition-colors cursor-pointer inline-flex items-center gap-1.5"
-            title="Try this cohort's checklist as an observer"
+            onClick={() => setShowImportModal(true)}
+            className="h-8 px-2.5 rounded-[10px] border border-border text-xs font-medium text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            title="Import items from another cohort or program template"
           >
-            <Eye className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-            Try as Observer
+            Import Items
           </button>
-          {!readOnly && (
-            <button
-              type="button"
-              onClick={() => setShowImportModal(true)}
-              className="h-7 px-3 rounded-full border border-border bg-card text-xs font-semibold text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
-              title="Import items from another cohort or program template"
-            >
-              <Copy className="w-3.5 h-3.5 text-primary" />
-              Import Items
-            </button>
-          )}
-          {isStaff && !readOnly && !hideResync && (
-            <button
-              type="button"
-              onClick={() => resyncMutation.mutate()}
-              disabled={resyncMutation.isPending}
-              className="h-7 px-3 rounded-full border border-border text-xs font-medium text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors disabled:opacity-50 cursor-pointer"
-            >
-              {resyncMutation.isPending ? "Resyncing…" : "Resync students"}
-            </button>
-          )}
-        </div>
+        )}
+        {isStaff && !readOnly && !hideResync && (
+          <button
+            type="button"
+            onClick={() => resyncMutation.mutate()}
+            disabled={resyncMutation.isPending}
+            className="h-8 px-2.5 rounded-[10px] border border-border text-xs font-medium text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors disabled:opacity-50 cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            {resyncMutation.isPending ? "Resyncing…" : "Resync students"}
+          </button>
+        )}
       </div>
       <ObserverTeamModal
         cohortId={cohortId}
@@ -514,44 +507,19 @@ export function ChecklistItemsEditor({
 
   const [previewItem, setPreviewItem] = useState<LmsProgramItem | null>(null)
 
-  const [gatingAll, setGatingAll] = useState(false)
-  const gateEverything = async () => {
-    setGatingAll(true)
-    try {
-      for (const item of items) {
-        if (!item.gated) await onUpdate(item.id, { ...itemToInput(item), gated: true })
-      }
-    } finally {
-      setGatingAll(false)
-    }
-  }
-
   return (
     <div className="flex flex-col gap-2">
-      {!readOnly && (
+      {!readOnly && onImportItems && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {onImportItems && (
-            <button
-              type="button"
-              onClick={onImportItems}
-              className="h-7 px-3 rounded-full border border-border bg-card text-xs font-semibold text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
-              title="Import items from another cohort or program template"
-            >
-              <Copy size={12} className="text-primary" />
-              Import Items
-            </button>
-          )}
-          {items.length > 1 && (
-            <div className="ml-auto">
-              <button
-                onClick={() => void gateEverything()}
-                disabled={gatingAll || items.every((i) => i.gated)}
-                className="h-7 px-3 rounded-full border border-dashed border-border text-xs font-medium text-muted-foreground hover:border-primary/50 hover:text-foreground transition-colors disabled:opacity-50 cursor-pointer"
-              >
-                {gatingAll ? "Gating…" : "Gate everything in order"}
-              </button>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={onImportItems}
+            className="h-7 px-3 rounded-full border border-border bg-card text-xs font-semibold text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
+            title="Import items from another cohort or program template"
+          >
+            <Copy size={12} className="text-primary" />
+            Import Items
+          </button>
         </div>
       )}
 

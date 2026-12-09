@@ -208,6 +208,7 @@ async def _engine():
         await conn.execute(text("ALTER TABLE contacts ADD COLUMN IF NOT EXISTS billing_address TEXT;"))
         await conn.execute(text("ALTER TABLE contacts ADD COLUMN IF NOT EXISTS client_deleted_at TIMESTAMPTZ;"))
         await conn.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS trn VARCHAR(32);"))
+        await conn.execute(text("ALTER TABLE cohort_tournaments ADD COLUMN IF NOT EXISTS excluded_team_ids JSONB NOT NULL DEFAULT '[]'::jsonb;"))
         await conn.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS billing_address TEXT;"))
         await conn.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS billing_email VARCHAR(255);"))
         await conn.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS billing_phone VARCHAR(64);"))

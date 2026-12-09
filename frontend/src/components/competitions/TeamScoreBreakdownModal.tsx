@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Clock, MessageSquare, User } from "lucide-react"
+import { Clock, MessageSquare, Trophy, User } from "lucide-react"
 import { getTeamScoreBreakdownApi, type TeamScoreBreakdown } from "@/api/competitions"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/primitives"
@@ -57,6 +57,14 @@ export function TeamScoreBreakdownModal({ cohortId, teamId, open, onClose }: Tea
                     <div className="text-[10px] uppercase font-bold text-foreground">Operations</div>
                     <div className="text-base font-bold text-foreground tabular-nums">
                       {breakdown.ops_score ?? "—"}
+                    </div>
+                  </div>
+                )}
+                {(breakdown.tournament_points ?? 0) !== 0 && (
+                  <div className="p-2.5 rounded-[10px] bg-primary/10 border border-primary/25 text-center min-w-[70px]">
+                    <div className="text-[10px] uppercase font-bold text-primary">Tournament</div>
+                    <div className="text-base font-bold text-primary tabular-nums">
+                      +{breakdown.tournament_points}
                     </div>
                   </div>
                 )}
@@ -192,6 +200,37 @@ export function TeamScoreBreakdownModal({ cohortId, teamId, open, onClose }: Tea
                     Operations note: {breakdown.ops_criterion_notes}
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* Tournament Standing Bonus Points */}
+            {(breakdown.tournament_breakdown ?? []).length > 0 && (
+              <div className="p-4 rounded-[10px] bg-muted/20 border border-border space-y-2.5 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                    <Trophy size={14} className="text-primary" />
+                    <span>Tournament Points</span>
+                  </span>
+                  <span className="font-bold tabular-nums text-primary">
+                    +{breakdown.tournament_points ?? 0}
+                  </span>
+                </div>
+                <div className="border border-border rounded-[10px] overflow-hidden bg-card divide-y divide-border">
+                  {(breakdown.tournament_breakdown ?? []).map((tb) => (
+                    <div
+                      key={tb.tournament_id}
+                      className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-semibold text-foreground">{tb.tournament_name}</span>
+                        <span className="px-2 py-0.5 rounded-[10px] bg-muted text-muted-foreground font-semibold tabular-nums">
+                          Rank #{tb.rank}
+                        </span>
+                      </div>
+                      <span className="font-bold tabular-nums text-primary">+{tb.points} pts</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
