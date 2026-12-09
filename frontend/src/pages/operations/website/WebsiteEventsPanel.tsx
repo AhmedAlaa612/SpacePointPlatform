@@ -1418,7 +1418,7 @@ export function EventEditorModal({
 
             {/* Timeline */}
             <div className="space-y-3 border-t border-border pt-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Section 6: Timeline / Important Dates
                 </h4>
@@ -1435,6 +1435,25 @@ export function EventEditorModal({
                   <Plus className="h-3.5 w-3.5" /> Add Milestone
                 </button>
               </div>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Timeline timezone
+                </span>
+                <select
+                  value={form.timeline_timezone || DEFAULT_EVENT_TIMEZONE}
+                  onChange={(e) => set("timeline_timezone", e.target.value)}
+                  className={`${inputCls} max-w-md`}
+                >
+                  {EVENT_TIMEZONE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-xs text-muted-foreground">
+                  Visitors see this timezone under the timeline. Defaults to UAE time.
+                </span>
+              </label>
               {(form.timeline || []).map((row, idx) => {
                 const updateRow = (patch: Partial<EventTimelineRow>) => {
                   const next = [...(form.timeline || [])]
@@ -1447,7 +1466,7 @@ export function EventEditorModal({
                     className="rounded-xl border border-border bg-background/40 p-3 space-y-3"
                   >
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-                      <label className="md:col-span-3 space-y-1">
+                      <label className="md:col-span-4 space-y-1">
                         <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                           Date
                         </span>
@@ -1458,7 +1477,7 @@ export function EventEditorModal({
                           className={inputCls}
                         />
                       </label>
-                      <label className="md:col-span-2 space-y-1">
+                      <label className="md:col-span-3 space-y-1">
                         <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                           Start time
                         </span>
@@ -1466,10 +1485,10 @@ export function EventEditorModal({
                           type="time"
                           value={row.start_time || ""}
                           onChange={(e) => updateRow({ start_time: e.target.value })}
-                          className={inputCls}
+                          className={`${inputCls} min-w-[8.5rem]`}
                         />
                       </label>
-                      <label className="md:col-span-2 space-y-1">
+                      <label className="md:col-span-3 space-y-1">
                         <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                           End time
                         </span>
@@ -1477,21 +1496,10 @@ export function EventEditorModal({
                           type="time"
                           value={row.end_time || ""}
                           onChange={(e) => updateRow({ end_time: e.target.value })}
-                          className={inputCls}
+                          className={`${inputCls} min-w-[8.5rem]`}
                         />
                       </label>
-                      <label className="md:col-span-4 space-y-1">
-                        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                          Location (optional)
-                        </span>
-                        <input
-                          value={row.location || ""}
-                          onChange={(e) => updateRow({ location: e.target.value })}
-                          placeholder="e.g. Abu Dhabi University Auditorium"
-                          className={inputCls}
-                        />
-                      </label>
-                      <div className="md:col-span-1 flex items-end justify-end pb-1">
+                      <div className="md:col-span-2 flex items-end justify-end pb-1">
                         <button
                           type="button"
                           onClick={() =>
@@ -1506,39 +1514,33 @@ export function EventEditorModal({
                         </button>
                       </div>
                     </div>
-                    <label className="block space-y-1">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        Milestone
-                      </span>
-                      <input
-                        value={row.milestone || ""}
-                        onChange={(e) => updateRow({ milestone: e.target.value })}
-                        placeholder="Milestone description"
-                        className={inputCls}
-                      />
-                    </label>
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+                      <label className="md:col-span-4 space-y-1">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          Location (optional)
+                        </span>
+                        <input
+                          value={row.location || ""}
+                          onChange={(e) => updateRow({ location: e.target.value })}
+                          placeholder="e.g. Abu Dhabi University Auditorium"
+                          className={inputCls}
+                        />
+                      </label>
+                      <label className="md:col-span-8 space-y-1">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          Milestone
+                        </span>
+                        <input
+                          value={row.milestone || ""}
+                          onChange={(e) => updateRow({ milestone: e.target.value })}
+                          placeholder="Milestone description"
+                          className={inputCls}
+                        />
+                      </label>
+                    </div>
                   </div>
                 )
               })}
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Timeline timezone
-                </span>
-                <select
-                  value={form.timeline_timezone || DEFAULT_EVENT_TIMEZONE}
-                  onChange={(e) => set("timeline_timezone", e.target.value)}
-                  className={inputCls}
-                >
-                  {EVENT_TIMEZONE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-xs text-muted-foreground">
-                  Visitors see this timezone under the timeline. Defaults to UAE time.
-                </span>
-              </label>
               <InputField
                 label="Timeline Footnote"
                 value={form.timeline_note || ""}

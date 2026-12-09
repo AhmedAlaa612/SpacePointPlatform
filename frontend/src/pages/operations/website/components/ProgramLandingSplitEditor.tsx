@@ -1683,7 +1683,7 @@ export function ProgramLandingSplitEditor({
                             )
                           }
                           title="Start time (optional)"
-                          className="sm:col-span-2 h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
+                          className="sm:col-span-3 h-8 min-w-[8.5rem] rounded-[10px] border border-border bg-background px-2.5 text-xs"
                         />
                         <input
                           type="time"
@@ -1695,8 +1695,19 @@ export function ProgramLandingSplitEditor({
                             )
                           }
                           title="End time (optional)"
-                          className="sm:col-span-2 h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
+                          className="sm:col-span-3 h-8 min-w-[8.5rem] rounded-[10px] border border-border bg-background px-2.5 text-xs"
                         />
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => setTimeline((p) => p.filter((_, idx) => idx !== i))}
+                            className="sm:col-span-2 p-1 text-muted-foreground hover:text-rose-500 cursor-pointer sm:justify-self-end"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
                         <input
                           type="text"
                           disabled={readOnly}
@@ -1707,28 +1718,19 @@ export function ProgramLandingSplitEditor({
                             )
                           }
                           placeholder="Location (optional)"
-                          className="sm:col-span-3 h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
+                          className="sm:col-span-4 h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
                         />
-                        {!readOnly && (
-                          <button
-                            type="button"
-                            onClick={() => setTimeline((p) => p.filter((_, idx) => idx !== i))}
-                            className="sm:col-span-1 p-1 text-muted-foreground hover:text-rose-500 cursor-pointer"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        )}
+                        <input
+                          type="text"
+                          disabled={readOnly}
+                          value={t.milestone}
+                          onChange={(e) =>
+                            setTimeline((p) => p.map((x, idx) => (idx === i ? { ...x, milestone: e.target.value } : x)))
+                          }
+                          placeholder="Milestone description"
+                          className="sm:col-span-8 h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
+                        />
                       </div>
-                      <input
-                        type="text"
-                        disabled={readOnly}
-                        value={t.milestone}
-                        onChange={(e) =>
-                          setTimeline((p) => p.map((x, idx) => (idx === i ? { ...x, milestone: e.target.value } : x)))
-                        }
-                        placeholder="Milestone description"
-                        className="w-full h-8 rounded-[10px] border border-border bg-background px-2.5 text-xs"
-                      />
                     </div>
                   ))}
                   <label className="flex flex-col gap-1 pt-1">
