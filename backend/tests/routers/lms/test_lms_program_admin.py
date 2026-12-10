@@ -909,3 +909,45 @@ async def test_import_cohort_override_items_from_another_cohort(db, client):
     assert [i["title"] for i in override["items"]] == ["Cohort Custom A", "Cohort Custom B"]
 
 
+@pytest.mark.asyncio
+async def test_try_as_observer_switches_staff_participant_assignment_to_observer(db, client):
+    from app.models.lms.program import LmsProgramAssignment
+
+    ops = await _user(db)
+    program = await _program(db)
+    cohort = await _cohort(db, program)
+    await db.commit()
+
+    lms_prog_resp = await client.post(
+        "/lms/admin/programs", headers=_headers(ops), json={"program_id": str(program.id), "name": "Base"},
+    )
+    lms_program_id = lms_prog_resp.json()["id"]
+    await client.post(
+        f"/lms/admin/programs/{lms_program_id}/items", headers=_headers(ops),
+        json={"item_type": "manual", "title": "Step 1"},
+    )
+
+    # Simulate an existing participant assignment on the staff user
+    existing = LmsProgramAssignment(
+        id=uuid.uuid4(),
+        user_id=ops.id,
+        lms_program_id=uuid.UUID(lms_program_id),
+        cohort_id=cohort.id,
+        mode="participant",
+    )
+    db.add(existing)
+    await db.commit()
+
+    resp = await client.post(
+        f"/lms/admin/cohorts/{cohort.id}/try-as-observer",
+        headers=_headers(ops),
+        json={"team_action": "create", "team_name": "Obs Team Alpha"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["assignment_id"] == str(existing.id)
+    assert resp.json()["team_id"] is not None
+
+    await db.refresh(existing)
+    assert existing.mode == "observer"
+
+

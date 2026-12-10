@@ -103,7 +103,7 @@ class LmsProgramItem(Base):
     owner_type = Column(String(16), nullable=False)
     owner_id = Column(UUID(as_uuid=True), nullable=False)
     position = Column(Integer, nullable=False)
-    # course|mission_run|external_link|submission|pdf|manual|session|quiz|team_setup|checkpoint|arcade_game|book
+    # course|mission_run|external_link|submission|pdf|manual|session|quiz|team_setup|checkpoint|arcade_game|book|mission_summary
     item_type = Column(String(16), nullable=False)
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
@@ -187,6 +187,13 @@ class LmsProgramItem(Base):
     # item. NULL means unlimited (default). Enforced on student create/join
     # only; ops admin add bypasses. team_setup-only, validated in service.
     max_team_size = Column(Integer, nullable=True)
+    # Mission summary (2026-12) — the hard word cap for a `mission_summary`
+    # item's judge-facing brief. NULL means "use the service default"
+    # (DEFAULT_MISSION_SUMMARY_MAX_WORDS, 100), same NULL-means-default
+    # posture `max_team_size` uses, so a cohort item authored before this
+    # existed (or created without touching the field) is still capped.
+    # mission_summary-only, validated in service (10–1000).
+    mission_summary_max_words = Column(Integer, nullable=True)
     # A `session` item's own typed fields — always self-contained, never a
     # live FK to the Sessions domain's `Session` table: a program-level
     # checklist can span many cohorts with different session dates, so a

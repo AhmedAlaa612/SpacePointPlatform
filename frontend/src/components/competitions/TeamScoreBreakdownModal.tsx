@@ -41,6 +41,12 @@ export function TeamScoreBreakdownModal({ cohortId, teamId, open, onClose }: Tea
               <DialogTitle className="text-xl font-bold font-display text-foreground">
                 {breakdown?.team_name ?? "Team Evaluation Breakdown"}
               </DialogTitle>
+              {breakdown?.mission_name && breakdown.mission_name.trim() && breakdown.mission_name.trim() !== breakdown.team_name && (
+                <p className="text-sm font-semibold text-primary mt-0.5">{breakdown.mission_name}</p>
+              )}
+              {breakdown?.mission_summary && (
+                <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap max-w-xl">{breakdown.mission_summary}</p>
+              )}
             </div>
 
             {/* Score summary cards */}

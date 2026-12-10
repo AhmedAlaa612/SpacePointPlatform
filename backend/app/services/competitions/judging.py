@@ -575,6 +575,8 @@ async def leaderboard(db: AsyncSession, *, cohort_id: uuid.UUID, mode: str = "pa
         out.append({
             "team_id": team.id,
             "team_name": team.name,
+            "mission_name": getattr(team, "mission_name", None),
+            "mission_summary": getattr(team, "mission_summary", None),
             "score": final_score,
             "raw_judge_score": raw_judge_score,
             "z_score": avg_z,
@@ -779,6 +781,8 @@ async def get_team_score_breakdown(
     return {
         "team_id": team.id,
         "team_name": team.name,
+        "mission_name": getattr(team, "mission_name", None),
+        "mission_summary": getattr(team, "mission_summary", None),
         "cohort_id": cohort_id,
         "status": "scored" if (judge_totals or ops_scores or t_pts != 0.0) else "unscored",
         "qualification": team.qualification,

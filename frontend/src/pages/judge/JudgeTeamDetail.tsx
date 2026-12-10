@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, ChevronDown, ChevronRight, ExternalLink, Lightbulb, Lock } from "lucide-react"
+import { ArrowLeft, ChevronDown, ChevronRight, ExternalLink, Lightbulb, Lock, Megaphone } from "lucide-react"
 import { Link, useParams } from "@tanstack/react-router"
 import { getMyJudgeTeamApi, getMyJudgeTeamMissionRunDetailApi, submitMyJudgeScoreApi, type CompetitionMissionRun } from "@/api/competitions"
 import { getTeamHintSummaryApi } from "@/api/hint_station"
@@ -216,10 +216,18 @@ export default function JudgeTeamDetail() {
 
   const isOrgSurface =
     typeof window !== "undefined" && window.location.pathname.startsWith("/organization")
+  const urlParams =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null
+  const backCohortId = urlParams?.get("cohort") || detail.team.cohort_id || undefined
+  const backMode = urlParams?.get("mode") || undefined
   return (
     <div className="flex flex-col gap-5 max-w-2xl lg:max-w-none">
       <Link
         to={isOrgSurface ? "/organization/judging" : "/judge"}
+        search={{
+          ...(backCohortId ? { cohort: backCohortId } : {}),
+          ...(backMode ? { mode: backMode } : {}),
+        } as never}
         className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
       >
         <ArrowLeft size={14} /> Teams
@@ -234,6 +242,25 @@ export default function JudgeTeamDetail() {
             Final submission locked{detail.locked_at ? ` on ${formatSubmittedAt(detail.locked_at)}` : ""}.
           </span>
         </div>
+      )}
+
+      {/* Mission identity (2026-12) — the team's own mission name (only when
+          it differs from the team name, so a team that simply IS its mission
+          doesn't repeat itself) and the short brief, read before scoring. */}
+      {(detail.team.mission_name || detail.team.mission_summary) && (
+        <section className="flex flex-col gap-2 rounded-[10px] border border-border bg-card p-4">
+          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.06em] text-primary">
+            <Megaphone size={14} /> Mission
+          </div>
+          {detail.team.mission_name && detail.team.mission_name.trim() && detail.team.mission_name.trim() !== detail.team.name && (
+            <h2 className="text-xl font-bold text-foreground">{detail.team.mission_name}</h2>
+          )}
+          {detail.team.mission_summary ? (
+            <p className="text-base text-foreground whitespace-pre-wrap">{detail.team.mission_summary}</p>
+          ) : (
+            <p className="text-sm text-muted-foreground">No mission summary submitted yet.</p>
+          )}
+        </section>
       )}
 
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start">
@@ -365,29 +392,42 @@ export default function JudgeTeamDetail() {
 
       {hintSummary && (
         <section className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-              <Lightbulb size={18} className="text-amber-500" />
-              <span>Hint Station Assistance</span>
+              <Lightbulb size={18} className="text-muted-foreground" />
+              <span>Hints Deduction</span>
             </h2>
-            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
-              {hintSummary.hints_used} {hintSummary.hints_used === 1 ? "hint" : "hints"} • -{hintSummary.total_points_deducted} pts
-            </span>
+            <div className="flex items-center gap-2 tabular-nums">
+              <span
+                className={`text-xs font-semibold px-2.5 py-1 rounded-[10px] border ${
+                  hintSummary.hints_used > 0
+                    ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25"
+                    : "border-border text-muted-foreground"
+                }`}
+              >
+                {hintSummary.hints_used} {hintSummary.hints_used === 1 ? "hint" : "hints"}
+              </span>
+              {hintSummary.total_points_deducted > 0 && (
+                <span className="text-xs font-bold px-2.5 py-1 rounded-[10px] bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/25">
+                  -{hintSummary.total_points_deducted} pts
+                </span>
+              )}
+            </div>
           </div>
 
           {hintSummary.reveals.length === 0 ? (
-            <p className="text-sm text-muted-foreground p-3 rounded-xl border border-border bg-card">
-              No hints unlocked by this team during the onsite challenges.
+            <p className="text-sm text-muted-foreground p-3 rounded-[10px] border border-border bg-card">
+              No hints used.
             </p>
           ) : (
-            <div className="flex flex-col gap-2 p-3 rounded-xl border border-border bg-card">
+            <div className="flex flex-col gap-2 p-3 rounded-[10px] border border-border bg-card">
               {hintSummary.reveals.map((rev) => (
                 <div
                   key={rev.id}
                   className="flex items-center justify-between gap-2 text-sm py-1.5 border-b border-border/60 last:border-0"
                 >
                   <div className="flex flex-col min-w-0">
-                    <span className="font-semibold text-foreground truncate">
+                    <span className="font-semibold text-foreground">
                       {rev.challenge_title} — {rev.level_label}
                     </span>
                     <span className="text-xs text-muted-foreground">

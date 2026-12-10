@@ -1,5 +1,5 @@
 import { isAxiosError } from "axios"
-import { BookOpen, Rocket, Link2, Upload, FileText, ClipboardCheck, Calendar, HelpCircle, Users, Flag, Gamepad2 } from "lucide-react"
+import { BookOpen, Rocket, Link2, Upload, FileText, ClipboardCheck, Calendar, HelpCircle, Users, Flag, Gamepad2, Megaphone } from "lucide-react"
 import { MISSION_STEP_KEYS, type LmsProgramItem, type LmsProgramItemInput, type LmsProgramItemType } from "@/api/lms_admin"
 
 export function errorDetail(err: unknown, fallback: string): string {
@@ -40,6 +40,7 @@ export function itemToInput(item: LmsProgramItem): LmsProgramItemInput {
     mission_step_key: item.mission_step_key, gated: item.gated, guideline_kind: item.guideline_kind,
     guideline_url: item.guideline_url, checkpoint_label: item.checkpoint_label,
     max_team_size: item.max_team_size,
+    mission_summary_max_words: item.mission_summary_max_words ?? null,
     arcade_game_id: item.arcade_game_id, arcade_game_mode: item.arcade_game_mode,
     book_id: item.book_id ?? null,
     book_edition_id: item.book_edition_id ?? null,
@@ -62,6 +63,7 @@ export const ITEM_TYPES: { value: LmsProgramItemType; label: string; icon: typeo
   { value: "session", label: "Session", icon: Calendar },
   { value: "quiz", label: "Quiz", icon: HelpCircle },
   { value: "team_setup", label: "Team setup", icon: Users },
+  { value: "mission_summary", label: "Mission summary", icon: Megaphone },
   { value: "checkpoint", label: "Checkpoint", icon: Flag },
 ]
 
@@ -69,8 +71,13 @@ export const ITEM_TYPES: { value: LmsProgramItemType; label: string; icon: typeo
 // deliverable can be shared as one team-wide submission, and (Phase 2,
 // 2026-09) a mission_run can be a team run sharing one MissionAttempt —
 // course/pdf/session stay individual on purpose (see that rule's own
-// comment for why).
+// comment for why). `mission_summary` is always team-scoped (2026-12) and
+// never offers the choice, so it isn't a member here — see ALWAYS_TEAM_TYPES.
 export const TEAM_SCOPABLE_TYPES = new Set<LmsProgramItemType>(["submission", "external_link", "manual", "mission_run"])
+
+/** Item types with no individual variant at all — authoring forces
+ * scope="team" and hides the scope picker (see validate_item_payload). */
+export const ALWAYS_TEAM_TYPES = new Set<LmsProgramItemType>(["team_setup", "checkpoint", "mission_summary"])
 
 export const ITEM_TYPE_META: Record<LmsProgramItemType, { label: string; icon: typeof BookOpen }> = Object.fromEntries(
   ITEM_TYPES.map((t) => [t.value, { label: t.label, icon: t.icon }]),

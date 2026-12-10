@@ -4,7 +4,7 @@ import { Link, useParams } from "@tanstack/react-router"
 import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
-import { ArrowLeft, ArrowUpRight, Award, Copy, Download, Eye, FileText, Mail, MessageSquare, Plus, RefreshCw, Search, Trash2, Trophy, Upload, UserPlus, UserMinus, Pencil, X, Check, RotateCcw } from "lucide-react"
+import { ArrowLeft, ArrowUpRight, Award, Copy, Download, Eye, FileText, Mail, Megaphone, MessageSquare, Plus, RefreshCw, Search, Trash2, Trophy, Upload, UserPlus, UserMinus, Pencil, X, Check, RotateCcw } from "lucide-react"
 import { getCohortApi, getCohortsApi } from "@/api/sessions/cohorts"
 import type { Cohort } from "@/types/sessions"
 import { searchStaffApi, listCohortInviteCodesApi, type StaffOption } from "@/api/lms_admin"
@@ -26,10 +26,11 @@ import {
   confirmCohortRegistrationImportApi,
   getCohortRegistrationImportBatchStatusApi,
   getCohortJudgesApi, getCohortLeaderboardApi, getCohortPublicationApi, getCohortTeamsApi, getCohortTeamsPagedApi, getCohortRubricApi,
+  getCohortAdvanceOptionsApi,
   previewCohortRegistrationImportApi, searchAssignableStudentsApi,
   inviteCohortJudgeApi, putCohortRubricApi, registerAndAddTeamMemberApi, addExistingTeamMemberApi,
   removeTeamMemberApi, renameTeamApi, resendJudgeOnboardingEmailApi, revokeCohortJudgeApi, unpublishCohortResultsApi,
-  resetObserverTeamApi, regenerateTeamCodeApi,
+  resetObserverTeamApi, regenerateTeamCodeApi, updateTeamMissionSummaryApi,
   type CompetitionAssignStudentsResult, type CompetitionImportPreviewRow, type CompetitionImportResult,
   type CompetitionJudgeProgress,
   type CompetitionLeaderboardRow, type CompetitionPublication, type CompetitionRubric, type CompetitionTeam,
@@ -1287,6 +1288,12 @@ function TeamCard({ team, cohortId, onChanged }: { team: CompetitionTeam; cohort
   const toast = useToast()
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState(team.name)
+  // Ops-side mission identity edit (2026-12) — sits next to rename, but is
+  // deliberately allowed after the student deadline and after the team's
+  // final lock (see the backend service's own docstring).
+  const [editingMission, setEditingMission] = useState(false)
+  const [missionNameValue, setMissionNameValue] = useState(team.mission_name ?? "")
+  const [missionSummaryValue, setMissionSummaryValue] = useState(team.mission_summary ?? "")
   const [adding, setAdding] = useState(false)
   const [addMode, setAddMode] = useState<"pick" | "new">("pick")
   const [studentSearch, setStudentSearch] = useState("")
@@ -1327,6 +1334,18 @@ function TeamCard({ team, cohortId, onChanged }: { team: CompetitionTeam; cohort
     mutationFn: () => renameTeamApi(team.id, name.trim()),
     onSuccess: () => { setRenaming(false); onChanged() },
     onError: (e: any) => toast.error(getErrorMessage(e, "Failed to rename team")),
+  })
+  const missionMutation = useMutation({
+    mutationFn: () => updateTeamMissionSummaryApi(team.id, {
+      mission_name: missionNameValue.trim(),
+      summary: missionSummaryValue.trim(),
+    }),
+    onSuccess: () => {
+      setEditingMission(false)
+      onChanged()
+      toast.success("Mission title & summary updated")
+    },
+    onError: (e: any) => toast.error(getErrorMessage(e, "Failed to update mission summary")),
   })
   const deleteMutation = useMutation({
     mutationFn: () => deleteTeamApi(team.id),
@@ -1451,6 +1470,65 @@ function TeamCard({ team, cohortId, onChanged }: { team: CompetitionTeam; cohort
           </>
         )}
       </div>
+
+      {/* Mission identity (2026-12) — the judge-facing name + brief, editable
+          by ops at any time (including after the student deadline and after
+          the team's final lock). */}
+      {editingMission ? (
+        <div className="flex flex-col gap-2 p-2.5 rounded-[10px] border border-primary/30 bg-primary/5">
+          <input
+            value={missionNameValue}
+            onChange={(e) => setMissionNameValue(e.target.value)}
+            maxLength={150}
+            placeholder="Mission title"
+            className="h-9 px-3 border border-border bg-card text-foreground rounded-[10px] text-sm focus:outline-none focus:border-primary"
+          />
+          <textarea
+            value={missionSummaryValue}
+            onChange={(e) => setMissionSummaryValue(e.target.value)}
+            rows={4}
+            placeholder="Mission summary for judges"
+            className="px-3 py-2 border border-border bg-card text-foreground rounded-[10px] text-sm resize-y focus:outline-none focus:border-primary"
+          />
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => missionMutation.mutate()}
+              disabled={missionMutation.isPending}
+              className="h-8 px-3 bg-primary text-primary-foreground rounded-[10px] text-xs font-medium hover:opacity-90 transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {missionMutation.isPending ? "Saving…" : "Save mission"}
+            </button>
+            <button
+              onClick={() => {
+                setEditingMission(false)
+                setMissionNameValue(team.mission_name ?? "")
+                setMissionSummaryValue(team.mission_summary ?? "")
+              }}
+              className="h-8 px-3 border border-border rounded-[10px] text-xs font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            {team.mission_name && team.mission_name.trim() && team.mission_name.trim() !== team.name && (
+              <p className="text-xs font-semibold text-primary">{team.mission_name}</p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {team.mission_summary ? team.mission_summary : "No mission summary yet."}
+            </p>
+          </div>
+          <button
+            onClick={() => setEditingMission(true)}
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
+            title="Edit mission title & summary"
+          >
+            <Megaphone size={14} />
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-col gap-1.5">
         {team.member_names.map((memberFullName, i) => (
@@ -2156,6 +2234,10 @@ export function ResultsTab({
   const [sendTicketOnAdvance, setSendTicketOnAdvance] = useState(true)
   const [sendWelcomeOnAdvance, setSendWelcomeOnAdvance] = useState(true)
   const [attachExcuseOnAdvance, setAttachExcuseOnAdvance] = useState(false)
+  // Mission carry-over (2026-12) — opt-in, and only visible when the
+  // source cohort actually has a mission_summary step (see the
+  // advance-options query below).
+  const [copyMissionOnAdvance, setCopyMissionOnAdvance] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [exportingDetailed, setExportingDetailed] = useState(false)
 
@@ -2169,6 +2251,13 @@ export function ResultsTab({
     queryFn: () => getCohortsApi(programId),
   })
   const advanceTargets = siblingCohorts.filter((c) => c.id !== cohortId)
+
+  const { data: advanceOptions } = useQuery({
+    queryKey: ["competitions-advance-options", cohortId],
+    queryFn: () => getCohortAdvanceOptionsApi(cohortId),
+    enabled: !!cohortId,
+  })
+  const hasMissionSummaryStep = advanceOptions?.has_mission_summary_step ?? false
 
   const { data: publication } = useQuery<CompetitionPublication>({
     queryKey: ["competitions-publication", cohortId],
@@ -2214,6 +2303,7 @@ export function ResultsTab({
       excuse_letter_mode: advanceOpts?.mode || "team",
       excuse_letter_overrides: advanceOpts?.overrides,
       save_letter_config_as_default: advanceOpts?.saveAsDefault,
+      copy_mission_summary: copyMissionOnAdvance,
     }),
     onSuccess: (results) => {
       const targetName = advanceTargets.find((c) => c.id === toCohortId)?.name ?? "the next stage"
@@ -2223,6 +2313,7 @@ export function ResultsTab({
       setSendTicketOnAdvance(true)
       setSendWelcomeOnAdvance(true)
       setAttachExcuseOnAdvance(false)
+      setCopyMissionOnAdvance(false)
       setAdvanceExcuseModalOpen(false)
     },
     onError: (e: any) => toast.error(getErrorMessage(e, "Failed to advance teams")),
@@ -2415,6 +2506,18 @@ export function ResultsTab({
               Attach Excuse Letter
             </label>
           )}
+          {toCohortId && hasMissionSummaryStep && (
+            <label
+              className="flex items-center gap-2 text-sm text-foreground cursor-pointer select-none"
+              title="Copy each team's mission title and summary onto its team in the next stage"
+            >
+              <input
+                type="checkbox" checked={copyMissionOnAdvance}
+                onChange={(e) => setCopyMissionOnAdvance(e.target.checked)}
+              />
+              Carry over mission title &amp; summary
+            </label>
+          )}
           <button
             type="button"
             onClick={handleAdvanceClick}
@@ -2592,6 +2695,11 @@ function LeaderboardTable({
                     </span>
                   )}
                 </div>
+                {r.mission_name && r.mission_name.trim() && r.mission_name.trim() !== r.team_name && (
+                  <p className="text-xs text-muted-foreground mt-0.5 max-w-[260px]" title={r.mission_summary ?? undefined}>
+                    {r.mission_name}
+                  </p>
+                )}
               </td>
               {/* Final Score */}
               <td className="py-2 pr-3 tabular-nums align-top">

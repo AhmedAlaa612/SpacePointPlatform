@@ -1,6 +1,6 @@
 import {
   BatteryCharging, BookOpen, Calendar, Cpu, FileText, Flag, HelpCircle, Image, Layout, Link2, Lock, Rocket, Scale, Target, Upload,
-  ClipboardCheck, ClipboardList, Users, Gamepad2, type LucideIcon,
+  ClipboardCheck, ClipboardList, Users, Gamepad2, Megaphone, type LucideIcon,
 } from "lucide-react";
 import type { LmsProgramChecklistItem } from "@/api/lms";
 import type { CheckpointTimingWindowInfo, SubmissionWindowItem } from "@/api/competitions";
@@ -120,7 +120,7 @@ export const STEP_ICON: Record<MissionStepKey, LucideIcon> = {
 const ITEM_TYPE_ICON: Record<LmsProgramChecklistItem["item_type"], LucideIcon> = {
   course: BookOpen, mission_run: Rocket, external_link: Link2, submission: Upload,
   pdf: FileText, manual: ClipboardCheck, session: Calendar, quiz: HelpCircle, team_setup: Users,
-  checkpoint: Flag, arcade_game: Gamepad2, book: BookOpen,
+  checkpoint: Flag, arcade_game: Gamepad2, book: BookOpen, mission_summary: Megaphone,
 };
 
 /** Locked tiles always render `lock` regardless of type (README: "locked

@@ -72,6 +72,7 @@ def _populate_scores_summary_sheet(sheet: Worksheet, board: list[dict], ops_crit
     sheet.append([
         "Rank",
         "Team",
+        "Mission Name",
         *judge_names,
         "Judges Avg",
         *ops_headers,
@@ -101,6 +102,7 @@ def _populate_scores_summary_sheet(sheet: Worksheet, board: list[dict], ops_crit
         sheet.append([
             row["rank"],
             row["team_name"],
+            row.get("mission_name") or "",
             *[by_judge.get(name, "") for name in judge_names],
             row["raw_judge_score"] if row.get("raw_judge_score") is not None else "",
             *ops_vals,
@@ -117,8 +119,23 @@ def _populate_scores_summary_sheet(sheet: Worksheet, board: list[dict], ops_crit
     _autosize(sheet)
 
 
+async def _populate_missions_sheet(db: AsyncSession, sheet: Worksheet, cohort_id: uuid.UUID) -> None:
+    """One row per team: the judge-facing mission identity (2026-12).
+
+    Its own sheet rather than columns on `Submissions`: a 100-word brief
+    repeated on every one of a team's 6+ deliverable rows is unreadable in a
+    spreadsheet. Judges/ops get the same list published to the leaderboard,
+    plus the full text here for offline review."""
+    sheet.append(["Team", "Mission Name", "Mission Summary"])
+    teams = (await db.execute(select(Team).where(Team.cohort_id == cohort_id).order_by(Team.name))).scalars().all()
+    for team in teams:
+        sheet.append([team.name, getattr(team, "mission_name", None) or "", getattr(team, "mission_summary", None) or ""])
+    _style_header(sheet)
+    _autosize(sheet)
+
+
 async def _populate_submissions_sheet(db: AsyncSession, sheet: Worksheet, cohort_id: uuid.UUID) -> None:
-    sheet.append(["Team", "Item", "Type", "Status", "Link", "Submitted At", "Submitted By"])
+    sheet.append(["Team", "Mission Name", "Item", "Type", "Status", "Link", "Submitted At", "Submitted By"])
     teams = (await db.execute(select(Team).where(Team.cohort_id == cohort_id).order_by(Team.name))).scalars().all()
     for team in teams:
         for item in await team_submission_items(db, team_id=team.id):
@@ -140,7 +157,8 @@ async def _populate_submissions_sheet(db: AsyncSession, sheet: Worksheet, cohort
                 # (2026-09-16) — same cell either way.
                 link_text = item["submitted_url"] or item.get("submitted_text") or ""
             sheet.append([
-                team.name, item["title"], item["item_type"], item["status"],
+                team.name, getattr(team, "mission_name", None) or "",
+                item["title"], item["item_type"], item["status"],
                 link_text,
                 item["updated_at"].strftime("%Y-%m-%d %H:%M") if item["updated_at"] else "",
                 item["updated_by_name"] or "",
@@ -164,6 +182,9 @@ async def export_results_workbook(db: AsyncSession, *, cohort_id: uuid.UUID) -> 
 
     submissions = wb.create_sheet("Submissions")
     await _populate_submissions_sheet(db, submissions, cohort_id)
+
+    missions = wb.create_sheet("Missions")
+    await _populate_missions_sheet(db, missions, cohort_id)
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -322,6 +343,9 @@ async def export_detailed_results_workbook(db: AsyncSession, *, cohort_id: uuid.
 
     submissions = wb.create_sheet("Submissions")
     await _populate_submissions_sheet(db, submissions, cohort_id)
+
+    missions = wb.create_sheet("Missions")
+    await _populate_missions_sheet(db, missions, cohort_id)
 
     buf = io.BytesIO()
     wb.save(buf)

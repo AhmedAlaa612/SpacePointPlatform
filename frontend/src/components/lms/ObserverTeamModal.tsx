@@ -16,7 +16,7 @@ import {
   tryAsObserverApi,
   type TryAsObserverPayload,
 } from "@/api/lms_admin";
-import { cn } from "@/lib/utils";
+import { cn, getErrorMessage } from "@/lib/utils";
 
 interface ObserverTeamModalProps {
   cohortId: string;
@@ -40,6 +40,7 @@ export function ObserverTeamModal({
   const [teamAction, setTeamAction] = useState<"none" | "join" | "create">("none");
   const [selectedTeamId, setSelectedTeamId] = useState<string>("");
   const [newTeamName, setNewTeamName] = useState<string>("");
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const { data: observerTeams = [], isLoading: loadingTeams } = useQuery({
     queryKey: ["cohort-observer-teams", cohortId],
@@ -52,6 +53,7 @@ export function ObserverTeamModal({
       setTeamAction("none");
       setSelectedTeamId(observerTeams.length > 0 ? observerTeams[0].id : "");
       setNewTeamName("");
+      setSubmitError(null);
     }
   }, [open, observerTeams]);
 
@@ -71,13 +73,15 @@ export function ObserverTeamModal({
       }
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : "Failed to enter observer mode";
+      const msg = getErrorMessage(err, "Failed to enter observer mode");
+      setSubmitError(msg);
       toast.error(msg);
     },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     const payload: TryAsObserverPayload = {
       team_action: teamAction,
     };
@@ -248,6 +252,13 @@ export function ObserverTeamModal({
               </div>
             </label>
           </div>
+
+          {submitError && (
+            <div className="flex items-start gap-2 p-2.5 rounded-[10px] border border-rose-500/30 bg-rose-500/10 text-xs font-medium text-rose-600 dark:text-rose-400">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{submitError}</span>
+            </div>
+          )}
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
             <Button

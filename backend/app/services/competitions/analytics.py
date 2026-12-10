@@ -743,6 +743,8 @@ async def cohort_team_analytics(db: AsyncSession, *, cohort_id: uuid.UUID, mode:
         team_rows.append({
             "team_id": team.id,
             "team_name": team.name,
+            "mission_name": getattr(team, "mission_name", None),
+            "mission_summary": getattr(team, "mission_summary", None),
             "roster_team_id": team.roster_team_id,
             "is_observer": bool(team.is_observer),
             "member_count": len(member_ids),

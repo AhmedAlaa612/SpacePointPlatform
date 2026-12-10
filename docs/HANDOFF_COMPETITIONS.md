@@ -318,6 +318,47 @@ codebase uses).
 `POST /competitions/admin/cohorts/{cohort_id}/advance-teams` (body: `{team_ids, to_cohort_id}`) —
 `cohort_id` in the path is the *source* cohort, validated against each team's actual `cohort_id`.
 
+**Mission carry-over (2026-12)**: the body also takes `copy_mission_summary: bool = False` (plus
+the pre-existing ticket/welcome/excuse-letter options). `advance_teams()` computes
+`source_has_mission_summary` from `effective_cohort_program_items(cohort_id)` — the same resolved
+checklist the Advance dialog asks about via `GET /competitions/admin/cohorts/{cohort_id}/
+advance-options` → `{has_mission_summary_step}` — and only copies `mission_name`/`mission_summary`
+onto each *newly minted* target `Team` when that flag is true and the target's own fields are still
+NULL. The NULL guard matters: advancing is idempotent, and a re-run must never clobber a later ops
+edit on the Finalists team. A team with no summary simply carries nothing over.
+
+### Mission name & summary (2026-12)
+
+A `mission_summary` checklist item (`HANDOFF_LMS.md` §8) writes straight onto
+`learner_teams.mission_name` / `mission_summary`, so every surface that already has a `Team` row
+gets them for free — no joins, no per-cohort lookup:
+
+- **Students** — `POST /lms/programs/{assignment_id}/items/{item_id}/mission-summary`
+  (`routers/lms/student.py`, modelled on `set_team_name`) sets both fields for the caller's team.
+  Guards are the same as team rename: 400 past the item deadline, 409 when the checklist/team final
+  lock/checkpoint freeze forbids writes, 403 with no team. Word cap is the item's own
+  `mission_summary_max_words` (default 100), whitespace-token counted server-side and mirrored in
+  the drawer counter. Any teammate can edit, last write wins, until the team locks its final
+  submission.
+- **Ops** — `PATCH /competitions/admin/teams/{team_id}/mission-summary` (body:
+  `CompetitionTeamMissionSummaryIn`, PATCH semantics via `exclude_unset`) → `set_team_mission_summary`
+  in `services/competitions/team_management.py`. Deliberately **no** deadline/final-lock/checkpoint
+  checks and **no** word cap — ops fixes a typo after the student is done. Wired into the Teams tab
+  card next to Rename (Megaphone button).
+- **Judges** — `_team_out`/`_batch_team_outs` pass both fields (field-by-field construction means a
+  schema-only change would silently return `None`), and the judge team search matches
+  `mission_name`. `JudgeTeams.tsx` shows a mission chip on the roster when it differs from the team
+  name; `JudgeTeamDetail.tsx` renders Team Name → Mission Name (only when different) → Summary as
+  the first block before any scoring field.
+- **Ops read surfaces** — leaderboard row (`CompetitionLeaderboardRowOut`), team score breakdown
+  modal header, Analysis team cards/exports, and the Excel workbooks: `Scores` + `Submissions`
+  sheets gain a "Mission Name" column and a dedicated `Missions` sheet (team, mission name,
+  summary) exists in both the summary and detailed workbooks. `CompetitionAnalysis.tsx`'s client
+  XLSX export also carries mission name/summary.
+- **Advance Teams dialog** — a "Carry over mission name & summary" checkbox, shown only when
+  `toCohortId` is set and the advance-options query says the source cohort has a
+  `mission_summary` step; reset to off after a successful advance.
+
 ### Frontend
 
 `CompetitionJudging.tsx` (`/operations/cohorts/$cohortId/judging`) now has **seven** tabs —

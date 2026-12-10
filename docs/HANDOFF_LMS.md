@@ -465,11 +465,19 @@ what used to be the separate `CohortMissions.tsx` page, now deleted).
   self-checked): `quiz` (2026-09 — a Cohort Knowledge Quiz template, §19; done once submitted,
   score never gates the checklist) and `team_setup` (2026-09-14, Competition team onboarding —
   always `scope="team"`, the one item type where that's enforced rather than optional; see
-  `HANDOFF_COMPETITIONS.md`, this isn't an LMS-domain feature). `optional` items don't block the
+  `HANDOFF_COMPETITIONS.md`, this isn't an LMS-domain feature). `mission_summary` (2026-12) is the
+  second always-team type: students write a judge-facing mission name + short summary that lands
+  on `learner_teams.mission_name`/`mission_summary` (so every competition read surface sees it
+  without a join). Word cap is the item's own `mission_summary_max_words` (10–1000, NULL = service
+  default 100), enforced at write time; empty/over-limit is a 400. It is deliberately **not**
+  auto-tracked and **not** in `team_submission_items()` — judges never see a bare pending row, and
+  the team-progress row's status drives Final Submit gating like any other team item. `optional`
+  items don't block the
   certificate; `requires_confirmation` items need an instructor/ops confirm click instead of the
   student's own self-check (self-check is the default everywhere else — operator call: "not
   everything can be trackable"). Only `submission`/`external_link`/`manual`/`mission_run`/
-  `team_setup` can be `scope="team"` — `course` and `quiz` are always individual.
+  `team_setup`/`mission_summary` can be `scope="team"` — `course` and `quiz` are always individual,
+  and `team_setup`/`mission_summary` are *only* team (authoring forces it, no picker).
 - **Assignment is automatic, at registration time** — `sync_registration_lms` calls
   `assign_lms_program()` exactly where it used to call `enroll_in_cohort_curriculum()`. A cohort
   with no attached checklist is a no-op, same as before. Items are materialized once, at
@@ -873,6 +881,15 @@ boundary; the tile field is always one continuous serpentine sequence).
   toolbar bulk action, a `guideline_kind` picker that swaps between the existing PDF upload
   affordance and a URL field, and a free-text `checkpoint_label` with a datalist of labels already
   used on this checklist so a run of tiles doesn't drift on a typo.
+- **Mission summary (2026-12)** — a `mission_summary` item type in the same authoring component
+  (`LmsChecklistAuthoring.tsx`, not the older `LmsProgramAdmin` `ItemForm`): scope is forced to
+  `"team"` and the picker hidden, with a "Max words" field (10–1000, blank = 100) bound to
+  `mission_summary_max_words`. Student side, `TaskDrawer.tsx`'s `MissionSummaryPanel` prefills from
+  the checklist envelope's `team_mission_name`/`team_mission_summary`, shows a live `word / max`
+  counter, disables the form when the student has no team or the item is past deadline / the team
+  is final-locked / the section is checkpoint-frozen, and otherwise renders exactly what judges
+  will read. The panel is gated on `item_type === "mission_summary"`; there is no separate scope
+  picker because the server rejects any non-team scope for this type.
 
 **Not built**: video upload for guidelines (see decision 4); the reference wireframe's nested
 Madar sub-checklist screen (see decision 1 — deliberately not built, not a gap).

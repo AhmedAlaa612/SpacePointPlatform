@@ -78,6 +78,32 @@ PROGRAM_ITEM_PDF_BUCKET = "lms-attachments"
 
 AUTO_TRACKED_TYPES = {"course", "mission_run", "quiz", "arcade_game", "book"}
 
+# Mission summary (2026-12) — a competition team presents a mission whose
+# name routinely differs from the team's own name, plus a short brief judges
+# read before scoring. ONE item type carries both facts; they live on
+# `Team.mission_name`/`Team.mission_summary` (models/team.py) rather than on
+# the progress row, so every judge/ops/export surface reads them without a
+# per-item join and two items for the same cohort can never disagree.
+# `LmsProgramItem.mission_summary_max_words` overrides this default per item.
+DEFAULT_MISSION_SUMMARY_MAX_WORDS = 100
+MISSION_SUMMARY_MIN_MAX_WORDS = 10
+MISSION_SUMMARY_MAX_MAX_WORDS = 1000
+
+
+def resolve_mission_summary_max_words(item: LmsProgramItem) -> int:
+    """The word cap a `mission_summary` item actually enforces — its own
+    column when set, else the default. NULL-means-default (not "unlimited"),
+    so an item authored without touching the field is still capped."""
+    value = getattr(item, "mission_summary_max_words", None)
+    return int(value) if value else DEFAULT_MISSION_SUMMARY_MAX_WORDS
+
+
+def count_summary_words(text: str) -> int:
+    """Whitespace-delimited word count — the exact rule the student drawer's
+    live counter mirrors (`.trim().split(/\\s+/).filter(Boolean).length`), so
+    the number a student sees is the number the server checks."""
+    return len(text.split())
+
 # Roadmap board — vocabulary a `mission_run` item's `mission_step_key` can
 # name across multi-step mission kinds (design, rocketlab, drone).
 MISSION_STEP_KEYS: frozenset[str] = ALL_ATTACHABLE_STEP_KEYS
@@ -106,6 +132,8 @@ async def item_out(db: AsyncSession, item: LmsProgramItem) -> LmsProgramItemOut:
     why the Missions tab needs this (design-only Steps/Gates)."""
     out = LmsProgramItemOut.model_validate(item)
     out.has_pdf = item.pdf_path is not None
+    if item.item_type == "mission_summary":
+        out.mission_summary_max_words = resolve_mission_summary_max_words(item)
     if item.mission_id is not None:
         mission = await db.get(Mission, item.mission_id)
         out.mission_kind = mission.kind if mission is not None else None
@@ -174,6 +202,8 @@ async def items_out(db: AsyncSession, items: list[LmsProgramItem]) -> list[LmsPr
     for item in items:
         o = LmsProgramItemOut.model_validate(item)
         o.has_pdf = item.pdf_path is not None
+        if item.item_type == "mission_summary":
+            o.mission_summary_max_words = resolve_mission_summary_max_words(item)
         if item.mission_id is not None:
             o.mission_kind = kinds.get(item.mission_id)
         if item.arcade_game_id is not None and item.arcade_game_id in arcade_games_by_id:
@@ -221,6 +251,10 @@ def validate_item_payload(body: LmsProgramItemIn) -> None:
         # A checkpoint is a pure milestone gate (title/description only) —
         # no linked content of its own, so nothing to require.
         "checkpoint": True,
+        # Mission summary (2026-12) — same "nothing to link" shape as
+        # manual/pdf: the item itself only carries its title, description
+        # and word cap; the team's actual name/summary lives on `Team`.
+        "mission_summary": True,
     }
     if not required[body.item_type]:
         raise HTTPException(
@@ -239,10 +273,10 @@ def validate_item_payload(body: LmsProgramItemIn) -> None:
     # can build one Design mission together, sharing a single
     # `MissionAttempt` — see `assign_lms_program`/`sync_assignment_items`'s
     # team-scoped mission_run branch.
-    if body.scope == "team" and body.item_type not in ("submission", "external_link", "manual", "mission_run", "team_setup", "checkpoint"):
+    if body.scope == "team" and body.item_type not in ("submission", "external_link", "manual", "mission_run", "team_setup", "checkpoint", "mission_summary"):
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            detail=f"A '{body.item_type}' item can't be team-scoped — only submission, external_link, manual, mission_run, team_setup, or checkpoint items can be",
+            detail=f"A '{body.item_type}' item can't be team-scoped — only submission, external_link, manual, mission_run, team_setup, checkpoint, or mission_summary items can be",
         )
     # team_setup (2026-09-14, team onboarding) — the whole point is naming
     # the team, a fact that belongs to the team, not to any one member; an
@@ -268,6 +302,37 @@ def validate_item_payload(body: LmsProgramItemIn) -> None:
     elif getattr(body, "max_team_size", None) is not None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, detail="Only a team_setup item can set max_team_size",
+        )
+    # mission_summary (2026-12) — the team's own presentation label + brief,
+    # a fact that belongs to the team (any teammate may set it, judges read
+    # one value), exactly the team_setup relationship to `Team`. Must be
+    # team-scoped; the word cap is optional (NULL = the service default of
+    # 100) but bounded when given, so a typo can't produce an unusable step.
+    if body.item_type == "mission_summary":
+        if body.scope != "team":
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, detail="A mission_summary item is always team-scoped",
+            )
+        max_words = getattr(body, "mission_summary_max_words", None)
+        if max_words is not None:
+            try:
+                max_words = int(max_words)
+            except (TypeError, ValueError):
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST, detail="mission_summary_max_words must be a number",
+                )
+            if not (MISSION_SUMMARY_MIN_MAX_WORDS <= max_words <= MISSION_SUMMARY_MAX_MAX_WORDS):
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"mission_summary_max_words must be between {MISSION_SUMMARY_MIN_MAX_WORDS} "
+                        f"and {MISSION_SUMMARY_MAX_MAX_WORDS}"
+                    ),
+                )
+    elif getattr(body, "mission_summary_max_words", None) is not None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail="Only a mission_summary item can set mission_summary_max_words",
         )
     # checkpoint — a team milestone gate. Always team-scoped (its lock
     # lives in LmsProgramTeamItemProgress, like team_setup), never
@@ -656,7 +721,14 @@ async def team_submission_items(db: AsyncSession, *, team_id: uuid.UUID) -> list
     # (it's auto-tracked off a shared MissionAttempt instead, see
     # team_mission_run_items below), so it would show up here as a bare,
     # permanently "pending" row with no link. It gets its own panel.
-    team_items = [i for i in items if i.scope == "team" and i.item_type != "mission_run"]
+    # mission_summary (2026-12) is excluded for the same reason at the
+    # display level: its content lives on `Team.mission_name`/
+    # `Team.mission_summary`, not on submitted_url/text, so it would render
+    # as an empty row. The judge detail view reads it off the team itself.
+    team_items = [
+        i for i in items
+        if i.scope == "team" and i.item_type not in ("mission_run", "mission_summary")
+    ]
     if not team_items:
         return []
     progress_by_item = {
@@ -858,6 +930,7 @@ async def fork_cohort_override(
             submission_table_config=item.submission_table_config,
             pdf_path=copy_pdf_path, deadline_at=item.deadline_at,
             max_team_size=getattr(item, "max_team_size", None),
+            mission_summary_max_words=getattr(item, "mission_summary_max_words", None),
             session_date=item.session_date, session_starts_at=item.session_starts_at,
             session_location=item.session_location, session_meeting_url=item.session_meeting_url,
             mission_step_key=item.mission_step_key, gated=item.gated,
@@ -2586,6 +2659,11 @@ async def get_student_checklist(db: AsyncSession, *, assignment_id: uuid.UUID, u
         "team_id": team.id if team is not None else None,
         "team_code": getattr(team, "join_code", None) if team is not None else None,
         "team_members": team_members,
+        # Mission identity for judges (2026-12) — read off the same
+        # already-loaded team row, so the student's drawer can prefill
+        # "what the judges will see" without a second request.
+        "team_mission_name": getattr(team, "mission_name", None) if team is not None else None,
+        "team_mission_summary": getattr(team, "mission_summary", None) if team is not None else None,
         # None means still editable — see Team.final_locked_at's own
         # docstring. Same "resolved from the already-loaded team" posture
         # as team_name above, no extra query.

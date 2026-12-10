@@ -38,7 +38,7 @@ async def _cohort(db, program: Program, name: str) -> Cohort:
     return cohort
 
 
-async def _checklist(db, program: Program) -> LmsProgram:
+async def _checklist(db, program: Program, *, with_mission_summary: bool = False) -> LmsProgram:
     lms_program = LmsProgram(id=uuid.uuid4(), program_id=program.id, name="Stage Checklist")
     db.add(lms_program)
     await db.flush()
@@ -46,6 +46,11 @@ async def _checklist(db, program: Program) -> LmsProgram:
         id=uuid.uuid4(), owner_type="program", owner_id=lms_program.id, position=1,
         item_type="manual", title="Attend orientation",
     ))
+    if with_mission_summary:
+        db.add(LmsProgramItem(
+            id=uuid.uuid4(), owner_type="program", owner_id=lms_program.id, position=2,
+            item_type="mission_summary", title="Mission summary", scope="team",
+        ))
     await db.flush()
     return lms_program
 
@@ -141,3 +146,109 @@ async def test_advance_teams_refuses_a_team_not_in_the_source_cohort(db):
 
     with pytest.raises(HTTPException):
         await advance_teams(db, team_ids=[team.id], from_cohort_id=qualifier.id, to_cohort_id=finalists.id)
+
+
+# ── mission carry-over (2026-12) ────────────────────────────────────────────
+
+async def _team_with_mission(db, *, cohort: Cohort, name: str = "Falcon Eye") -> Team:
+    student = await _student_with_contact(db, name="Amir Salem")
+    await db.commit()
+    await register(db, contact_id=student.contact_id, cohort_id=cohort.id, registered_via="import", payment_status="waived")
+    team = await create_team(db, name=name, created_by=student.id, cohort_id=cohort.id)
+    team.mission_name = "Orbital Debris Sweeper"
+    team.mission_summary = "A CubeSat that maps and deorbits small debris."
+    await db.commit()
+    return team
+
+
+async def _target_team(db, cohort: Cohort, name: str = "Falcon Eye") -> Team | None:
+    return (await db.execute(
+        select(Team).where(Team.cohort_id == cohort.id, Team.name == name)
+    )).scalars().first()
+
+
+@pytest.mark.asyncio
+async def test_advance_teams_copies_mission_summary_when_opted_in(db):
+    program = await _competition_program(db)
+    qualifier = await _cohort(db, program, "Qualifier")
+    finalists = await _cohort(db, program, "Finalists")
+    await _checklist(db, program, with_mission_summary=True)
+    team = await _team_with_mission(db, cohort=qualifier)
+
+    await advance_teams(
+        db, team_ids=[team.id], from_cohort_id=qualifier.id, to_cohort_id=finalists.id,
+        copy_mission_summary=True,
+    )
+    await db.commit()
+
+    target = await _target_team(db, finalists)
+    assert target is not None
+    assert target.mission_name == "Orbital Debris Sweeper"
+    assert target.mission_summary == "A CubeSat that maps and deorbits small debris."
+
+
+@pytest.mark.asyncio
+async def test_advance_teams_does_not_copy_mission_summary_by_default(db):
+    program = await _competition_program(db)
+    qualifier = await _cohort(db, program, "Qualifier")
+    finalists = await _cohort(db, program, "Finalists")
+    await _checklist(db, program, with_mission_summary=True)
+    team = await _team_with_mission(db, cohort=qualifier)
+
+    await advance_teams(db, team_ids=[team.id], from_cohort_id=qualifier.id, to_cohort_id=finalists.id)
+    await db.commit()
+
+    target = await _target_team(db, finalists)
+    assert target is not None
+    assert target.mission_name is None and target.mission_summary is None
+
+
+@pytest.mark.asyncio
+async def test_advance_teams_ignores_carry_over_when_source_has_no_mission_step(db):
+    program = await _competition_program(db)
+    qualifier = await _cohort(db, program, "Qualifier")
+    finalists = await _cohort(db, program, "Finalists")
+    await _checklist(db, program, with_mission_summary=False)
+    team = await _team_with_mission(db, cohort=qualifier)
+
+    await advance_teams(
+        db, team_ids=[team.id], from_cohort_id=qualifier.id, to_cohort_id=finalists.id,
+        copy_mission_summary=True,
+    )
+    await db.commit()
+
+    target = await _target_team(db, finalists)
+    assert target is not None
+    assert target.mission_name is None and target.mission_summary is None
+
+
+@pytest.mark.asyncio
+async def test_advance_teams_rerun_does_not_clobber_a_later_ops_edit(db):
+    program = await _competition_program(db)
+    qualifier = await _cohort(db, program, "Qualifier")
+    finalists = await _cohort(db, program, "Finalists")
+    await _checklist(db, program, with_mission_summary=True)
+    team = await _team_with_mission(db, cohort=qualifier)
+
+    await advance_teams(
+        db, team_ids=[team.id], from_cohort_id=qualifier.id, to_cohort_id=finalists.id,
+        copy_mission_summary=True,
+    )
+    await db.commit()
+    target = await _target_team(db, finalists)
+    assert target is not None
+    # Ops fixes the finalist copy afterwards, then someone re-runs the advance.
+    target.mission_name = "Ops Choice"
+    target.mission_summary = "Rewritten by ops after the first advance."
+    await db.commit()
+
+    await advance_teams(
+        db, team_ids=[team.id], from_cohort_id=qualifier.id, to_cohort_id=finalists.id,
+        copy_mission_summary=True,
+    )
+    await db.commit()
+
+    target = await _target_team(db, finalists)
+    assert target is not None
+    assert target.mission_name == "Ops Choice"
+    assert target.mission_summary == "Rewritten by ops after the first advance."

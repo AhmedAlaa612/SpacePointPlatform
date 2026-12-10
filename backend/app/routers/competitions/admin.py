@@ -25,6 +25,7 @@ from app.models.sessions.program import Program
 from app.models.user import User
 from app.models.team import Team
 from app.schemas.competitions import (
+    CompetitionAdvanceOptionsOut,
     CompetitionAdvanceResultOut, CompetitionAdvanceTeamsIn, CompetitionAnalyticsOut,
     CompetitionAssignableStudentOut, CompetitionAssignableStudentsPage,
     CompetitionAssignStudentRowOut, CompetitionAssignStudentsIn, CompetitionAssignStudentsOut,
@@ -37,7 +38,7 @@ from app.schemas.competitions import (
     CompetitionImportRowOut, CompetitionJudgeInviteIn, CompetitionJudgeOut, CompetitionJudgeProgressOut,
     CompetitionLeaderboardRowOut, CompetitionPublicationOut, CompetitionPublishIn, CompetitionVisibilitySettings,
     CompetitionRubricIn, CompetitionRubricOut,
-    CompetitionTeamCreateIn, CompetitionTeamMemberIn, CompetitionTeamOut, CompetitionTeamRenameIn,
+    CompetitionTeamCreateIn, CompetitionTeamMemberIn, CompetitionTeamMissionSummaryIn, CompetitionTeamOut, CompetitionTeamRenameIn,
     CohortSubmissionWindowsUpdate, TeamCheckpointStateOut, TeamTimingAdjustmentUpdate, TeamScoreBreakdownOut,
     OpsGateLockIn, OpsScoreIn, OpsScoreOut, ExcuseLetterConfig,
 )
@@ -445,6 +446,27 @@ async def patch_team(team_id: uuid.UUID, body: CompetitionTeamRenameIn, db: Asyn
     return CompetitionTeamOut(**(await team_service.get_team_with_members(db, team_id=team_id)))
 
 
+@router.patch("/teams/{team_id}/mission-summary", response_model=CompetitionTeamOut)
+async def patch_team_mission_summary(
+    team_id: uuid.UUID, body: CompetitionTeamMissionSummaryIn, db: AsyncSession = Depends(get_db),
+):
+    """Ops can (re)write a team's mission name/summary at any time, including
+    after the team has locked its final submission — the judge-facing brief
+    is presentation, not a graded deliverable. Omitted fields are left
+    untouched; an explicit empty string clears one. See
+    services/competitions/team_management.py::set_team_mission_summary."""
+    sent = body.model_dump(exclude_unset=True)
+    await team_service.set_team_mission_summary(
+        db, team_id=team_id,
+        mission_name=sent.get("mission_name"),
+        summary=sent.get("summary"),
+        set_mission_name="mission_name" in sent,
+        set_summary="summary" in sent,
+    )
+    await db.commit()
+    return CompetitionTeamOut(**(await team_service.get_team_with_members(db, team_id=team_id)))
+
+
 @router.delete("/teams/{team_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_team(team_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
     await team_service.delete_team(db, team_id=team_id)
@@ -845,6 +867,27 @@ async def post_cohort_register_users(
     )
 
 
+@router.get("/cohorts/{cohort_id}/advance-options", response_model=CompetitionAdvanceOptionsOut)
+async def get_cohort_advance_options(cohort_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+    """What the Advance Teams dialog may offer for this cohort (2026-12).
+
+    Only the mission-carry-over checkbox so far: it is offered solely when
+    this cohort's checklist has a `mission_summary` step, since copying
+    `mission_name`/`mission_summary` onto the next stage's Team rows is
+    meaningless otherwise. Read here rather than derived client-side so the
+    answer uses the same resolved checklist the advance service itself
+    re-checks (cohort override → program → variation)."""
+    from app.services.lms.program import effective_cohort_program_items
+
+    await _get_cohort_or_404(db, cohort_id)
+    resolved = await effective_cohort_program_items(db, cohort_id)
+    has_step = bool(
+        resolved is not None
+        and any(i.item_type == "mission_summary" for i in resolved[1])
+    )
+    return CompetitionAdvanceOptionsOut(has_mission_summary_step=has_step)
+
+
 @router.post("/cohorts/{cohort_id}/advance-teams", response_model=list[CompetitionAdvanceResultOut])
 async def post_cohort_advance_teams(
     cohort_id: uuid.UUID, body: CompetitionAdvanceTeamsIn, db: AsyncSession = Depends(get_db),
@@ -858,6 +901,7 @@ async def post_cohort_advance_teams(
         excuse_letter_mode=body.excuse_letter_mode,
         excuse_letter_overrides=body.excuse_letter_overrides.dict() if body.excuse_letter_overrides else None,
         save_letter_config_as_default=body.save_letter_config_as_default,
+        copy_mission_summary=body.copy_mission_summary,
     )
     await db.commit()
     # Same "only genuinely new registrations get a ticket job" rule the bulk

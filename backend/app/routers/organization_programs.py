@@ -1407,6 +1407,7 @@ async def duplicate_organization_cohort(
                     pdf_path=item.pdf_path,
                     deadline_at=item.deadline_at,
                     max_team_size=item.max_team_size,
+                    mission_summary_max_words=getattr(item, "mission_summary_max_words", None),
                     session_date=item.session_date,
                     session_starts_at=item.session_starts_at,
                     session_location=item.session_location,

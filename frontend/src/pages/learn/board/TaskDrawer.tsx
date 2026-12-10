@@ -2,10 +2,10 @@ import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
-import { Check, Copy, ExternalLink, Loader2, Lock, LogOut, Pencil, Plus, Play, Trash2, Users, X, type LucideIcon } from "lucide-react";
+import { Check, Copy, ExternalLink, Loader2, Lock, LogOut, Megaphone, Pencil, Plus, Play, Trash2, Users, X, type LucideIcon } from "lucide-react";
 import {
   completeChecklistItem, createFormationTeam, getChecklistItemGuidelineVideoUrlApi, getChecklistItemPdfUrlApi,
-  joinFormationTeam, leaveFormationTeam, previewFormationJoin, setTeamNameChecklistItem,
+  joinFormationTeam, leaveFormationTeam, previewFormationJoin, setMissionSummaryChecklistItem, setTeamNameChecklistItem,
   submitChecklistItem, submitChecklistItemText, submitChecklistItemLinks,
   type LmsProgramChecklistItem, type LmsTeamMember, type SubmissionLink, type SubmissionLinkLabel,
   type TeamFormationPreview,
@@ -131,6 +131,12 @@ interface DrawerBodyProps {
   linksInput: SubmissionLink[];
   setLinksInput: (links: SubmissionLink[] | ((prev: SubmissionLink[]) => SubmissionLink[])) => void;
   submitLinksMutation: UseMutationResult<LmsProgramChecklistItem, Error, SubmissionLink[]>;
+  missionNameInput: string;
+  setMissionNameInput: (val: string) => void;
+  missionSummaryInput: string;
+  setMissionSummaryInput: (val: string) => void;
+  missionSummaryDeadlinePassed: boolean;
+  missionSummaryMutation: UseMutationResult<LmsProgramChecklistItem, Error, void>;
   Icon: LucideIcon;
   completeMutation: UseMutationResult<LmsProgramChecklistItem, Error, void>;
   teamFinalLocked?: boolean;
@@ -421,6 +427,106 @@ function TeamFormationPanel({
   );
 }
 
+/** Mission summary panel (2026-12) — the team's own mission name (optional)
+ * plus the short brief judges read before scoring. Always team-scoped: any
+ * teammate can edit it, last write wins, until the item's deadline or the
+ * team's final lock. The word cap is the item's own
+ * `mission_summary_max_words` (server default 100) and this counter is a
+ * mirror of the server's own whitespace-token rule, not a separate policy. */
+function MissionSummaryPanel({
+  item, teamName, name, setName, summary, setSummary, pastDeadline, deadlinePassed, teamFinalLocked,
+}: {
+  item: LmsProgramChecklistItem;
+  teamName: string | null;
+  name: string;
+  setName: (v: string) => void;
+  summary: string;
+  setSummary: (v: string) => void;
+  pastDeadline: boolean;
+  deadlinePassed: boolean;
+  teamFinalLocked: boolean;
+}) {
+  const maxWords = item.mission_summary_max_words ?? 100;
+  const isLocked = pastDeadline || deadlinePassed || teamFinalLocked;
+
+  // Mirrors services/lms/program.py::count_summary_words exactly.
+  const words = summary.trim() ? summary.trim().split(/\s+/).filter(Boolean).length : 0;
+  const overLimit = words > maxWords;
+
+  if (!teamName) {
+    return (
+      <div className="flex flex-col gap-2 rounded-[10px] ring-1 ring-border p-4 text-sm">
+        <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Mission summary</span>
+        <p className="text-muted-foreground">
+          This is a team task. Join or form a team first — then any teammate can write the mission name and brief.
+        </p>
+      </div>
+    );
+  }
+
+  if (isLocked) {
+    return (
+      <div className="flex flex-col gap-2.5 rounded-[10px] ring-1 ring-border p-4 text-sm">
+        <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <Megaphone size={16} /> Mission Summary
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Team</span>
+          <span className="text-foreground">{teamName}</span>
+        </div>
+        {name.trim() && name.trim() !== teamName && (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Mission</span>
+            <span className="text-foreground">{name.trim()}</span>
+          </div>
+        )}
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Summary</span>
+          <p className="text-foreground whitespace-pre-wrap">{summary.trim() || "No summary submitted yet."}</p>
+        </div>
+        <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+          {teamFinalLocked
+            ? "Your team's final submission is locked — ask ops to reopen it to make changes."
+            : "Deadline passed — the mission summary is locked."}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3" onClick={(e) => e.stopPropagation()}>
+      <div className="flex flex-col gap-1.5">
+        <label className="text-sm font-medium text-foreground">Mission title</label>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={150}
+          className="h-12 w-full px-3 border border-border bg-background text-foreground rounded-[10px] text-base focus:outline-none focus:border-primary transition-colors"
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <label className="text-sm font-medium text-foreground">Mission summary</label>
+          <span className={`text-xs font-semibold tabular-nums ${overLimit ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground"}`}>
+            {words} / {maxWords} words
+          </span>
+        </div>
+        <textarea
+          value={summary}
+          onChange={(e) => setSummary(e.target.value)}
+          rows={6}
+          className="w-full px-3 py-2.5 border border-border bg-background text-foreground rounded-[10px] text-base resize-y focus:outline-none focus:border-primary transition-colors"
+        />
+      </div>
+      {overLimit && (
+        <p className="text-sm font-medium text-rose-600 dark:text-rose-400">
+          Over the {maxWords}-word limit — trim {words - maxWords} word{words - maxWords === 1 ? "" : "s"} to submit.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** One task, three sections top to bottom: an optional **Guide** (a button
  * that opens a PDF/link, or an inline video area — never both, never a
  * numbered step), the **item** itself (what it actually is: a course/
@@ -448,6 +554,8 @@ function DrawerBody({
   isPoster, onOpenMadar, isSelfCheck, done, awaiting, canSubmit, pastDeadline, submitUrl, setSubmitUrl, submitMutation,
   submitText, setSubmitText, submitTextMutation,
   linksInput, setLinksInput, submitLinksMutation,
+  missionNameInput, setMissionNameInput, missionSummaryInput, setMissionSummaryInput,
+  missionSummaryDeadlinePassed, missionSummaryMutation,
   Icon, completeMutation,
   teamFinalLocked, sectionFrozen, onChanged,
 }: DrawerBodyProps) {
@@ -459,6 +567,12 @@ function DrawerBody({
   // every write 409s. Hide all inputs/actions and show the neutral locked
   // notice instead (never the submit button + an error toast).
   const frozen = !!sectionFrozen;
+  const isMissionSummary = item.item_type === "mission_summary";
+  const missionSummaryMaxWords = item.mission_summary_max_words ?? 100;
+  const missionSummaryWords = missionSummaryInput.trim()
+    ? missionSummaryInput.trim().split(/\s+/).filter(Boolean).length
+    : 0;
+  const missionSummaryOverLimit = missionSummaryWords > missionSummaryMaxWords;
   const inputsHidden = (teamFinalLocked && item.scope === "team") || frozen;
   return (
     <>
@@ -672,6 +786,20 @@ function DrawerBody({
             onChanged={onChanged}
           />
         )
+      )}
+
+      {isMissionSummary && !frozen && (
+        <MissionSummaryPanel
+          item={item}
+          teamName={teamName}
+          name={missionNameInput}
+          setName={setMissionNameInput}
+          summary={missionSummaryInput}
+          setSummary={setMissionSummaryInput}
+          pastDeadline={pastDeadline}
+          deadlinePassed={missionSummaryDeadlinePassed}
+          teamFinalLocked={!!teamFinalLocked}
+        />
       )}
 
       {isSubmission && submissionReference && (
@@ -1175,7 +1303,7 @@ function DrawerBody({
           </>
         ) : (
           <>
-            {!canSubmit && (isSubmission || isSelfCheck || isTeamSetup) && !done && !awaiting && (
+            {!canSubmit && (isSubmission || isSelfCheck || isTeamSetup || (isMissionSummary && !!teamName)) && !done && !awaiting && (
               <p className="text-xs text-muted-foreground text-center">View the guide above first</p>
             )}
             {item.item_type === "mission_run" && item.scope === "team" && !teamName && (
@@ -1286,6 +1414,15 @@ function DrawerBody({
                   : "Submit for review"}
               </Button>
             )}
+            {isMissionSummary && teamName && !pastDeadline && !missionSummaryDeadlinePassed && (
+              <Button
+                disabled={!canSubmit || !missionSummaryInput.trim() || missionSummaryOverLimit || missionSummaryMutation.isPending}
+                onClick={() => missionSummaryMutation.mutate()}
+                className="h-[52px] text-base"
+              >
+                {missionSummaryMutation.isPending ? "Submitting…" : "Submit"}
+              </Button>
+            )}
             {isSelfCheck && !done && !awaiting && (
               <Button
                 disabled={!canSubmit || completeMutation.isPending || pastDeadline}
@@ -1315,7 +1452,7 @@ function DrawerBody({
  * lifted from the old `ChecklistItemRow` (`LearnChecklist.tsx`, now
  * retired), not rewritten. */
 export function TaskDrawer({
-  item, items, assignmentId, teamName, teamCode, teamMembers, teamFinalLocked, onClose, onChanged,
+  item, items, assignmentId, teamName, teamCode, teamMembers, teamMissionName, teamMissionSummary, teamFinalLocked, onClose, onChanged,
 }: {
   item: LmsProgramChecklistItem | null;
   items?: LmsProgramChecklistItem[];
@@ -1323,6 +1460,8 @@ export function TaskDrawer({
   teamName: string | null;
   teamCode?: string | null;
   teamMembers?: LmsTeamMember[];
+  teamMissionName?: string | null;
+  teamMissionSummary?: string | null;
   teamFinalLocked?: boolean;
   onClose: () => void;
   onChanged: () => void;
@@ -1334,6 +1473,9 @@ export function TaskDrawer({
   // separate from submitUrl since a text answer and a link answer are
   // mutually exclusive per item.submission_field_type, never both at once.
   const [submitText, setSubmitText] = useState("");
+  const [missionNameInput, setMissionNameInput] = useState(() => teamMissionName ?? "");
+  const [missionSummaryInput, setMissionSummaryInput] = useState(() => teamMissionSummary ?? "");
+  const [missionSummaryDeadlinePassed, setMissionSummaryDeadlinePassed] = useState(false);
   // Multi-link submission rows (2026-09-14, ops's per-item toggle) —
   // seeded from whatever's already submitted, one blank row for a fresh
   // item, resets per-item the same way every other drawer state does (via
@@ -1461,6 +1603,22 @@ export function TaskDrawer({
     },
     onError: (err) => {
       toast.error(errorDetail(err, "Failed to submit. Please check your links."));
+    },
+  });
+  const missionSummaryMutation = useMutation({
+    mutationFn: () => setMissionSummaryChecklistItem(assignmentId, item!.id, {
+      mission_name: missionNameInput.trim() || null,
+      summary: missionSummaryInput.trim(),
+    }),
+    onSuccess: () => {
+      toast.success("Submission received!");
+      onChanged();
+      void queryClient.invalidateQueries({ queryKey: ["lms-checklist", assignmentId] });
+    },
+    onError: (err) => {
+      const detail = errorDetail(err, "Failed to submit. Please try again.");
+      toast.error(detail);
+      if (detail.toLowerCase().includes("deadline")) setMissionSummaryDeadlinePassed(true);
     },
   });
   // (Rename now lives inside the team-formation panel, which owns its own
@@ -1595,6 +1753,8 @@ export function TaskDrawer({
     isPoster, onOpenMadar, isSelfCheck, done, awaiting, canSubmit, pastDeadline,
     submitUrl, setSubmitUrl, submitMutation, submitText, setSubmitText, submitTextMutation,
     linksInput, setLinksInput, submitLinksMutation,
+    missionNameInput, setMissionNameInput, missionSummaryInput, setMissionSummaryInput,
+    missionSummaryDeadlinePassed, missionSummaryMutation,
     Icon, completeMutation,
     teamFinalLocked, sectionFrozen, onChanged,
   };

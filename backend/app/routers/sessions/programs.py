@@ -324,6 +324,7 @@ def _copy_lms_item_fields(item: LmsProgramItem, *, owner_type: str, owner_id: uu
         submission_table_config=item.submission_table_config,
         pdf_path=None,
         deadline_at=item.deadline_at,
+        mission_summary_max_words=getattr(item, "mission_summary_max_words", None),
         session_date=item.session_date,
         session_starts_at=item.session_starts_at,
         session_location=item.session_location,

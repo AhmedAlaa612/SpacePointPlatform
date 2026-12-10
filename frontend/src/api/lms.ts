@@ -618,7 +618,8 @@ export async function submitCheckpointAnswer(
 // /learn/checklists to keep well clear of that existing route.
 
 export type LmsProgramItemType =
-  | "course" | "mission_run" | "external_link" | "submission" | "pdf" | "manual" | "session" | "quiz" | "team_setup" | "checkpoint" | "arcade_game" | "book";
+  | "course" | "mission_run" | "external_link" | "submission" | "pdf" | "manual" | "session" | "quiz" | "team_setup" | "checkpoint" | "arcade_game" | "book"
+  | "mission_summary";
 export type LmsProgramItemStatus = "pending" | "done" | "awaiting_confirmation";
 
 export type LmsProgramItemScope = "individual" | "team";
@@ -743,8 +744,12 @@ export interface LmsProgramChecklistItem {
   /** Derived server-side (compute_lock_states) — true iff `gated` and some
    * earlier non-optional item on this checklist isn't `done` yet. */
   locked: boolean;
-  /** Team formation — max members for a team_setup item, null = unlimited. */
+  /** Team formation - max members for a team_setup item, null = unlimited. */
   max_team_size?: number | null;
+  /** Mission summary - the resolved word cap for a mission_summary item
+   * (stored value or the server default of 100). Null for every other type.
+   * The drawer's live counter checks against exactly this number. */
+  mission_summary_max_words?: number | null;
 }
 
 export interface LmsProgramAssignmentSummary {
@@ -789,6 +794,11 @@ export interface LmsProgramChecklist {
   team_id?: string | null;
   team_code?: string | null;
   team_members?: LmsTeamMember[];
+  /** Mission identity for judges (2026-12) - read off the team row, set by
+   * this checklist's mission_summary item. Prefills the drawer and shows
+   * "what the judges will see" without a second request. */
+  team_mission_name?: string | null;
+  team_mission_summary?: string | null;
   // null means still editable — set once any teammate has hit "Final
   // Submit". Only ops can clear it again.
   team_final_locked_at: string | null;
@@ -841,6 +851,23 @@ export async function submitChecklistItemLinks(
  * every other view that reads it) reflects it immediately. */
 export async function setTeamNameChecklistItem(assignmentId: string, itemId: string, name: string): Promise<LmsProgramChecklistItem> {
   const { data } = await api.post<LmsProgramChecklistItem>(`/lms/programs/${assignmentId}/items/${itemId}/team-name`, { name });
+  return data;
+}
+
+/** A `mission_summary` item's one action (2026-12) — the team's mission
+ * name (optional) plus its short judge-facing brief. Always team-scoped:
+ * any teammate can call this until the item's deadline / the team's final
+ * lock, last write wins. The word cap is enforced server-side from the
+ * item's own `mission_summary_max_words`, not here — the drawer's counter
+ * is only a mirror. */
+export async function setMissionSummaryChecklistItem(
+  assignmentId: string, itemId: string,
+  payload: { mission_name?: string | null; summary: string },
+): Promise<LmsProgramChecklistItem> {
+  const { data } = await api.post<LmsProgramChecklistItem>(
+    `/lms/programs/${assignmentId}/items/${itemId}/mission-summary`,
+    { mission_name: payload.mission_name ?? null, summary: payload.summary },
+  );
   return data;
 }
 

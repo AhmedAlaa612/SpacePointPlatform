@@ -452,12 +452,14 @@ export const deleteCheckpointApi = (id: string) => api.delete<void>(`/lms/admin/
 // see backend/app/models/lms/program.py's module docstring for the full shape.
 
 export type LmsProgramItemType =
-  | "course" | "mission_run" | "external_link" | "submission" | "pdf" | "manual" | "session" | "quiz" | "team_setup" | "checkpoint" | "arcade_game" | "book";
+  | "course" | "mission_run" | "external_link" | "submission" | "pdf" | "manual" | "session" | "quiz" | "team_setup" | "checkpoint" | "arcade_game" | "book"
+  | "mission_summary";
 /** individual (default): per-student progress. team: the whole Team shares
  * one progress row — only valid for submission/external_link/manual/
- * mission_run/team_setup items (enforced server-side in
- * services/lms/program.py). `team_setup` is always team — there's no
- * individual variant, so authoring it never offers the choice. */
+ * mission_run/team_setup/checkpoint/mission_summary items (enforced
+ * server-side in services/lms/program.py). `team_setup` and
+ * `mission_summary` are always team — there's no individual variant, so
+ * authoring them never offers the choice. */
 export type LmsProgramItemScope = "individual" | "team";
 
 /** One entry in ops's own fixed field set for a `submission_multi_link`
@@ -542,8 +544,12 @@ export interface LmsProgramItem {
   /** Groups tiles into the board's row sections ("Checkpoint 1 — Learn &
    * plan") — free text, matched by exact string. */
   checkpoint_label: string | null;
-  /** Team formation — max members for a team_setup item, null = unlimited. */
+  /** Team formation - max members for a team_setup item, null = unlimited. */
   max_team_size: number | null;
+  /** Mission summary - the hard word cap for a mission_summary item's
+   * judge-facing brief (null = the server default of 100). Enforced
+   * server-side; the authoring field only sets it. */
+  mission_summary_max_words?: number | null;
 }
 
 /** Mirrors the backend's MISSION_STEP_KEYS (services/lms/program.py) — the
@@ -659,6 +665,8 @@ export interface LmsProgramItemInput {
   guideline_url?: string | null;
   checkpoint_label?: string | null;
   max_team_size?: number | null;
+  /** mission_summary only — 10..1000, null = server default of 100. */
+  mission_summary_max_words?: number | null;
 }
 
 export interface LmsProgram {

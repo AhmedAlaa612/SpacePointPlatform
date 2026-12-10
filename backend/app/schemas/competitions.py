@@ -9,7 +9,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.lms import LmsSubmissionLink
 from app.schemas.lms_admin import StudentSummaryOut
@@ -29,6 +29,9 @@ class CompetitionTeamOut(BaseModel):
     is_observer: bool = False
     join_code: str | None = None
     roster_team_id: str | None = None
+    # Mission identity for judges (2026-12) — see schemas/teams.py::TeamOut.
+    mission_name: str | None = None
+    mission_summary: str | None = None
 
 
 class CompetitionTeamCreateIn(BaseModel):
@@ -60,6 +63,15 @@ class OpsGateLockIn(BaseModel):
 
 class CompetitionTeamRenameIn(BaseModel):
     name: str
+
+
+class CompetitionTeamMissionSummaryIn(BaseModel):
+    """Ops-side mission identity edit (2026-12) — both fields optional so a
+    PATCH can touch one without clobbering the other; an explicit empty
+    string clears it. See services/competitions/team_management.py::
+    set_team_mission_summary for why ops bypasses the student-side cap."""
+    mission_name: str | None = Field(default=None, max_length=150)
+    summary: str | None = None
 
 
 class CompetitionTeamMemberIn(BaseModel):
@@ -168,6 +180,9 @@ class CompetitionLeaderboardRowOut(BaseModel):
     rank: int
     team_id: UUID
     team_name: str
+    # Mission identity for judges/ops (2026-12) — see schemas/teams.py.
+    mission_name: str | None = None
+    mission_summary: str | None = None
     score: float | None = None
     z_score: float | None = None
     qualification: str | None = None
@@ -317,6 +332,9 @@ class JudgeEvaluationDetailOut(BaseModel):
 class TeamScoreBreakdownOut(BaseModel):
     team_id: UUID
     team_name: str
+    # Mission identity for judges/ops (2026-12) — see schemas/teams.py.
+    mission_name: str | None = None
+    mission_summary: str | None = None
     cohort_id: UUID
     status: str
     qualification: str | None = None
@@ -683,6 +701,13 @@ class CompetitionAdvanceTeamsIn(BaseModel):
     excuse_letter_mode: Literal["team", "individual", "both"] = "team"
     excuse_letter_overrides: ExcuseLetterConfig | None = None
     save_letter_config_as_default: bool = False
+    # Mission identity carry-over (2026-12) — when true and the source
+    # cohort's checklist has a `mission_summary` item, each advanced team's
+    # `mission_name`/`mission_summary` is copied onto its new target-cohort
+    # Team row. The Results tab only offers the checkbox when that item
+    # exists; the service re-checks and no-ops otherwise, so a stale client
+    # can't invent data.
+    copy_mission_summary: bool = False
 
 
 class CompetitionAdvanceResultOut(BaseModel):
@@ -690,6 +715,14 @@ class CompetitionAdvanceResultOut(BaseModel):
     team_name: str
     to_team_id: UUID
     members_advanced: int
+
+
+class CompetitionAdvanceOptionsOut(BaseModel):
+    """What the Advance Teams dialog may offer for the source cohort
+    (2026-12). `has_mission_summary_step` gates the opt-in
+    `copy_mission_summary` checkbox — nothing to carry over when the cohort
+    never collected a mission name/summary."""
+    has_mission_summary_step: bool = False
 
 
 # ── Team analytics (2026-09-16) ─────────────────────────────────────────
@@ -814,6 +847,9 @@ class CompetitionAnalyticsTeamOut(BaseModel):
     (awaiting_confirmation included, since confirming it is exactly that)."""
     team_id: UUID
     team_name: str
+    # Mission identity for judges/ops (2026-12) — see schemas/teams.py.
+    mission_name: str | None = None
+    mission_summary: str | None = None
     roster_team_id: str | None = None
     is_observer: bool = False
     member_count: int

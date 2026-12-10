@@ -62,6 +62,10 @@ export interface CompetitionLeaderboardRow {
   rank: number
   team_id: string
   team_name: string
+  /** The team's own mission name/brief, set through the checklist's
+   * `mission_summary` step (2026-12). NULL when the team never filled it. */
+  mission_name?: string | null
+  mission_summary?: string | null
   is_observer?: boolean
   score: number | null
   z_score?: number | null
@@ -200,6 +204,8 @@ export interface JudgeEvaluationDetail {
 export interface TeamScoreBreakdown {
   team_id: string
   team_name: string
+  mission_name?: string | null
+  mission_summary?: string | null
   cohort_id: string
   status: string
   qualification?: string | null
@@ -398,6 +404,8 @@ export interface CompetitionJudgeTeam {
   cohort_id: string | null
   member_ids: string[]
   member_names: string[]
+  mission_name?: string | null
+  mission_summary?: string | null
   already_scored: boolean
   // Team hit "Final Submit" — its checklist is frozen, only ops can reopen it.
   locked: boolean
@@ -420,10 +428,17 @@ export interface CompetitionTeam {
   is_observer?: boolean
   join_code?: string | null
   roster_team_id?: string | null
+  /** Judge-facing mission identity (2026-12) — NULL until the team fills
+   * the cohort checklist's `mission_summary` step. */
+  mission_name?: string | null
+  mission_summary?: string | null
 }
 
 export interface CompetitionTeamDetail {
-  team: { id: string; name: string; cohort_id: string | null; member_ids: string[]; member_names: string[] }
+  team: {
+    id: string; name: string; cohort_id: string | null; member_ids: string[]; member_names: string[]
+    mission_name?: string | null; mission_summary?: string | null
+  }
   submissions: CompetitionSubmissionItem[]
   // Defaults to [] server-side, so a cohort with no team-scoped mission_run
   // items (every cohort until Phase 2/3 items are authored) never carries
@@ -709,6 +724,15 @@ export const getCohortExcuseLetterTemplateApi = (cohortId: string): Promise<Excu
 export const updateCohortExcuseLetterTemplateApi = (cohortId: string, data: ExcuseLetterConfig): Promise<ExcuseLetterConfig> =>
   api.put<ExcuseLetterConfig>(`/competitions/admin/cohorts/${cohortId}/excuse-letter-template`, data).then((r) => r.data)
 
+export interface CompetitionAdvanceOptions {
+  has_mission_summary_step: boolean
+}
+
+/** What the Advance Teams dialog may offer for this (source) cohort. Only
+ * the mission carry-over flag so far — see the endpoint's own docstring. */
+export const getCohortAdvanceOptionsApi = (cohortId: string): Promise<CompetitionAdvanceOptions> =>
+  api.get<CompetitionAdvanceOptions>(`/competitions/admin/cohorts/${cohortId}/advance-options`).then((r) => r.data)
+
 export const advanceCohortTeamsApi = (
   cohortId: string,
   data: {
@@ -720,6 +744,10 @@ export const advanceCohortTeamsApi = (
     excuse_letter_mode?: "team" | "individual" | "both"
     excuse_letter_overrides?: ExcuseLetterConfig
     save_letter_config_as_default?: boolean
+    /** Copy each advanced team's mission name/summary onto its new
+     * target-cohort Team row (2026-12). Only offered when the source cohort
+     * has a `mission_summary` checklist step. */
+    copy_mission_summary?: boolean
   },
 ) =>
   api.post<CompetitionAdvanceResult[]>(`/competitions/admin/cohorts/${cohortId}/advance-teams`, data).then((r) => r.data)
@@ -805,6 +833,17 @@ export const createCohortTeamApi = (cohortId: string, name: string, is_observer?
 
 export const renameTeamApi = (teamId: string, name: string) =>
   api.patch<CompetitionTeam>(`/competitions/admin/teams/${teamId}`, { name }).then((r) => r.data)
+
+/** Ops-side edit of a team's judge-facing mission identity (2026-12). Both
+ * fields optional: omit the key to leave it alone, send "" to clear it.
+ * Never blocked by the student deadline or the team's final lock. */
+export const updateTeamMissionSummaryApi = (
+  teamId: string,
+  data: { mission_name?: string | null; summary?: string | null },
+) =>
+  api
+    .patch<CompetitionTeam>(`/competitions/admin/teams/${teamId}/mission-summary`, data)
+    .then((r) => r.data)
 
 export const deleteTeamApi = (teamId: string) =>
   api.delete<void>(`/competitions/admin/teams/${teamId}`).then((r) => r.data)
@@ -1022,6 +1061,8 @@ export interface CompetitionTeamQuizSubmission {
 export interface CompetitionAnalyticsTeam {
   team_id: string
   team_name: string
+  mission_name?: string | null
+  mission_summary?: string | null
   roster_team_id: string | null
   is_observer?: boolean
   member_count: number

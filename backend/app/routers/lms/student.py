@@ -72,6 +72,7 @@ from app.schemas.lms import (
     LmsTeamFormationCreateIn,
     LmsTeamFormationJoinIn,
     LmsTeamFormationPreviewOut,
+    LmsProgramMissionSummaryIn,
     LmsProgramTeamNameIn,
     ModuleItemOut,
     ModuleLockOut,
@@ -116,8 +117,9 @@ from app.models.team import Team
 from app.services.missions.verifiers.design import ensure_design
 from app.services.lms.program import (
     PROGRAM_ITEM_PDF_BUCKET, checkpoint_lock_readiness, checklist_item_locked, checklist_item_write_target,
-    formation_create_team, formation_join_by_code, formation_leave, formation_preview_join,
+    count_summary_words, formation_create_team, formation_join_by_code, formation_leave, formation_preview_join,
     get_student_checklist, list_student_assignments, refresh_item_progress, resolve_effective_poster_template_url,
+    resolve_mission_summary_max_words,
     team_final_locked, team_final_submit_readiness, team_for_cohort_member, team_section_frozen,
 )
 from app.services.competitions.team_management import finalize_team_submission
@@ -811,6 +813,9 @@ async def _checklist_item_out(
         submission_link_labels=item.submission_link_labels,
         submission_table_config=item.submission_table_config,
         max_team_size=getattr(item, "max_team_size", None),
+        mission_summary_max_words=(
+            resolve_mission_summary_max_words(item) if item.item_type == "mission_summary" else None
+        ),
     )
 
 
@@ -1149,6 +1154,78 @@ async def set_team_name(
     if collision is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="That team name is already taken")
     team.name = name
+
+    if item.requires_confirmation:
+        target.status = "awaiting_confirmation"
+    else:
+        target.status = "done"
+        target.completed_at = datetime.now(timezone.utc)
+    target.updated_by_user_id = current.id
+    target.updated_at = datetime.now(timezone.utc)
+
+    await db.commit()
+    await db.refresh(target)
+    return await _checklist_item_out(db, item=item, target=target)
+
+
+@router.post("/programs/{assignment_id}/items/{item_id}/mission-summary", response_model=LmsProgramChecklistItemOut)
+async def set_mission_summary(
+    assignment_id: uuid.UUID, item_id: uuid.UUID, body: LmsProgramMissionSummaryIn,
+    db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
+):
+    """A `mission_summary` item's one action — set the team's own mission
+    name (optional) and its short judge-facing brief. Always team-scoped
+    (validate_item_payload rejects any other scope at authoring time), so
+    any teammate can call this as many times as they want until the item's
+    deadline, last write wins — same convention `set_team_name` and every
+    other team-scoped write already follow.
+
+    Writes straight to `Team.mission_name`/`Team.mission_summary`: the
+    item's own progress row only tracks *that* the team did it
+    (status/who/when), never a second copy of the text, so every judge,
+    ops, leaderboard and export surface reads the same value with no extra
+    wiring. The word cap is the item's own `mission_summary_max_words`
+    (default 100) and is enforced here, not just in the drawer's counter."""
+    assignment, item, individual = await _own_progress_row(db, assignment_id=assignment_id, item_id=item_id, user=current)
+    if item.item_type != "mission_summary":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="This item isn't a mission summary step")
+    if item.deadline_at is not None and datetime.now(timezone.utc) > item.deadline_at:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="The deadline to submit your mission summary has passed")
+    if await checklist_item_locked(db, assignment=assignment, item=item):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="This step isn't unlocked yet")
+    if await team_final_locked(db, assignment=assignment, item=item):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail="Your team's final submission is locked — ask an ops staff member to reopen it",
+        )
+    if await team_section_frozen(db, assignment=assignment, item=item):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail="This section is frozen by a locked checkpoint — this checkpoint is now locked for your team",
+        )
+    target = await checklist_item_write_target(db, assignment=assignment, item=item, individual=individual, user_id=current.id)
+    if not isinstance(target, LmsProgramTeamItemProgress):
+        # Can't happen given item.scope is forced to "team" at authoring
+        # time (validate_item_payload) — guard rather than silently write
+        # to the wrong row if that invariant is ever broken.
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail="This mission summary item is misconfigured")
+    team = await db.get(Team, target.team_id)
+    if team is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Team not found")
+
+    summary = body.summary.strip()
+    if not summary:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Mission summary can't be empty")
+    max_words = resolve_mission_summary_max_words(item)
+    words = count_summary_words(summary)
+    if words > max_words:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail=f"Mission summary is {words} words — the limit is {max_words}",
+        )
+    mission_name = (body.mission_name or "").strip() or None
+    team.mission_name = mission_name
+    team.mission_summary = summary
 
     if item.requires_confirmation:
         target.status = "awaiting_confirmation"

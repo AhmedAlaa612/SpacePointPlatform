@@ -28,7 +28,7 @@ from app.models.team import Team
 from app.models.user import User
 from app.services.email import try_send_email
 from app.services.lms.ops_integration import send_registration_onboarding_email
-from app.services.lms.program import assign_lms_program
+from app.services.lms.program import assign_lms_program, effective_cohort_program_items
 from app.services.sessions.registration import register
 from app.services.teams import create_team, join_team, team_member_ids
 
@@ -252,11 +252,20 @@ async def advance_teams(
     excuse_letter_mode: str = "team",
     excuse_letter_overrides: dict[str, Any] | None = None,
     save_letter_config_as_default: bool = False,
+    copy_mission_summary: bool = False,
 ) -> list[TeamAdvanceResult]:
     """Idempotent per team: re-running with a team that's already advanced
     just re-resolves its existing target-cohort Team/Registrations rather
     than erroring or duplicating — same "a later call just confirms what's
-    already true" posture `join_team`/`assign_lms_program` already have."""
+    already true" posture `join_team`/`assign_lms_program` already have.
+
+    `copy_mission_summary` (2026-12) copies each source team's
+    `mission_name`/`mission_summary` onto its new target-cohort Team row —
+    a fresh Team row is minted per stage (see module docstring), so without
+    this the judge-facing mission identity would silently reset to empty for
+    every advanced team. Opt-in, and only when the *source* cohort actually
+    has a `mission_summary` checklist item, so a stage that doesn't collect
+    one behaves exactly as before."""
     to_cohort = await db.get(Cohort, to_cohort_id)
     if to_cohort is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Target cohort not found")
@@ -264,6 +273,16 @@ async def advance_teams(
     if save_letter_config_as_default and excuse_letter_overrides:
         clean_overrides = {k: v for k, v in excuse_letter_overrides.items() if v is not None and v != ""}
         to_cohort.excuse_letter_config = {**(to_cohort.excuse_letter_config or {}), **clean_overrides}
+
+    source_has_mission_summary = False
+    if copy_mission_summary:
+        # One resolve for the whole call, not per team — same
+        # "materialized checklist read once" posture every other cohort-scope
+        # read uses.
+        source_resolved = await effective_cohort_program_items(db, from_cohort_id)
+        if source_resolved is not None:
+            _, source_items, _ = source_resolved
+            source_has_mission_summary = any(i.item_type == "mission_summary" for i in source_items)
 
     results = []
     for team_id in team_ids:
@@ -354,6 +373,15 @@ async def advance_teams(
 
         if to_team is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=f"Team '{team.name}' has no members to advance")
+        # Mission identity carry-over (2026-12) — computed once for the whole
+        # call below (`source_has_mission_summary`), applied here only when
+        # the target row itself has nothing better: an explicit ops edit made
+        # after a first, idempotent advance must not be clobbered by a re-run.
+        if copy_mission_summary and source_has_mission_summary and to_team is not None:
+            if getattr(to_team, "mission_name", None) is None:
+                to_team.mission_name = getattr(team, "mission_name", None)
+            if getattr(to_team, "mission_summary", None) is None:
+                to_team.mission_summary = getattr(team, "mission_summary", None)
         from app.services.lms.program import sync_team_mission_runs
         await sync_team_mission_runs(db, team=to_team)
         results.append(TeamAdvanceResult(

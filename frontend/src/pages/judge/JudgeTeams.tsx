@@ -27,8 +27,15 @@ export default function JudgeTeams() {
     queryKey: ["judge-cohorts", scope],
     queryFn: () => getMyJudgeCohortsApi(scope),
   })
-  const [cohortId, setCohortId] = useState<string | null>(null)
-  const [mode, setMode] = useState<"participant" | "observer" | "all">("participant")
+  const [cohortId, setCohortId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null
+    return new URLSearchParams(window.location.search).get("cohort")
+  })
+  const [mode, setMode] = useState<"participant" | "observer" | "all">(() => {
+    if (typeof window === "undefined") return "participant"
+    const m = new URLSearchParams(window.location.search).get("mode")
+    return m === "observer" || m === "all" ? m : "participant"
+  })
   const [search, setSearch] = useState("")
   const [lockedFilter, setLockedFilter] = useState<LockedFilter>("all")
   const [sort, setSort] = useState<SortKey>("submissions")
@@ -40,8 +47,20 @@ export default function JudgeTeams() {
   }, [cohortId, mode, search, lockedFilter, sort, pageSize])
 
   useEffect(() => {
-    if (!cohortId && cohorts.length > 0) setCohortId(cohorts[0].id)
+    if (cohorts.length === 0) return
+    if (!cohortId || !cohorts.some((c) => c.id === cohortId)) {
+      setCohortId(cohorts[0].id)
+    }
   }, [cohorts, cohortId])
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !cohortId) return
+    const params = new URLSearchParams(window.location.search)
+    params.set("cohort", cohortId)
+    params.set("mode", mode)
+    const nextUrl = `${window.location.pathname}?${params.toString()}`
+    window.history.replaceState(null, "", nextUrl)
+  }, [cohortId, mode])
 
   const { data: teams = [], isLoading: teamsLoading } = useQuery<CompetitionJudgeTeam[]>({
     queryKey: ["judge-teams", cohortId, mode],
@@ -60,6 +79,7 @@ export default function JudgeTeams() {
       if (!q) return true
       return (
         team.name.toLowerCase().includes(q) ||
+        (team.mission_name && team.mission_name.toLowerCase().includes(q)) ||
         (team.roster_team_id && team.roster_team_id.toLowerCase().includes(q)) ||
         (team.member_names && team.member_names.some((m) => m.toLowerCase().includes(q)))
       )
@@ -274,7 +294,7 @@ export default function JudgeTeams() {
           </div>
         ) : (
             <>
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-3">
                 {rows.slice((page - 1) * pageSize, page * pageSize).map((team) => {
                 const done = team.items_done ?? 0
                 const total = team.items_total ?? 0
@@ -286,24 +306,21 @@ export default function JudgeTeams() {
                     key={team.id}
                     to={isOrgSurface ? "/organization/judging/teams/$teamId" : "/judge/teams/$teamId"}
                     params={{ teamId: team.id }}
-                    className="flex items-center justify-between p-3.5 sm:p-4 bg-card border border-border/70 rounded-2xl hover:border-primary/50 hover:bg-muted/20 transition-all gap-3 cursor-pointer"
+                    search={{ cohort: cohortId ?? undefined, mode } as never}
+                    className="flex items-center justify-between p-4 sm:p-5 bg-card border border-border/70 rounded-[10px] hover:border-primary/50 hover:bg-muted/20 transition-all gap-4 cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <div className="p-1 rounded-lg bg-muted/60 text-muted-foreground shrink-0">
-                        <ChevronRight size={14} />
-                      </div>
-
-                      <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 text-primary font-bold flex items-center justify-center text-xs shrink-0">
-                        {team.name.trim().slice(0, 2).toUpperCase()}
+                      <div className="p-1.5 rounded-[10px] bg-muted/60 text-muted-foreground shrink-0">
+                        <ChevronRight size={15} />
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                          <p className="text-sm font-semibold text-foreground truncate max-w-full">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-base font-semibold text-foreground">
                             {team.name}
                           </p>
                           {team.is_observer && (
-                            <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
+                            <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-[10px] bg-primary/10 text-primary border border-primary/25">
                               Observer
                             </span>
                           )}
@@ -312,9 +329,21 @@ export default function JudgeTeams() {
                               ({team.roster_team_id})
                             </span>
                           )}
+                          {team.mission_name && team.mission_name.trim() && team.mission_name.trim() !== team.name && (
+                            <span
+                              className="inline-flex items-center px-3 py-1 rounded-[10px] border-2 bg-transparent text-xs font-semibold text-foreground"
+                              style={{
+                                borderWidth: "var(--sp-control-border-width)",
+                                borderColor: "var(--sp-control-border-color)",
+                              }}
+                              title={team.mission_name}
+                            >
+                              {team.mission_name}
+                            </span>
+                          )}
                           {team.locked && (
                             <span
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shrink-0"
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shrink-0"
                               title={team.locked_at ? `Locked on ${new Date(team.locked_at).toLocaleString()}` : "Final submission locked"}
                             >
                               <Lock size={11} />
@@ -322,7 +351,7 @@ export default function JudgeTeams() {
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-muted-foreground truncate mt-0.5">
+                        <p className="text-sm text-muted-foreground mt-1">
                           {memberCount} {memberCount === 1 ? "member" : "members"}
                         </p>
                       </div>

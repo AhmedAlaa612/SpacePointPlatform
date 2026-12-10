@@ -973,6 +973,7 @@ async def clone_cohort(
                         submission_table_config=item.submission_table_config,
                         pdf_path=copy_pdf_path,
                         deadline_at=item.deadline_at,
+                        mission_summary_max_words=getattr(item, "mission_summary_max_words", None),
                         session_date=item.session_date,
                         session_starts_at=item.session_starts_at,
                         session_location=item.session_location,

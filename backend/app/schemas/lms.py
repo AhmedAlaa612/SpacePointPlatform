@@ -636,6 +636,10 @@ class LmsProgramChecklistItemOut(BaseModel):
     locked: bool = False
     # Team formation — max members for a team_setup item, None = unlimited.
     max_team_size: int | None = None
+    # Mission summary — resolved word cap for a mission_summary item (stored
+    # value or the service default), so the drawer's counter matches exactly
+    # what the server will accept. None for every other item type.
+    mission_summary_max_words: int | None = None
 
 
 class ChatIdentityOut(BaseModel):
@@ -709,6 +713,12 @@ class LmsProgramChecklistOut(BaseModel):
     # Student-shareable join code for team formation (None when no team).
     team_code: str | None = None
     team_members: list[LmsTeamMemberOut] = []
+    # Mission identity for judges (2026-12) — read from the team's own
+    # `mission_name`/`mission_summary`, set by this checklist's
+    # `mission_summary` item. Resolved once here, same as team_name above,
+    # so the student drawer prefills without a per-item round trip.
+    team_mission_name: str | None = None
+    team_mission_summary: str | None = None
     # None means the team's checklist is still editable — set once any
     # teammate has hit "Final Submit" (routers/lms/student.py::
     # final_submit_program). Same None-for-no-team/no-team-items posture
@@ -743,6 +753,18 @@ class LmsProgramTeamNameIn(BaseModel):
     `set_team_name`. Trimmed and length-capped to `learner_teams.name`'s
     own column width (models/team.py)."""
     name: str = Field(min_length=1, max_length=100)
+
+
+class LmsProgramMissionSummaryIn(BaseModel):
+    """A `mission_summary` item's one action — see routers/lms/student.py's
+    `set_mission_summary`. `mission_name` is optional: a team whose mission
+    is simply its own name leaves it blank, and judges then show the team
+    name alone. Lengths mirror `learner_teams.mission_name`'s own column
+    width (models/team.py); the word cap on `summary` is per-item and lives
+    server-side (LmsProgramItem.mission_summary_max_words), not here, so the
+    400 can name the actual limit."""
+    mission_name: str | None = Field(default=None, max_length=150)
+    summary: str = Field(min_length=1)
 
 
 class LmsProgramItemSubmitIn(BaseModel):

@@ -374,7 +374,10 @@ async def _populate_item_sheet(
 
         else:
             is_text = representative_item.item_type == "submission" and representative_item.submission_field_type == "text"
-            sub_header = "Submitted Text" if is_text else "Submitted Link"
+            if representative_item.item_type == "mission_summary":
+                sub_header = "Mission Name / Summary"
+            else:
+                sub_header = "Submitted Text" if is_text else "Submitted Link"
             sheet.append([*prefix_headers, sub_header, *suffix_headers])
 
             for team in teams_sorted:
@@ -402,7 +405,17 @@ async def _populate_item_sheet(
                     status_val,
                 ]
                 sub_val = ""
-                if tp:
+                if representative_item.item_type == "mission_summary":
+                    # The text lives on `Team`, never on the progress row
+                    # (2026-12) — see models/team.py's mission_name comment.
+                    mission_bits = [
+                        bit for bit in (
+                            getattr(team, "mission_name", None),
+                            getattr(team, "mission_summary", None),
+                        ) if bit
+                    ]
+                    sub_val = "\n\n".join(mission_bits)
+                elif tp:
                     if is_text:
                         sub_val = tp.submitted_text or tp.submitted_url or ""
                     else:

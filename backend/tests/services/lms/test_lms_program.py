@@ -1244,6 +1244,78 @@ def test_individual_items_and_quizzes_accept_a_deadline():
     validate_item_payload(manual_body)  # does not raise
 
 
+# ── mission_summary authoring validation (2026-12) ─────────────────────────
+
+def test_mission_summary_must_be_team_scoped():
+    body = LmsProgramItemIn(item_type="mission_summary", title="Mission summary", scope="individual")
+    with pytest.raises(HTTPException) as exc_info:
+        validate_item_payload(body)
+    assert exc_info.value.status_code == 400
+    assert "always team-scoped" in exc_info.value.detail
+
+
+def test_mission_summary_team_scoped_is_valid():
+    body = LmsProgramItemIn(item_type="mission_summary", title="Mission summary", scope="team")
+    validate_item_payload(body)  # does not raise
+
+
+def test_mission_summary_max_words_bounds():
+    from types import SimpleNamespace
+    from pydantic import ValidationError
+
+    for bad in (9, 1001, 0, -5):
+        with pytest.raises(ValidationError):
+            LmsProgramItemIn(
+                item_type="mission_summary", title="Mission summary", scope="team",
+                mission_summary_max_words=bad,
+            )
+        body = SimpleNamespace(
+            item_type="mission_summary", title="Mission summary", scope="team",
+            mission_summary_max_words=bad,
+            course_id=None, mission_id=None, variant_id=None, external_url=None,
+            submission_prompt=None, submission_multi_link=False, submission_link_labels=None,
+            submission_table_config=None, submission_field_type="link",
+            cohort_quiz_template_id=None, arcade_game_id=None, arcade_game_mode=None,
+            book_id=None, book_edition_id=None, book_profile=None, book_chapter=None,
+            book_chapters=None, book_min_completion_pct=None,
+            gated=False, optional=False, requires_confirmation=False, max_team_size=None,
+        )
+        with pytest.raises(HTTPException) as exc_info:
+            validate_item_payload(body)
+        assert exc_info.value.status_code == 400
+        assert "must be between" in exc_info.value.detail
+
+    for good in (10, 100, 1000):
+        validate_item_payload(LmsProgramItemIn(
+            item_type="mission_summary", title="Mission summary", scope="team",
+            mission_summary_max_words=good,
+        ))  # does not raise
+
+
+def test_only_mission_summary_can_set_max_words():
+    body = LmsProgramItemIn(
+        item_type="manual", title="Do a thing", mission_summary_max_words=50,
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        validate_item_payload(body)
+    assert exc_info.value.status_code == 400
+    assert "Only a mission_summary" in exc_info.value.detail
+
+
+def test_resolve_mission_summary_max_words_defaults_to_100():
+    from unittest.mock import MagicMock
+
+    from app.services.lms.program import (
+        DEFAULT_MISSION_SUMMARY_MAX_WORDS, count_summary_words, resolve_mission_summary_max_words,
+    )
+
+    assert DEFAULT_MISSION_SUMMARY_MAX_WORDS == 100
+    assert resolve_mission_summary_max_words(MagicMock(mission_summary_max_words=None)) == 100
+    assert resolve_mission_summary_max_words(MagicMock(mission_summary_max_words=42)) == 42
+    assert count_summary_words("  one   two\tthree\nfour ") == 4
+    assert count_summary_words("   ") == 0
+
+
 # ── submission_multi_link authoring validation (2026-09-14) ────────────────
 
 def test_submission_multi_link_is_valid_on_a_submission_item():

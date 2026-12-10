@@ -3247,10 +3247,13 @@ async def try_as_observer(
         )
     )
     if existing is not None and (getattr(existing, "mode", "participant") or "participant") != "observer":
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            detail="You already have a participant assignment in this cohort — observers need a separate account",
-        )
+        if not is_sp_staff and existing.registration_id is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                detail="You already have a participant assignment in this cohort — observers need a separate account",
+            )
+        existing.mode = "observer"
+        await db.flush()
 
     if "observer" not in current.role_values:
         current.roles = [*current.roles, UserRole.observer]
@@ -3632,6 +3635,7 @@ async def import_cohort_override_items(
             pdf_path=copy_pdf_path,
             deadline_at=src.deadline_at,
             max_team_size=src.max_team_size,
+            mission_summary_max_words=getattr(src, "mission_summary_max_words", None),
             session_date=src.session_date,
             session_starts_at=src.session_starts_at,
             session_location=src.session_location,

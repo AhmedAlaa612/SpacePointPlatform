@@ -362,6 +362,8 @@ export default function RoadmapBoard() {
         <TaskDrawer
           key={openItem?.id ?? "closed"} item={openItem} items={items} assignmentId={assignmentId} teamName={checklist.team_name}
           teamCode={checklist.team_code ?? null} teamMembers={checklist.team_members ?? []}
+          teamMissionName={checklist.team_mission_name ?? null}
+          teamMissionSummary={checklist.team_mission_summary ?? null}
           teamFinalLocked={!!checklist.team_final_locked_at}
           onClose={() => setOpenItemId(null)} onChanged={invalidate}
         />

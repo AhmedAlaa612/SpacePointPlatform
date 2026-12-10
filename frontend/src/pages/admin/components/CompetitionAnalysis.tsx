@@ -1011,6 +1011,11 @@ export function TeamAnalysisCard({
             {team.member_count} {team.member_count === 1 ? "member" : "members"}
             {joinCode ? <> · Code: <span className="font-mono">{joinCode}</span></> : null}
           </p>
+          {team.mission_name && team.mission_name.trim() && team.mission_name.trim() !== team.team_name && (
+            <p className="text-xs text-primary font-medium truncate mt-0.5" title={team.mission_summary ?? undefined}>
+              {team.mission_name}
+            </p>
+          )}
         </div>
 
         {team.locked && (
@@ -1561,6 +1566,7 @@ function TeamTable({
     const filtered = q
       ? teams.filter((t) =>
           t.team_name.toLowerCase().includes(q) ||
+          (t.mission_name ?? "").toLowerCase().includes(q) ||
           (t.roster_team_id ?? "").toLowerCase().includes(q) ||
           t.members.some((m) => m.name.toLowerCase().includes(q)))
       : teams
@@ -1589,6 +1595,8 @@ function TeamTable({
   const exportXlsx = () => {
     const sheet = XLSX.utils.json_to_sheet(rows.map((t) => ({
       Team: t.team_name,
+      "Mission name": t.mission_name ?? "",
+      "Mission summary": t.mission_summary ?? "",
       "Team ID": t.roster_team_id ?? "",
       Members: t.member_count,
       "Never logged in": t.never_logged_in,

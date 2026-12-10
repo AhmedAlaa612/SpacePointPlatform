@@ -106,6 +106,8 @@ async def _hydrate_teams_with_members(db: AsyncSession, teams: list[Team]) -> li
                 "is_observer": getattr(team, "is_observer", False),
                 "join_code": getattr(team, "join_code", None),
                 "roster_team_id": getattr(team, "roster_team_id", None),
+                "mission_name": getattr(team, "mission_name", None),
+                "mission_summary": getattr(team, "mission_summary", None),
             }
         )
     return out
@@ -146,6 +148,9 @@ async def list_teams_with_members_paged(
         stmt = stmt.where(
             or_(
                 Team.name.ilike(like),
+                # Mission name is what ops screens actually show next to the
+                # team name (2026-12) — searching for it must find the team.
+                Team.mission_name.ilike(like),
                 Team.roster_team_id.ilike(like),
                 Team.join_code.ilike(like),
                 exists(
@@ -202,6 +207,42 @@ async def rename_team(db: AsyncSession, *, team_id: uuid.UUID, name: str) -> Tea
             await db.flush()
     except IntegrityError:
         raise HTTPException(409, detail="A team with this name already exists in this cohort")
+    return team
+
+
+async def set_team_mission_summary(
+    db: AsyncSession, *, team_id: uuid.UUID,
+    mission_name: str | None = None,
+    summary: str | None = None,
+    set_mission_name: bool = False,
+    set_summary: bool = False,
+) -> Team:
+    """Ops-side edit of a team's judge-facing mission identity (2026-12).
+
+    Deliberately unconditional: no deadline, no final-lock and no checkpoint
+    check, unlike the student's own `set_mission_summary`
+    (routers/lms/student.py). Ops fixing a typo or a missing brief the night
+    before judging is exactly the case this exists for, and the team's final
+    submission lock is already the student-side gate — ops is the escape
+    hatch, same posture `unlock_team_submission` takes for the lock itself.
+
+    `set_mission_name`/`set_summary` distinguish "not sent" (leave alone)
+    from "sent as empty" (clear) — a plain `None` default can't express both,
+    and PATCH semantics need to. The word cap is NOT enforced here on
+    purpose: ops may need to fit an already-approved summary, and this is
+    the only path that can edit after the student deadline."""
+    team = await db.get(Team, team_id)
+    if team is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Team not found")
+    if set_mission_name:
+        name = (mission_name or "").strip()
+        if len(name) > 150:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Mission name is too long (max 150 characters)")
+        team.mission_name = name or None
+    if set_summary:
+        summary_text = (summary or "").strip()
+        team.mission_summary = summary_text or None
+    await db.flush()
     return team
 
 

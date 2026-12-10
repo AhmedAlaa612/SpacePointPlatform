@@ -47,6 +47,8 @@ async def _team_out(db: AsyncSession, team: Team) -> TeamOut:
     return TeamOut(
         id=team.id, name=team.name, cohort_id=team.cohort_id, member_ids=member_ids,
         member_names=[m.full_name for m in members if m is not None],
+        mission_name=getattr(team, "mission_name", None),
+        mission_summary=getattr(team, "mission_summary", None),
     )
 
 
@@ -125,6 +127,8 @@ async def _batch_team_outs(db: AsyncSession, teams: list[Team]) -> dict[uuid.UUI
             cohort_id=t.cohort_id,
             member_ids=member_ids_by_team.get(t.id, []),
             member_names=member_names_by_team.get(t.id, []),
+            mission_name=getattr(t, "mission_name", None),
+            mission_summary=getattr(t, "mission_summary", None),
         )
         for t in teams
     }
@@ -228,6 +232,7 @@ async def list_my_teams_paged(
             for r in rows
             if needle in r.name.lower()
             or needle in (r.roster_team_id or "").lower()
+            or needle in (r.mission_name or "").lower()
             or any(needle in m.lower() for m in r.member_names)
         ]
     if sort == "pct":

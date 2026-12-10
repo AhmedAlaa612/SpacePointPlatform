@@ -102,6 +102,22 @@ class Team(Base):
     # observers. Excluded from judging queues, leaderboards, and
     # certificates; ops can still inspect via explicit observer filters.
     is_observer = Column(Boolean, nullable=False, default=False, server_default="false", index=True)
+    # Mission identity for judges (2026-12) — a competition team's own
+    # presentation label for its mission, which routinely differs from the
+    # team's name ("Team Alpha" presenting "Orbital Debris Tracer"). Stored
+    # on the Team, not on `lms_program_team_item_progress`, so every read
+    # surface (judge roster/detail, ops Results/Teams/Analysis, Excel
+    # export) gets it without a per-item join, and so two checklist items
+    # pointing at the same cohort (a program template plus a cohort
+    # override, or a re-authored item) can never disagree.
+    # `mission_summary` is a short judge-facing brief (~100 words, word cap
+    # configurable per checklist item via
+    # `LmsProgramItem.mission_summary_max_words`). Both NULL until the team
+    # fills the checklist's `mission_summary` step; never auto-derived from
+    # `name`. Editable by any teammate until their final-submission lock,
+    # and by ops at any time (services/competitions/team_management.py).
+    mission_name = Column(String(150), nullable=True)
+    mission_summary = Column(Text, nullable=True)
 
 
 class TeamMember(Base):

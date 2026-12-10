@@ -997,6 +997,11 @@ export function ItemForm({
   // A checkpoint is a pure team gate (title/description only) — always
   // team-scoped, never optional, no confirmation, no linked content.
   const isCheckpoint = itemType === "checkpoint"
+  // Mission summary (2026-12) — a team's own presentation label + short
+  // judge-facing brief. Always team-scoped (no individual variant), but
+  // otherwise a normal gated step: it can be optional, confirmation-gated
+  // and borrowed into a checkpoint section like any other deliverable.
+  const isMissionSummary = itemType === "mission_summary"
   const [courseId, setCourseId] = useState(initial?.course_id ?? "")
   const [missionId, setMissionId] = useState(initial?.mission_id ?? "")
   const [variantId, setVariantId] = useState(initial?.variant_id ?? "")
@@ -1087,6 +1092,11 @@ export function ItemForm({
     initial?.book_min_completion_pct != null ? String(initial.book_min_completion_pct) : "100",
   )
   const [maxTeamSize, setMaxTeamSize] = useState(initial?.max_team_size != null ? String(initial.max_team_size) : "")
+  // mission_summary only — the hard word cap for the team's brief. Blank
+  // means "use the server default" (100); the server bounds it to 10..1000.
+  const [missionSummaryMaxWords, setMissionSummaryMaxWords] = useState(
+    initial?.mission_summary_max_words != null ? String(initial.mission_summary_max_words) : "",
+  )
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
 
@@ -1190,6 +1200,12 @@ export function ItemForm({
       const n = Number(maxTeamSize.trim());
       if (!Number.isInteger(n) || n < 2) { setError("Max members must be at least 2 or blank for unlimited"); return }
     }
+    if (isMissionSummary && missionSummaryMaxWords.trim()) {
+      const n = Number(missionSummaryMaxWords.trim());
+      if (!Number.isInteger(n) || n < 10 || n > 1000) {
+        setError("Word limit must be between 10 and 1000, or blank for the default of 100"); return
+      }
+    }
 
     setSaving(true)
     try {
@@ -1199,7 +1215,7 @@ export function ItemForm({
         description: description.trim() || null,
         optional: isCheckpoint ? false : optional,
         requires_confirmation: isCheckpoint ? false : requiresConfirmation,
-        scope: itemType === "team_setup" || isCheckpoint || (TEAM_SCOPABLE_TYPES.has(itemType) && teamScoped) ? "team" : "individual",
+        scope: itemType === "team_setup" || isCheckpoint || isMissionSummary || (TEAM_SCOPABLE_TYPES.has(itemType) && teamScoped) ? "team" : "individual",
         course_id: itemType === "course" ? courseId : null,
         mission_id: itemType === "mission_run" ? missionId : null,
         variant_id: itemType === "mission_run" ? (variantId || null) : null,
@@ -1255,6 +1271,8 @@ export function ItemForm({
           : null,
         checkpoint_label: isCheckpoint ? null : checkpointLabel.trim() || null,
         max_team_size: itemType === "team_setup" && maxTeamSize.trim() ? Number(maxTeamSize.trim()) : null,
+        mission_summary_max_words:
+          isMissionSummary && missionSummaryMaxWords.trim() ? Number(missionSummaryMaxWords.trim()) : null,
       })
     } catch (e: unknown) {
       const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
@@ -1872,6 +1890,25 @@ export function ItemForm({
         </p>
       )}
 
+      {isMissionSummary && (
+        <div className="flex flex-col gap-1">
+          <p className="text-xs text-muted-foreground">
+            The team writes its own mission name and a short brief for judges. Any teammate can edit it
+            until the team locks its final submission; judges see the team name, then the mission name,
+            then this summary, before their scoring fields.
+          </p>
+          <label className="text-[11px] font-medium text-muted-foreground">Word limit (optional, blank = 100)</label>
+          <input
+            type="number" min={10} max={1000} value={missionSummaryMaxWords}
+            onChange={(e) => setMissionSummaryMaxWords(e.target.value)}
+            placeholder="100" className={inputCls}
+          />
+          <span className="text-[11px] text-muted-foreground">
+            The server rejects a summary over this many words; the student drawer's live counter mirrors it exactly.
+          </span>
+        </div>
+      )}
+
       {itemType === "quiz" && (
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
@@ -1935,6 +1972,8 @@ export function ItemForm({
               ? "Leave blank for no deadline. After it passes, students can no longer submit or replace answers; already-submitted content and confirmation are unaffected."
               : itemType === "team_setup"
               ? "Team formation deadline. After it passes, students can't create, join, leave, or rename — ops handles exceptions."
+              : itemType === "mission_summary"
+              ? "Leave blank for no deadline. After it passes, students can no longer edit the mission name or summary; ops can still fix either before judging."
               : itemType === "quiz"
               ? "Leave blank for no deadline. After it passes, students can no longer start or submit this quiz; submitted results remain viewable."
               : "Leave blank for no deadline. After it passes, students can no longer complete this step."}
@@ -2064,6 +2103,11 @@ export function ItemForm({
         {isCheckpoint && (
           <span className="text-xs text-muted-foreground">
             Always shared with the whole team and always required — any teammate can lock it once its section is done.
+          </span>
+        )}
+        {isMissionSummary && (
+          <span className="text-xs text-muted-foreground">
+            Always shared with the whole team — any teammate can edit the mission name and summary until the team locks its final submission.
           </span>
         )}
       </div>

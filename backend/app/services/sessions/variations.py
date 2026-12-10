@@ -334,6 +334,7 @@ async def _clone_lms_items_to_variation(
             pdf_path=copy_pdf_path,
             deadline_at=item.deadline_at,
             max_team_size=getattr(item, "max_team_size", None),
+            mission_summary_max_words=getattr(item, "mission_summary_max_words", None),
             session_date=item.session_date,
             session_starts_at=item.session_starts_at,
             session_location=item.session_location,

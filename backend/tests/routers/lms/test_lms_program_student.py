@@ -1444,3 +1444,160 @@ async def test_team_setup_rejects_the_wrong_item_type(db, client):
         headers=_headers(student), json={"name": "Falcon Eye"},
     )
     assert resp.status_code == http_status.HTTP_400_BAD_REQUEST
+
+
+# ── mission_summary (2026-12 team mission identity) ─────────────────────────
+
+async def _mission_summary_setup(db, *, max_words=None, deadline_at=None):
+    """Author + cohort + one mission_summary item + one team, committed."""
+    author = await _author(db)
+    cohort, lms_program = await _cohort_with_checklist(db, author=author)
+    item = LmsProgramItem(
+        id=uuid.uuid4(), owner_type="program", owner_id=lms_program.id, position=1,
+        item_type="mission_summary", title="Mission summary", scope="team",
+        mission_summary_max_words=max_words, deadline_at=deadline_at,
+    )
+    db.add(item)
+    student_a = await _student(db)
+    student_b = await _student(db)
+    await db.commit()
+    team = await create_team(
+        db, name="T-014", created_by=student_a.id, cohort_id=cohort.id, member_ids=[student_b.id],
+        roster_team_id="T-014",
+    )
+    assignment_a = await assign_lms_program(db, user_id=student_a.id, cohort_id=cohort.id)
+    assignment_b = await assign_lms_program(db, user_id=student_b.id, cohort_id=cohort.id)
+    await db.commit()
+    return cohort, item, team, student_a, student_b, assignment_a, assignment_b
+
+
+@pytest.mark.asyncio
+async def test_mission_summary_lets_any_teammate_write_it(db, client):
+    from app.models.team import Team
+
+    _, item, team, student_a, student_b, assignment_a, assignment_b = await _mission_summary_setup(db)
+    payload = {
+        "mission_name": "Orbital Debris Sweeper",
+        "summary": "A CubeSat that maps and deorbits small debris.",
+    }
+
+    resp = await client.post(
+        f"/lms/programs/{assignment_a.id}/items/{item.id}/mission-summary",
+        headers=_headers(student_a), json=payload,
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "done"
+    assert body["updated_by_name"] == student_a.full_name
+
+    row = (await db.execute(select(Team).where(Team.id == team.id))).scalar_one()
+    assert row.mission_name == "Orbital Debris Sweeper"
+    assert row.mission_summary == "A CubeSat that maps and deorbits small debris."
+
+    # A different teammate overwrites it — last write wins, no lock.
+    resp2 = await client.post(
+        f"/lms/programs/{assignment_b.id}/items/{item.id}/mission-summary",
+        headers=_headers(student_b),
+        json={"mission_name": "", "summary": "A different brief from the second teammate."},
+    )
+    assert resp2.status_code == 200, resp2.text
+    await db.refresh(team)
+    assert team.mission_name is None
+    assert team.mission_summary == "A different brief from the second teammate."
+
+    # The checklist envelope prefills the drawer with the same values.
+    detail = await client.get(f"/lms/programs/{assignment_b.id}", headers=_headers(student_b))
+    assert detail.json()["team_mission_summary"] == "A different brief from the second teammate."
+
+
+@pytest.mark.asyncio
+async def test_mission_summary_enforces_the_item_word_cap(db, client):
+    _, item, _, student_a, _, assignment_a, _ = await _mission_summary_setup(db, max_words=5)
+
+    resp = await client.post(
+        f"/lms/programs/{assignment_a.id}/items/{item.id}/mission-summary",
+        headers=_headers(student_a), json={"summary": "one two three four five six"},
+    )
+    assert resp.status_code == http_status.HTTP_400_BAD_REQUEST
+    assert "limit is 5" in resp.json()["detail"]
+
+    ok = await client.post(
+        f"/lms/programs/{assignment_a.id}/items/{item.id}/mission-summary",
+        headers=_headers(student_a), json={"summary": "one two three four five"},
+    )
+    assert ok.status_code == 200, ok.text
+
+
+@pytest.mark.asyncio
+async def test_mission_summary_rejects_an_empty_summary(db, client):
+    _, item, _, student_a, _, assignment_a, _ = await _mission_summary_setup(db)
+
+    resp = await client.post(
+        f"/lms/programs/{assignment_a.id}/items/{item.id}/mission-summary",
+        headers=_headers(student_a), json={"mission_name": "Only a name", "summary": "   "},
+    )
+    assert resp.status_code == http_status.HTTP_400_BAD_REQUEST
+    assert "empty" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_mission_summary_blocked_after_deadline(db, client):
+    _, item, _, student_a, _, assignment_a, _ = await _mission_summary_setup(
+        db, deadline_at=datetime.now(timezone.utc) - timedelta(days=1),
+    )
+
+    resp = await client.post(
+        f"/lms/programs/{assignment_a.id}/items/{item.id}/mission-summary",
+        headers=_headers(student_a), json={"summary": "Too late now"},
+    )
+    assert resp.status_code == http_status.HTTP_400_BAD_REQUEST
+
+
+@pytest.mark.asyncio
+async def test_mission_summary_403s_for_a_student_with_no_team(db, client):
+    author = await _author(db)
+    cohort, lms_program = await _cohort_with_checklist(db, author=author)
+    item = LmsProgramItem(
+        id=uuid.uuid4(), owner_type="program", owner_id=lms_program.id, position=1,
+        item_type="mission_summary", title="Mission summary", scope="team",
+    )
+    db.add(item)
+    solo_student = await _student(db)
+    await db.commit()
+    assignment = await assign_lms_program(db, user_id=solo_student.id, cohort_id=cohort.id)
+    await db.commit()
+
+    resp = await client.post(
+        f"/lms/programs/{assignment.id}/items/{item.id}/mission-summary",
+        headers=_headers(solo_student), json={"summary": "No team to attach this to"},
+    )
+    assert resp.status_code == http_status.HTTP_403_FORBIDDEN
+
+
+@pytest.mark.asyncio
+async def test_mission_summary_rejects_another_item_type(db, client):
+    author = await _author(db)
+    cohort, lms_program = await _cohort_with_checklist(db, author=author)
+    item = await _course_item(db, lms_program=lms_program, author=author, position=1)
+    student = await _student(db)
+    await db.commit()
+    assignment = await assign_lms_program(db, user_id=student.id, cohort_id=cohort.id)
+    await db.commit()
+
+    resp = await client.post(
+        f"/lms/programs/{assignment.id}/items/{item.id}/mission-summary",
+        headers=_headers(student), json={"summary": "Nope"},
+    )
+    assert resp.status_code == http_status.HTTP_400_BAD_REQUEST
+
+
+@pytest.mark.asyncio
+async def test_team_submission_items_never_lists_a_bare_mission_summary_row(db):
+    """A judge-facing submissions list must not show mission_summary as an
+    empty pending row — its content lives on the team, see the service's own
+    comment next to the exclusion."""
+    from app.services.lms.program import team_submission_items
+
+    _, item, team, _, _, _, _ = await _mission_summary_setup(db)
+    rows = await team_submission_items(db, team_id=team.id)
+    assert rows == []

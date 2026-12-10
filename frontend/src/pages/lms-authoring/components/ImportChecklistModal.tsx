@@ -16,6 +16,7 @@ import {
   ListChecks,
   Loader2,
   Lock,
+  Megaphone,
   Plus,
   Rocket,
   Search,
@@ -53,6 +54,7 @@ const TYPE_ICONS: Record<LmsProgramItemType, typeof BookOpen> = {
   session: Calendar,
   quiz: HelpCircle,
   team_setup: Users,
+  mission_summary: Megaphone,
   checkpoint: Flag,
 }
 
@@ -68,6 +70,7 @@ const TYPE_LABELS: Record<LmsProgramItemType, string> = {
   session: "Session",
   quiz: "Quiz",
   team_setup: "Team Setup",
+  mission_summary: "Mission Summary",
   checkpoint: "Checkpoint",
 }
 

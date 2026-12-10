@@ -585,7 +585,7 @@ class ItemReorderIn(BaseModel):
 
 LmsProgramItemType = Literal[
     "course", "mission_run", "external_link", "submission", "pdf", "manual", "session", "quiz", "team_setup",
-    "checkpoint", "arcade_game", "book",
+    "checkpoint", "arcade_game", "book", "mission_summary",
 ]
 # individual (default) tracks per-student, exactly as every item did before
 # this existed. team means the whole `Team` shares one progress row — a
@@ -651,6 +651,10 @@ class LmsProgramItemIn(BaseModel):
     checkpoint_label: str | None = Field(default=None, max_length=120)
     # Team formation — max members for a team_setup item, None = unlimited.
     max_team_size: int | None = Field(default=None, ge=2)
+    # Mission summary — the hard word cap for a mission_summary item's
+    # judge-facing brief. None = service default (100). mission_summary-only,
+    # validated in services/lms/program.py::validate_item_payload.
+    mission_summary_max_words: int | None = Field(default=None, ge=10, le=1000)
 
 
 class LmsProgramItemOut(BaseModel):
@@ -716,6 +720,9 @@ class LmsProgramItemOut(BaseModel):
     guideline_video_uploaded: bool = False
     checkpoint_label: str | None = None
     max_team_size: int | None = None
+    # Mission summary — resolved cap for a mission_summary item (the stored
+    # column, or the service default when NULL). None for every other type.
+    mission_summary_max_words: int | None = None
 
 
 class LmsProgramItemReorderIn(BaseModel):
