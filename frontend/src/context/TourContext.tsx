@@ -240,6 +240,7 @@ export function TourProvider({
 
   useEffect(() => {
     if (!user?.id) return;
+    if (isAutoStartResolved) return;
     // Don't auto-pop on full-screen player / live quiz gameplay routes
     if (
       pathname.startsWith("/learn/courses/") ||
@@ -301,7 +302,16 @@ export function TourProvider({
     }, 700);
 
     return () => window.clearTimeout(timer);
-  }, [user?.id, hasMissingProfileFields, surface, activeRole, pathname, run, autoStartKey]);
+  }, [
+    user?.id,
+    hasMissingProfileFields,
+    surface,
+    activeRole,
+    pathname,
+    run,
+    autoStartKey,
+    isAutoStartResolved,
+  ]);
 
   const value = useMemo<TourContextValue>(
     () => ({

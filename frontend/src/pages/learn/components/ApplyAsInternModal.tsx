@@ -170,7 +170,10 @@ export function ApplyAsInternModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent
+        data-tour="intern-modal-content"
+        className="max-w-lg max-h-[90vh] overflow-y-auto"
+      >
         <DialogHeader>
           <div className="flex items-center gap-2 text-primary font-semibold text-xs uppercase tracking-wider mb-1">
             <Briefcase className="size-4" />

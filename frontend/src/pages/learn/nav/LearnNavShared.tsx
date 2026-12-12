@@ -10,7 +10,7 @@ import { useAuth } from "@/context/AuthContext";
 import { getIntakeEligibilityApi } from "@/api/instructors/applicant";
 import { getInternshipIntakeEligibilityApi } from "@/api/internship";
 import { getNotificationsApi, markAllReadApi } from "@/api/notifications";
-import type { TourActionGuide } from "@/lib/tours";
+import type { TourActionGuide, TourStepDef } from "@/lib/tours";
 import { cn } from "@/lib/utils";
 import { isStudentOnlyAccount, roleHomePath } from "@/lib/roleHome";
 import { ApplyAsInstructorModal } from "../components/ApplyAsInstructorModal";
@@ -74,26 +74,10 @@ export function LearnTutorialButton({
         {
           id: "action-learn-internship",
           title: "Apply for internship",
-          description: "Open the profile menu and start your internship application.",
-          steps: [
-            {
-              id: "act-learn-internship-1",
-              selector: '[data-tour="learn-apply-intern-item"]',
-              title: "Apply for internship",
-              content: "Choose Apply for internship from your profile menu to open the application.",
-              placement: "auto",
-              allowInteraction: true,
-              advanceOnClick: true,
-              beforeStep: () => {
-                const targetSurface = window.innerWidth < 768 ? "mobile" : "desktop";
-                window.dispatchEvent(
-                  new CustomEvent("sp:intern-tour-control", {
-                    detail: { menuOpen: true, modalOpen: false, targetSurface },
-                  }),
-                );
-              },
-            },
-          ],
+          description: "Open your profile menu, then view the internship application.",
+          steps: createInternshipApplicationTourSteps(
+            () => (window.innerWidth < 768 ? "mobile" : "desktop"),
+          ),
           onEnd: () => {
             window.dispatchEvent(
               new CustomEvent("sp:intern-tour-control", { detail: { menuOpen: false } }),
@@ -112,6 +96,46 @@ export function LearnTutorialButton({
       additionalActions={internshipGuides}
     />
   );
+}
+
+export function createInternshipApplicationTourSteps(
+  getSurface: () => "desktop" | "mobile",
+): TourStepDef[] {
+  return [
+    {
+      id: "intern-guide-profile-menu-item",
+      selector: '[data-tour="learn-apply-intern-item"]',
+      title: "Apply for internship",
+      content: "Choose Apply for internship from your profile menu.",
+      placement: "auto",
+      allowInteraction: true,
+      advanceOnClick: true,
+      beforeStep: () => {
+        const targetSurface = getSurface();
+        window.dispatchEvent(
+          new CustomEvent("sp:intern-tour-control", {
+            detail: { menuOpen: true, modalOpen: false, targetSurface },
+          }),
+        );
+      },
+    },
+    {
+      id: "intern-guide-application-modal",
+      selector: '[data-tour="intern-modal-content"]',
+      title: "Internship application",
+      content: "The application form is now open. Review it and complete the fields when you're ready.",
+      placement: "auto",
+      allowInteraction: true,
+      beforeStep: () => {
+        const targetSurface = getSurface();
+        window.dispatchEvent(
+          new CustomEvent("sp:intern-tour-control", {
+            detail: { menuOpen: false, modalOpen: true, targetSurface },
+          }),
+        );
+      },
+    },
+  ];
 }
 
 export function LearnNotificationsBell({

@@ -19,6 +19,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useTour } from "@/context/TourContext";
 import { isStudentOnlyAccount } from "@/lib/roleHome";
+import { createInternshipApplicationTourSteps } from "../nav/LearnNavShared";
 
 function dispatchTourControl(detail: {
   menuOpen?: boolean;
@@ -94,19 +95,7 @@ export function InternshipInterestPrompt() {
     const surface = window.innerWidth < 768 ? "mobile" : "desktop";
 
     startCustomTour(
-      [
-        {
-          id: "intern-guide-profile-menu-item",
-          selector: '[data-tour="learn-apply-intern-item"]',
-          title: "Apply for internship",
-          content: "Choose Apply for internship from your profile menu to open the application.",
-          placement: surface === "mobile" ? "top" : "left",
-          allowInteraction: true,
-          advanceOnClick: true,
-          beforeStep: () =>
-            dispatchTourControl({ menuOpen: true, modalOpen: false, targetSurface: surface }),
-        },
-      ],
+      createInternshipApplicationTourSteps(() => surface),
       (completed) => {
         dispatchTourControl({ menuOpen: false });
         if (completed && promptKey) {
