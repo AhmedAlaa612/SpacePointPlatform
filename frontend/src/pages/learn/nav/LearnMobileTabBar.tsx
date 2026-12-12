@@ -2,18 +2,29 @@ import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftRight, Home, Rocket } from "lucide-react";
 import { fetchMyChecklists } from "@/api/lms";
+import { getInternshipIntakeEligibilityApi } from "@/api/internship";
+import { getStudentNavigationConfigApi } from "@/api/lmsNavigation";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 import { roleHomePath } from "@/lib/roleHome";
-import { MOBILE_TAB_ITEMS, NAV_ITEMS, type LearnNavActive } from "./navItems";
-import { LearnNotificationsBell, LearnProfileMenu, LearnTutorialButton } from "./LearnNavShared";
+import {
+  DEFAULT_STUDENT_NAVIGATION_CONFIG,
+  STUDENT_NAVIGATION_QUERY_KEY,
+} from "@/lib/studentNavigation";
+import { isStudentOnlyAccount } from "@/lib/roleHome";
+import { NAV_ITEMS, type LearnNavActive } from "./navItems";
+import {
+  LearnNotificationsBell,
+  LearnProfileMenu,
+  LearnTutorialButton,
+  openInternshipApplicationModal,
+} from "./LearnNavShared";
 
-/** Extracted verbatim out of the old LearnNav.tsx (2026-09, Roadmap board
- * redesign: desktop navbar → fixed sidebar, mobile keeps this bottom tab
- * bar unchanged — it already matched the wireframe). */
+/** Student navigation links are configured from the Ops LMS page and stay
+ * horizontally scrollable on mobile when many destinations are enabled. */
 export function LearnMobileTabBar({ active }: { active: LearnNavActive }) {
-  const { currentUser, activeOrgRole } = useAuth();
+  const { currentUser, activeOrgRole, roles } = useAuth();
   const isStaff = !!currentUser?.role && currentUser.role !== "student";
   // Same query key LearnSidebar/LearnLanding/LearnChecklists all share — one
   // cached fetch, not a new one. Already ordered newest-first by the
@@ -26,30 +37,66 @@ export function LearnMobileTabBar({ active }: { active: LearnNavActive }) {
     queryFn: fetchMyChecklists,
     enabled: !!currentUser,
   });
+  const { data: navigationConfig } = useQuery({
+    queryKey: STUDENT_NAVIGATION_QUERY_KEY,
+    queryFn: getStudentNavigationConfigApi,
+    enabled: !!currentUser,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  const { data: internshipEligibility } = useQuery({
+    queryKey: ["internship-intake-eligibility"],
+    queryFn: getInternshipIntakeEligibilityApi,
+    enabled: !!currentUser && isStudentOnlyAccount(roles),
+  });
+  const effectiveNavigationConfig = navigationConfig ?? DEFAULT_STUDENT_NAVIGATION_CONFIG;
+  const visibleNavKeys = new Set(effectiveNavigationConfig.visible_items);
+  const mobileNavItems = NAV_ITEMS.filter(
+    (item) =>
+      item.key !== "home" &&
+      visibleNavKeys.has(item.key) &&
+      (item.action !== "apply-internship" || internshipEligibility?.eligible),
+  );
   const myProgram = checklists?.[0] ?? null;
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 flex flex-col md:hidden border-t border-border bg-background/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] print:hidden">
-      <div className="flex items-stretch">
-        {MOBILE_TAB_ITEMS.map((key) => {
-          const item = NAV_ITEMS.find((navItem) => navItem.key === key)!;
-          const Icon = item.icon;
-          const isActive = item.key === active;
-          return (
-            <Link
-              key={item.key}
-              to={item.to}
-              data-tour={`learn-nav-${item.key}`}
-              className={cn(
-                "flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-medium transition-colors",
-                isActive ? "text-primary" : "text-muted-foreground",
-              )}
-            >
-              <Icon className="h-5 w-5" />
-              {item.label}
-            </Link>
-          );
-        })}
+    <nav aria-label="Student navigation" className="fixed inset-x-0 bottom-0 z-30 flex flex-col md:hidden border-t border-border bg-background/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] print:hidden">
+      <div className="overflow-x-auto overscroll-x-contain">
+        <div className="flex w-max min-w-full items-stretch">
+          {mobileNavItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = item.key === active;
+            if (item.action === "apply-internship") {
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  data-tour="learn-apply-intern-sidebar-item"
+                  onClick={() => openInternshipApplicationModal("mobile")}
+                  className="flex min-w-[72px] flex-1 flex-col items-center gap-1 px-2 py-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <Icon className="h-5 w-5" />
+                  {item.label}
+                </button>
+              );
+            }
+            if (!item.to) return null;
+            return (
+              <Link
+                key={item.key}
+                to={item.to}
+                data-tour={`learn-nav-${item.key}`}
+                className={cn(
+                  "flex min-w-[72px] flex-1 flex-col items-center gap-1 px-2 py-2.5 text-[11px] font-medium transition-colors",
+                  isActive ? "text-primary" : "text-muted-foreground",
+                )}
+              >
+                <Icon className="h-5 w-5" />
+                {item.label}
+              </Link>
+            );
+          })}
+        </div>
       </div>
       <div className="flex items-center justify-between border-t border-border/50 px-2 py-1.5">
         {isStaff ? (
@@ -67,7 +114,7 @@ export function LearnMobileTabBar({ active }: { active: LearnNavActive }) {
         <div className="flex items-center gap-0.5">
           {currentUser ? (
             <>
-              {myProgram && (
+              {myProgram && effectiveNavigationConfig.show_active_program_shortcut && (
                 <Link
                   to="/learn/checklists/$assignmentId"
                   params={{ assignmentId: myProgram.assignment_id }}
@@ -92,7 +139,7 @@ export function LearnMobileTabBar({ active }: { active: LearnNavActive }) {
               <LearnTutorialButton />
               <ThemeToggle />
               <LearnNotificationsBell />
-              <LearnProfileMenu />
+              <LearnProfileMenu surface="mobile" />
             </>
           ) : (
             <>

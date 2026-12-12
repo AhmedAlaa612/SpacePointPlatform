@@ -221,6 +221,7 @@ import LmsInviteCodes from "@/pages/lms-authoring/LmsInviteCodes";
 import LmsGames from "@/pages/lms-authoring/LmsGames";
 import LmsGameDetail from "@/pages/lms-authoring/LmsGameDetail";
 import LmsCohortQuizAdmin from "@/pages/lms-authoring/LmsCohortQuizAdmin";
+import LmsStudentNavigation from "@/pages/lms-authoring/LmsStudentNavigation";
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
@@ -1136,6 +1137,17 @@ const lmsAuthoringLayoutRoute = createRoute({
 const pla = () => lmsAuthoringLayoutRoute;
 const lmsAuthoringRoutes = [
   createRoute({ getParentRoute: pla, path: "/courses", component: LmsCourses }),
+  createRoute({
+    getParentRoute: pla,
+    path: "/student-navigation",
+    beforeLoad: () => {
+      const role = localStorage.getItem("active_role");
+      if (role !== "operations" && role !== "admin") {
+        throw redirect({ to: "/" });
+      }
+    },
+    component: LmsStudentNavigation,
+  }),
   createRoute({ getParentRoute: pla, path: "/books", component: LmsBooks }),
   createRoute({ getParentRoute: pla, path: "/books/$bookId", component: LmsBookDetail }),
   createRoute({ getParentRoute: pla, path: "/courses/$courseId", component: LmsCourseDetail }),

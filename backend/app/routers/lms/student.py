@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_active_user, require_lms_student
 from app.db.session import get_db
+from app.schemas.lms_navigation import StudentNavigationConfig
 from app.models.lms import Course, CourseModule, CourseRating, Enrollment, ItemProgress, ModuleItem, VideoCheckpoint
 from app.models.lms.arcade_game import ArcadeGameAttempt
 from app.models.lms.cohort_quiz import CohortQuizAttempt
@@ -106,6 +107,7 @@ from app.services.lms import (
     submit_quiz,
     unlock_state,
 )
+from app.services.lms.student_navigation import get_student_navigation_config
 from app.services.curriculum import is_unlocked, prerequisite_status
 from app.services.lms.certificates import award_for_course_completion
 from app.services.lms.dashboard import my_courses_dashboard, recent_activity
@@ -139,6 +141,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/lms", tags=["lms"])
 
 _can_preview_course = can_preview_course
+
+
+@router.get("/student-navigation", response_model=StudentNavigationConfig)
+async def student_navigation_config(
+    _: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> StudentNavigationConfig:
+    return await get_student_navigation_config(db)
 
 
 async def _assert_enrolled(

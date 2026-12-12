@@ -194,6 +194,7 @@ const ICONS: Record<string, LucideIcon> = {
   Missions: Target,
   Progress: Activity,
   "Component library": Boxes,
+  "Student Navigation": SettingsIcon,
   Organizations: Building2,
 };
 
@@ -221,6 +222,7 @@ const LMS_GROUP = mkGroup("LMS", undefined, [
 
 const LMS_OPS_GROUP = mkGroup("LMS", undefined, [
   ...LMS_GROUP.children!,
+  mk("Student Navigation", "/lms-authoring/student-navigation"),
   mk("Ground Station Devices", "/operations/ground-station-devices"),
 ]);
 

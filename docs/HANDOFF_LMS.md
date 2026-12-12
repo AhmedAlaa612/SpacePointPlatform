@@ -31,13 +31,19 @@ services}/ground_station/`) is now documented separately in
 - **`/learn`** — the student-facing app. Own shell (`LearnShell.tsx`), own login/signup, mounted
   **outside** the portal's `AppShell`/`Sidebar` — same precedent as `ApplicantShell`. Desktop nav
   is a fixed `LearnSidebar.tsx` (2026-09, Roadmap board redesign — replaced the old horizontal
-  `LearnNav.tsx`, which is deleted); mobile is unchanged, `pages/learn/nav/LearnMobileTabBar.tsx`,
-  a bottom tab bar. Both pull their link list from `pages/learn/nav/navItems.ts` and share the
+  `LearnNav.tsx`, which is deleted); mobile is `pages/learn/nav/LearnMobileTabBar.tsx`, a bottom
+  tab bar with horizontally scrollable destinations. Both pull their link list from
+  `pages/learn/nav/navItems.ts` and share the
   "Back to portal" button/profile menu/notifications bell from `pages/learn/nav/LearnNavShared.tsx`
   — hidden for students, since `/learn` already is home for them. **Import discipline**: nothing
   under `frontend/src/pages/learn/**` may import `components/layout/Sidebar` (the portal's own)
   or anything under `pages/operations/**` — `LearnSidebar.tsx` copies the portal sidebar's width/
   spacing/classes by hand rather than reusing it, on purpose (see that file's own docblock).
+- **Student navigation settings** — Operations manages the global student destination visibility
+  and active-program shortcut from `/lms-authoring/student-navigation`. Settings are stored in the
+  `portal_settings` key-value table; `/lms/student-navigation` provides the authenticated student
+  configuration. Home is required, hidden destinations remain directly accessible, and updates
+  appear when the student refreshes or returns focus to the LMS.
 - **`/lms-authoring`** — staff-facing authoring/admin, reached from the portal's normal
   `AppShell`. Courses, missions, the component library, games, progress, invite codes.
 - **`student` is its own role** (`backend/app/models/enums.py::UserRole`), added in the LMS

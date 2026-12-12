@@ -22,7 +22,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_current_active_user, require_lms_content
+from app.core.dependencies import get_current_active_user, require_lms_content, require_operations
 from app.db.session import get_db
 from app.models.enums import UserRole
 from app.models.lms import Course, CourseModule, CourseRating, Enrollment, ModuleItem, VideoCheckpoint
@@ -49,6 +49,7 @@ from app.models.spine.organization import Organization
 from app.models.user import User
 from app.models.team import Team, TeamMember
 from app.schemas.lms import AttachmentUrlOut
+from app.schemas.lms_navigation import StudentNavigationConfig
 from app.schemas.pagination import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -177,11 +178,32 @@ from app.services.scoped_access import (
     user_has_any_scoped_grant,
 )
 from app.workers.settings import get_arq_redis
+from app.services.lms.student_navigation import (
+    get_student_navigation_config,
+    save_student_navigation_config,
+)
 
 router = APIRouter(prefix="/lms/admin", tags=["lms-admin"])
 
 COURSE_IMAGE_BUCKET = "lms-course-images"
 LEARNING_PATH_IMAGE_BUCKET = "lms-learning-path-images"
+
+
+@router.put("/student-navigation", response_model=StudentNavigationConfig)
+async def update_student_navigation_config(
+    config: StudentNavigationConfig,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_operations),
+) -> StudentNavigationConfig:
+    return await save_student_navigation_config(db, config)
+
+
+@router.get("/student-navigation", response_model=StudentNavigationConfig)
+async def admin_student_navigation_config(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_operations),
+) -> StudentNavigationConfig:
+    return await get_student_navigation_config(db)
 PROGRAM_IMAGE_BUCKET = "lms-program-images"
 MAX_IMAGE_BYTES = 4 * 1024 * 1024 * 1024  # 4GB — platform-wide upload cap
 ATTACHMENT_BUCKET = "lms-attachments"

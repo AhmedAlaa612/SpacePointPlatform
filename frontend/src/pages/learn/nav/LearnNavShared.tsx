@@ -160,7 +160,15 @@ export function LearnNotificationsBell({
   );
 }
 
-export function LearnProfileMenu() {
+export function openInternshipApplicationModal(surface: "desktop" | "mobile") {
+  window.dispatchEvent(
+    new CustomEvent("sp:intern-tour-control", {
+      detail: { menuOpen: false, modalOpen: true, targetSurface: surface },
+    }),
+  );
+}
+
+export function LearnProfileMenu({ surface }: { surface: "desktop" | "mobile" }) {
   const { currentUser, roles, setActiveRole, logout } = useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -170,14 +178,24 @@ export function LearnProfileMenu() {
 
   useEffect(() => {
     const handler = (e: Event) => {
-      const detail = (e as CustomEvent<{ menuOpen?: boolean; modalOpen?: boolean }>).detail;
+      const detail = (
+        e as CustomEvent<{
+          menuOpen?: boolean;
+          modalOpen?: boolean;
+          targetSurface?: "desktop" | "mobile";
+        }>
+      ).detail;
       if (!detail) return;
+      if (detail.targetSurface && detail.targetSurface !== surface) return;
       if (typeof detail.menuOpen === "boolean") setMenuOpen(detail.menuOpen);
-      if (typeof detail.modalOpen === "boolean") setInternModalOpen(detail.modalOpen);
+      if (typeof detail.modalOpen === "boolean") {
+        if (detail.modalOpen) submittedInternRef.current = false;
+        setInternModalOpen(detail.modalOpen);
+      }
     };
     window.addEventListener("sp:intern-tour-control", handler);
     return () => window.removeEventListener("sp:intern-tour-control", handler);
-  }, []);
+  }, [surface]);
 
   const isApplicant = roles.includes("applicant");
   const canApplyAsStudent = isStudentOnlyAccount(roles);

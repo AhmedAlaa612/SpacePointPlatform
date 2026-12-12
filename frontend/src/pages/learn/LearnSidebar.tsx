@@ -2,12 +2,25 @@ import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { PanelLeftClose, PanelLeftOpen, Rocket } from "lucide-react";
 import { fetchMyChecklists } from "@/api/lms";
+import { getInternshipIntakeEligibilityApi } from "@/api/internship";
+import { getStudentNavigationConfigApi } from "@/api/lmsNavigation";
 import { useAuth } from "@/context/AuthContext";
 import { DomainIcon } from "@/components/ui/DomainIcon";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { cn } from "@/lib/utils";
+import {
+  DEFAULT_STUDENT_NAVIGATION_CONFIG,
+  STUDENT_NAVIGATION_QUERY_KEY,
+} from "@/lib/studentNavigation";
+import { isStudentOnlyAccount } from "@/lib/roleHome";
 import { NAV_ITEMS, type LearnNavActive } from "./nav/navItems";
-import { BackToPortalButton, LearnNotificationsBell, LearnProfileMenu, LearnTutorialButton } from "./nav/LearnNavShared";
+import {
+  BackToPortalButton,
+  LearnNotificationsBell,
+  LearnProfileMenu,
+  LearnTutorialButton,
+  openInternshipApplicationModal,
+} from "./nav/LearnNavShared";
 
 /** The Roadmap board redesign's fixed desktop sidebar (2026-09) — replaces
  * the old horizontal navbar on `md:` and up per the design spec ("just like
@@ -39,12 +52,31 @@ export function LearnSidebar({
   // non-student role previewing /learn) — the card just doesn't render.
   // Disabled for logged-out visitors: firing it without a token 401s, and
   // the api client's interceptor hard-redirects to /learn/login.
-  const { user } = useAuth();
+  const { user, roles } = useAuth();
   const { data: checklists } = useQuery({
     queryKey: ["lms-my-checklists"],
     queryFn: fetchMyChecklists,
     enabled: !!user,
   });
+  const { data: navigationConfig } = useQuery({
+    queryKey: STUDENT_NAVIGATION_QUERY_KEY,
+    queryFn: getStudentNavigationConfigApi,
+    enabled: !!user,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  const { data: internshipEligibility } = useQuery({
+    queryKey: ["internship-intake-eligibility"],
+    queryFn: getInternshipIntakeEligibilityApi,
+    enabled: !!user && isStudentOnlyAccount(roles),
+  });
+  const effectiveNavigationConfig = navigationConfig ?? DEFAULT_STUDENT_NAVIGATION_CONFIG;
+  const visibleNavKeys = new Set(effectiveNavigationConfig.visible_items);
+  const visibleNavItems = NAV_ITEMS.filter(
+    (item) =>
+      visibleNavKeys.has(item.key) &&
+      (item.action !== "apply-internship" || internshipEligibility?.eligible),
+  );
   const myProgram = checklists?.[0] ?? null;
 
   return (
@@ -84,9 +116,24 @@ export function LearnSidebar({
         </div>
 
       <nav className="flex flex-1 min-h-0 flex-col space-y-2 overflow-y-auto px-4 py-6">
-        {NAV_ITEMS.map((item) => {
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const isActive = item.key === active;
+          if (item.action === "apply-internship") {
+            return (
+              <button
+                key={item.key}
+                type="button"
+                data-tour="learn-apply-intern-sidebar-item"
+                onClick={() => openInternshipApplicationModal("desktop")}
+                className="flex items-center gap-3 rounded-xl border border-transparent px-4 py-3 text-left text-sm text-muted-foreground transition-all hover:bg-foreground/5 hover:text-foreground"
+              >
+                <Icon className="h-5 w-5 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          }
+          if (!item.to) return null;
           return (
             <Link
               key={item.key}
@@ -117,7 +164,7 @@ export function LearnSidebar({
             but clicking Home (which goes to /learn/home, a plain route with
             no such redirect) always shows the normal dashboard instead, so
             this is the persistent quick-return the client asked for. */}
-        {myProgram && (
+        {myProgram && effectiveNavigationConfig.show_active_program_shortcut && (
           <Link
             to="/learn/checklists/$assignmentId"
             params={{ assignmentId: myProgram.assignment_id }}
@@ -145,7 +192,7 @@ export function LearnSidebar({
             <>
               <LearnTutorialButton align="left" side="top" />
               <LearnNotificationsBell align="left" side="top" />
-              <LearnProfileMenu />
+              <LearnProfileMenu surface="desktop" />
             </>
           ) : (
             <>
