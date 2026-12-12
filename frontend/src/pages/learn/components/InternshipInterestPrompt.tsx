@@ -40,6 +40,8 @@ export function InternshipInterestPrompt() {
   const [open, setOpen] = useState(false);
   const [showHint, setShowHint] = useState(false);
   const markedShownRef = useRef(false);
+  const yesActionInProgressRef = useRef(false);
+  const promptGuideStartedRef = useRef(false);
 
   const { data: eligibility } = useQuery({
     queryKey: ["internship-intake-eligibility"],
@@ -86,28 +88,40 @@ export function InternshipInterestPrompt() {
   };
 
   const handleYes = async () => {
-    setOpen(false);
-    if (promptKey) {
-      await respondPromptApi(promptKey, "yes");
-      void qc.invalidateQueries({ queryKey: ["prompt-state", promptKey] });
+    if (yesActionInProgressRef.current || promptGuideStartedRef.current) return;
+    yesActionInProgressRef.current = true;
+    try {
+      setOpen(false);
+      if (promptKey) {
+        await respondPromptApi(promptKey, "yes");
+        void qc.invalidateQueries({ queryKey: ["prompt-state", promptKey] });
+      }
+
+      const surface = window.innerWidth < 768 ? "mobile" : "desktop";
+
+      startCustomTour(
+        createInternshipApplicationTourSteps(() => surface),
+        (completed) => {
+          dispatchTourControl({ menuOpen: false });
+          if (completed && promptKey) {
+            void completePromptApi(promptKey);
+          }
+        },
+      );
+      promptGuideStartedRef.current = true;
+    } finally {
+      yesActionInProgressRef.current = false;
     }
-
-    const surface = window.innerWidth < 768 ? "mobile" : "desktop";
-
-    startCustomTour(
-      createInternshipApplicationTourSteps(() => surface),
-      (completed) => {
-        dispatchTourControl({ menuOpen: false });
-        if (completed && promptKey) {
-          void completePromptApi(promptKey);
-        }
-      },
-    );
   };
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(next) => { if (!next) void handleDismiss("dismissed"); }}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next && !yesActionInProgressRef.current) void handleDismiss("dismissed");
+        }}
+      >
         <DialogContent className="max-w-sm rounded-[10px]">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold">
