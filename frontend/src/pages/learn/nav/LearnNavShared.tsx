@@ -119,22 +119,6 @@ export function createInternshipApplicationTourSteps(
         );
       },
     },
-    {
-      id: "intern-guide-application-modal",
-      selector: '[data-tour="intern-modal-content"]',
-      title: "Internship application",
-      content: "The application form is now open. Review it and complete the fields when you're ready.",
-      placement: "auto",
-      allowInteraction: true,
-      beforeStep: () => {
-        const targetSurface = getSurface();
-        window.dispatchEvent(
-          new CustomEvent("sp:intern-tour-control", {
-            detail: { menuOpen: false, modalOpen: true, targetSurface },
-          }),
-        );
-      },
-    },
   ];
 }
 
