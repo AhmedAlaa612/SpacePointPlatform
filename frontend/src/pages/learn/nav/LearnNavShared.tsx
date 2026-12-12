@@ -10,6 +10,7 @@ import { useAuth } from "@/context/AuthContext";
 import { getIntakeEligibilityApi } from "@/api/instructors/applicant";
 import { getInternshipIntakeEligibilityApi } from "@/api/internship";
 import { getNotificationsApi, markAllReadApi } from "@/api/notifications";
+import type { TourActionGuide } from "@/lib/tours";
 import { cn } from "@/lib/utils";
 import { isStudentOnlyAccount, roleHomePath } from "@/lib/roleHome";
 import { ApplyAsInstructorModal } from "../components/ApplyAsInstructorModal";
@@ -61,12 +62,54 @@ export function LearnTutorialButton({
   align?: "left" | "right";
   side?: "top" | "bottom";
 }) {
+  const { currentUser, roles } = useAuth();
+  const { data: internshipEligibility } = useQuery({
+    queryKey: ["internship-intake-eligibility"],
+    queryFn: getInternshipIntakeEligibilityApi,
+    enabled: !!currentUser && isStudentOnlyAccount(roles),
+  });
+
+  const internshipGuides: TourActionGuide[] = internshipEligibility?.eligible
+    ? [
+        {
+          id: "action-learn-internship",
+          title: "Apply for internship",
+          description: "Open the profile menu and start your internship application.",
+          steps: [
+            {
+              id: "act-learn-internship-1",
+              selector: '[data-tour="learn-apply-intern-item"]',
+              title: "Apply for internship",
+              content: "Choose Apply for internship from your profile menu to open the application.",
+              placement: "auto",
+              allowInteraction: true,
+              advanceOnClick: true,
+              beforeStep: () => {
+                const targetSurface = window.innerWidth < 768 ? "mobile" : "desktop";
+                window.dispatchEvent(
+                  new CustomEvent("sp:intern-tour-control", {
+                    detail: { menuOpen: true, modalOpen: false, targetSurface },
+                  }),
+                );
+              },
+            },
+          ],
+          onEnd: () => {
+            window.dispatchEvent(
+              new CustomEvent("sp:intern-tour-control", { detail: { menuOpen: false } }),
+            );
+          },
+        },
+      ]
+    : [];
+
   return (
     <TutorialLauncherMenu
       tourAttr="learn-tutorial-btn"
       compact
       align={align}
       side={side}
+      additionalActions={internshipGuides}
     />
   );
 }

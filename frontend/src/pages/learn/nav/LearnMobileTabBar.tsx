@@ -71,7 +71,7 @@ export function LearnMobileTabBar({ active }: { active: LearnNavActive }) {
                 <button
                   key={item.key}
                   type="button"
-                  data-tour="learn-apply-intern-sidebar-item"
+                  data-tour="learn-apply-intern-mobile"
                   onClick={() => openInternshipApplicationModal("mobile")}
                   className="flex min-w-[72px] flex-1 flex-col items-center gap-1 px-2 py-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >

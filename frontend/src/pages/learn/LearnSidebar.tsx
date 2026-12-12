@@ -124,7 +124,7 @@ export function LearnSidebar({
               <button
                 key={item.key}
                 type="button"
-                data-tour="learn-apply-intern-sidebar-item"
+                data-tour="learn-apply-intern-desktop"
                 onClick={() => openInternshipApplicationModal("desktop")}
                 className="flex items-center gap-3 rounded-xl border border-transparent px-4 py-3 text-left text-sm text-muted-foreground transition-all hover:bg-foreground/5 hover:text-foreground"
               >

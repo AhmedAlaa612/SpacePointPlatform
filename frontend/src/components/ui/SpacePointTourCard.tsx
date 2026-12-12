@@ -127,11 +127,13 @@ export function TutorialLauncherMenu({
   compact = false,
   align = "right",
   side = "bottom",
+  additionalActions = [],
 }: {
   tourAttr?: string;
   compact?: boolean;
   align?: "left" | "right";
   side?: "top" | "bottom";
+  additionalActions?: TourActionGuide[];
 }) {
   const { startTour, startCustomTour, getAvailableActions } = useTour();
   const [open, setOpen] = useState(false);
@@ -150,7 +152,7 @@ export function TutorialLauncherMenu({
 
   const handleToggle = () => {
     if (!open) {
-      setActions(getAvailableActions());
+      setActions([...getAvailableActions(), ...additionalActions]);
     }
     setOpen((v) => !v);
   };
@@ -225,7 +227,7 @@ export function TutorialLauncherMenu({
                     type="button"
                     onClick={() => {
                       setOpen(false);
-                      startCustomTour(action.steps);
+                      startCustomTour(action.steps, action.onEnd);
                     }}
                     className="flex w-full items-start justify-between gap-2 rounded-xl px-3 py-2 text-left transition-colors hover:bg-muted/70 cursor-pointer"
                   >

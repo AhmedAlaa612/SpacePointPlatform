@@ -35,6 +35,7 @@ export interface TourActionGuide {
    * action guide to be offered (automatically hides guides for hidden tabs). */
   requiredSelector?: string;
   steps: TourStepDef[];
+  onEnd?: (completed: boolean) => void;
 }
 
 /** Wait up to `timeoutMs` for a visible element matching `selector` to mount

@@ -20,7 +20,11 @@ import { useAuth } from "@/context/AuthContext";
 import { useTour } from "@/context/TourContext";
 import { isStudentOnlyAccount } from "@/lib/roleHome";
 
-function dispatchTourControl(detail: { menuOpen?: boolean; modalOpen?: boolean }) {
+function dispatchTourControl(detail: {
+  menuOpen?: boolean;
+  modalOpen?: boolean;
+  targetSurface?: "desktop" | "mobile";
+}) {
   window.dispatchEvent(new CustomEvent("sp:intern-tour-control", { detail }));
 }
 
@@ -87,16 +91,20 @@ export function InternshipInterestPrompt() {
       void qc.invalidateQueries({ queryKey: ["prompt-state", promptKey] });
     }
 
+    const surface = window.innerWidth < 768 ? "mobile" : "desktop";
+
     startCustomTour(
       [
         {
-          id: "intern-guide-menu-item",
+          id: "intern-guide-profile-menu-item",
           selector: '[data-tour="learn-apply-intern-item"]',
           title: "Apply for internship",
-          content: "Choose this option to start your internship application.",
+          content: "Choose Apply for internship from your profile menu to open the application.",
+          placement: surface === "mobile" ? "top" : "left",
           allowInteraction: true,
           advanceOnClick: true,
-          beforeStep: () => dispatchTourControl({ menuOpen: true, modalOpen: false }),
+          beforeStep: () =>
+            dispatchTourControl({ menuOpen: true, modalOpen: false, targetSurface: surface }),
         },
       ],
       (completed) => {
