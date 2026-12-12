@@ -22,10 +22,11 @@ import asyncio
 import uuid
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
+from app.core.apply_config import CONFIGURABLE_APPLY_ROLES, INTERNSHIP_INTEREST_PROMPT_KEY
 from app.core.dependencies import get_current_active_user, require_admin, require_intern
 from app.db.session import get_db
 from app.models.enums import ApplicationStatus, UserRole
@@ -36,11 +37,14 @@ from app.models.internship import InternProfile, RoleRequest
 from app.models.inventory.city import City
 from app.models.spine.organization import Organization
 from app.models.user import User
+from app.models.user_prompt_state import UserPromptState
 from app.services.apply_footprint import get_platform_footprint
 from app.services.apply_form_config import (
+    compute_age_years,
     enforce_standard_field_requirements,
     get_role_form_config,
     resolve_answers_with_questions,
+    upload_question_files_from_form,
     validate_and_snapshot_custom_questions,
 )
 from app.services.documents.card_id import format_card_id
@@ -115,10 +119,26 @@ _DETAILS_VALIDATORS = {"intern": _validate_intern_details}
 
 @router.post("/me/role-requests", response_model=RoleRequestOut, status_code=201)
 async def create_role_request(
-    body: RoleRequestCreate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
+    content_type = request.headers.get("content-type", "")
+    form_data = None
+    if "multipart/form-data" in content_type:
+        form_data = await request.form()
+        raw_payload = form_data.get("payload")
+        try:
+            body = RoleRequestCreate.model_validate_json(str(raw_payload or "{}"))
+        except Exception:
+            raise HTTPException(status_code=422, detail="Invalid role request payload")
+    else:
+        try:
+            raw_json = await request.json()
+            body = RoleRequestCreate.model_validate(raw_json)
+        except Exception:
+            raise HTTPException(status_code=422, detail="Invalid role request payload")
+
     if not can_request_role(current_user.role_values, body.target_role):
         raise HTTPException(status_code=403, detail=f"Your role cannot request '{body.target_role}'")
     if body.target_role in current_user.role_values:
@@ -135,9 +155,51 @@ async def create_role_request(
         raise HTTPException(status_code=400, detail="A pending request for this role already exists")
 
     validator = _DETAILS_VALIDATORS.get(body.target_role)
-    details = validator(body.details) if validator else body.details
+    details = validator(dict(body.details)) if validator else dict(body.details)
 
-    req = RoleRequest(requester_user_id=current_user.id, target_role=body.target_role, details=details)
+    req_id = uuid.uuid4()
+    if body.target_role in CONFIGURABLE_APPLY_ROLES:
+        source = "instructor" if "instructor" in current_user.role_values else "student"
+        role_cfg = await get_role_form_config(db, body.target_role, source=source)
+        role_values = {
+            "birthdate": current_user.birthdate.isoformat() if current_user.birthdate else None,
+            "university": details.get("university"),
+            "university_id_number": details.get("university_id_number"),
+            "preferred_city_id": details.get("preferred_city_id"),
+            "requested_start_date": details.get("requested_start_date"),
+            "requested_duration_weeks": details.get("requested_duration_weeks"),
+            "major": details.get("major"),
+        }
+        enforce_standard_field_requirements(
+            role_cfg,
+            role_values,
+            applicant_age=compute_age_years(current_user.birthdate),
+            answers=details.get("answers") if isinstance(details.get("answers"), dict) else {},
+        )
+        raw_answers = details.get("answers") if isinstance(details.get("answers"), dict) else {}
+        if form_data is not None:
+            raw_answers = await upload_question_files_from_form(
+                db,
+                role=body.target_role,
+                source=source,
+                entity_id=req_id,
+                form_data=form_data,
+                raw_answers=raw_answers,
+            )
+        clean_answers, q_snapshots = await validate_and_snapshot_custom_questions(
+            db,
+            body.target_role,
+            raw_answers,
+            source=source,
+            applicant_age=compute_age_years(current_user.birthdate),
+            field_values=role_values,
+        )
+        if clean_answers:
+            details["answers"] = clean_answers
+        if q_snapshots:
+            details["_question_snapshots"] = q_snapshots
+
+    req = RoleRequest(id=req_id, requester_user_id=current_user.id, target_role=body.target_role, details=details)
     db.add(req)
     await db.flush()
 
@@ -198,11 +260,141 @@ async def get_internship_intake_eligibility(
         min_age=settings.get("internship_intake_min_age", 18),
         university=university_name,
         student_id=current_user.student_id,
+        prompt_key=INTERNSHIP_INTEREST_PROMPT_KEY,
     )
+
+
+@router.get("/me/prompt-state/{prompt_key}")
+async def get_my_prompt_state(
+    prompt_key: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    row = (await db.execute(
+        select(UserPromptState).where(
+            UserPromptState.user_id == current_user.id,
+            UserPromptState.prompt_key == prompt_key,
+        )
+    )).scalars().first()
+    if not row:
+        return {
+            "prompt_key": prompt_key,
+            "shown": False,
+            "first_shown_at": None,
+            "answer": None,
+            "answered_at": None,
+            "completed_at": None,
+        }
+    return {
+        "prompt_key": row.prompt_key,
+        "shown": bool(row.first_shown_at),
+        "first_shown_at": row.first_shown_at.isoformat() if row.first_shown_at else None,
+        "answer": row.answer,
+        "answered_at": row.answered_at.isoformat() if row.answered_at else None,
+        "completed_at": row.completed_at.isoformat() if row.completed_at else None,
+    }
+
+
+@router.post("/me/prompt-state/{prompt_key}/shown")
+async def mark_prompt_shown(
+    prompt_key: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    from sqlalchemy.exc import IntegrityError
+    now = datetime.now(timezone.utc)
+    row = (await db.execute(
+        select(UserPromptState).where(
+            UserPromptState.user_id == current_user.id,
+            UserPromptState.prompt_key == prompt_key,
+        )
+    )).scalars().first()
+    if not row:
+        try:
+            async with db.begin_nested():
+                row = UserPromptState(user_id=current_user.id, prompt_key=prompt_key, first_shown_at=now)
+                db.add(row)
+                await db.flush()
+        except IntegrityError:
+            row = (await db.execute(
+                select(UserPromptState).where(
+                    UserPromptState.user_id == current_user.id,
+                    UserPromptState.prompt_key == prompt_key,
+                )
+            )).scalars().first()
+    elif not row.first_shown_at:
+        row.first_shown_at = now
+    await db.commit()
+    return {"prompt_key": prompt_key, "first_shown_at": row.first_shown_at.isoformat() if row and row.first_shown_at else None}
+
+
+@router.post("/me/prompt-state/{prompt_key}/respond")
+async def respond_to_prompt(
+    prompt_key: str,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    answer = str(body.get("answer") or "").strip().lower()
+    if answer not in {"yes", "no", "dismissed"}:
+        raise HTTPException(status_code=400, detail="answer must be 'yes', 'no', or 'dismissed'")
+    now = datetime.now(timezone.utc)
+    row = (await db.execute(
+        select(UserPromptState).where(
+            UserPromptState.user_id == current_user.id,
+            UserPromptState.prompt_key == prompt_key,
+        )
+    )).scalars().first()
+    if not row:
+        row = UserPromptState(
+            user_id=current_user.id,
+            prompt_key=prompt_key,
+            first_shown_at=now,
+            answer=answer,
+            answered_at=now,
+        )
+        db.add(row)
+    else:
+        if not row.first_shown_at:
+            row.first_shown_at = now
+        row.answer = answer
+        row.answered_at = now
+    await db.commit()
+    return {"prompt_key": prompt_key, "answer": row.answer, "answered_at": row.answered_at.isoformat()}
+
+
+@router.post("/me/prompt-state/{prompt_key}/complete")
+async def complete_prompt_guide(
+    prompt_key: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    now = datetime.now(timezone.utc)
+    row = (await db.execute(
+        select(UserPromptState).where(
+            UserPromptState.user_id == current_user.id,
+            UserPromptState.prompt_key == prompt_key,
+        )
+    )).scalars().first()
+    if not row:
+        row = UserPromptState(
+            user_id=current_user.id,
+            prompt_key=prompt_key,
+            first_shown_at=now,
+            answer="yes",
+            answered_at=now,
+            completed_at=now,
+        )
+        db.add(row)
+    else:
+        row.completed_at = now
+    await db.commit()
+    return {"prompt_key": prompt_key, "completed_at": row.completed_at.isoformat()}
 
 
 @router.post("/internship/apply-as-student", response_model=RoleRequestOut, status_code=201)
 async def apply_as_student_for_internship(
+    request: Request,
     payload_json: str = Form(..., alias="payload"),
     cv: UploadFile | None = File(None),
     db: AsyncSession = Depends(get_db),
@@ -229,32 +421,47 @@ async def apply_as_student_for_internship(
     except Exception:
         raise HTTPException(status_code=422, detail="Invalid application payload")
 
-    if not payload.university or not payload.university.strip():
-        raise HTTPException(status_code=400, detail="University name is required")
-    if not payload.university_id_number or not payload.university_id_number.strip():
-        raise HTTPException(status_code=400, detail="University / Student ID is required")
-
-    intern_config = await get_role_form_config(db, "intern")
+    intern_config = await get_role_form_config(db, "intern", source="student")
+    intern_values = {
+        "birthdate": current_user.birthdate.isoformat() if current_user.birthdate else None,
+        "university": payload.university,
+        "university_id_number": payload.university_id_number,
+        "preferred_city_id": str(payload.preferred_city_id) if payload.preferred_city_id else None,
+        "requested_start_date": payload.requested_start_date,
+        "requested_duration_weeks": payload.requested_duration_weeks,
+        "major": payload.major,
+        "cv": bool(cv and cv.filename),
+    }
     enforce_standard_field_requirements(
         intern_config,
-        {
-            "university": payload.university,
-            "university_id_number": payload.university_id_number,
-            "preferred_city_id": str(payload.preferred_city_id) if payload.preferred_city_id else None,
-            "requested_start_date": payload.requested_start_date,
-            "requested_duration_weeks": payload.requested_duration_weeks,
-            "major": payload.major,
-            "cv": bool(cv and cv.filename),
-        },
+        intern_values,
+        applicant_age=compute_age_years(current_user.birthdate),
+        answers=payload.answers or {},
+    )
+    req_id = uuid.uuid4()
+    form_data = await request.form()
+    raw_answers = await upload_question_files_from_form(
+        db,
+        role="intern",
+        source="student",
+        entity_id=req_id,
+        form_data=form_data,
+        raw_answers=payload.answers or {},
     )
     clean_answers, q_snapshots = await validate_and_snapshot_custom_questions(
-        db, "intern", payload.answers
+        db,
+        "intern",
+        raw_answers,
+        source="student",
+        applicant_age=compute_age_years(current_user.birthdate),
+        field_values=intern_values,
     )
 
-    # Profile sync: save university and student ID back to User record (and prefill vice versa)
-    if payload.university and payload.university.strip():
+    # Profile sync: save university and student ID back to User record when provided
+    uni_clean = payload.university.strip() if payload.university else ""
+    if uni_clean:
         from app.services.spine.identity import resolve_or_create_organization
-        org_row = await resolve_or_create_organization(db, payload.university.strip(), org_type="university")
+        org_row = await resolve_or_create_organization(db, uni_clean, org_type="university")
         current_user.organization_id = org_row.id
         if current_user.contact_id:
             from app.models.spine.contact import Contact
@@ -262,7 +469,9 @@ async def apply_as_student_for_internship(
             if c_row:
                 c_row.organization_id = org_row.id
 
-    current_user.student_id = payload.university_id_number.strip()
+    uid_clean = payload.university_id_number.strip() if payload.university_id_number else ""
+    if uid_clean:
+        current_user.student_id = uid_clean
 
     # CV upload
     cv_path = None
@@ -275,8 +484,8 @@ async def apply_as_student_for_internship(
         cv_url = await storage.upload_file("cvs", cv_path, await cv.read(), cv.content_type or "application/pdf")
 
     details = {
-        "university": payload.university.strip(),
-        "university_id_number": payload.university_id_number.strip(),
+        "university": uni_clean or None,
+        "university_id_number": uid_clean or None,
         "preferred_city_id": str(payload.preferred_city_id) if payload.preferred_city_id else None,
         "requested_start_date": payload.requested_start_date,
         "requested_duration_weeks": payload.requested_duration_weeks or 8,
@@ -290,6 +499,7 @@ async def apply_as_student_for_internship(
         details["_question_snapshots"] = q_snapshots
 
     req = RoleRequest(
+        id=req_id,
         requester_user_id=current_user.id,
         target_role="intern",
         status="pending",

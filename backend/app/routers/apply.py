@@ -3,7 +3,7 @@ import uuid
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,9 +15,12 @@ from app.models.application_question import ApplicationQuestion
 from app.models.inventory.city import City
 from app.models.user import User
 from app.services.apply_form_config import (
+    compute_age_years,
     enforce_standard_field_requirements,
     get_hidden_question_ids,
     get_role_form_config,
+    serialize_questions,
+    upload_question_files_from_form,
     validate_and_snapshot_custom_questions,
 )
 from app.services.spine.identity import normalize_user_email, user_email_matches
@@ -37,7 +40,11 @@ def _question_out(q: ApplicationQuestion) -> dict:
 
 
 @router.get("/{role}/questions")
-async def list_apply_questions(role: str, db: AsyncSession = Depends(get_db)):
+async def list_apply_questions(
+    role: str,
+    source: Optional[str] = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+):
     """Public: active custom questions for a role's apply form."""
     if role not in CONFIGURABLE_APPLY_ROLES:
         raise HTTPException(status_code=404, detail="Unknown role")
@@ -47,20 +54,26 @@ async def list_apply_questions(role: str, db: AsyncSession = Depends(get_db)):
         .order_by(ApplicationQuestion.sort_order, ApplicationQuestion.created_at)
     )).scalars().all()
     hidden_ids = await get_hidden_question_ids(db, role)
-    return [_question_out(q) for q in rows if str(q.id) not in hidden_ids]
+    items = await serialize_questions(rows, role, hidden_ids, source=source)
+    return [q for q in items if q.get("enabled", True)]
 
 
 @router.get("/{role}/form-config")
-async def get_public_apply_form_config(role: str, db: AsyncSession = Depends(get_db)):
+async def get_public_apply_form_config(
+    role: str,
+    source: Optional[str] = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+):
     """Public: full form field visibility/requiredness + active custom questions for a role."""
     if role not in CONFIGURABLE_APPLY_ROLES:
         raise HTTPException(status_code=404, detail="Unknown role")
-    return await get_role_form_config(db, role)
+    return await get_role_form_config(db, role, source=source)
 
 
 @router.post("/{role}", status_code=status.HTTP_201_CREATED)
 async def submit_application(
     role: str,
+    request: Request,
     full_name: str = Form(...),
     email: str = Form(...),
     password: str = Form(...),
@@ -91,7 +104,7 @@ async def submit_application(
     if role not in VALID_ROLES:
         raise HTTPException(status_code=404, detail="Unknown role")
 
-    form_config = await get_role_form_config(db, role)
+    form_config = await get_role_form_config(db, role, source="public")
     invite_cfg = next((f for f in form_config["fields"] if f["key"] == "invite_code"), None)
     invite_required = (
         bool(invite_cfg["enabled"] and invite_cfg["required"])
@@ -194,16 +207,36 @@ async def submit_application(
         "requested_start_date": parsed_answers.get("requested_start_date"),
         "requested_duration_weeks": parsed_answers.get("requested_duration_weeks"),
     }
-    enforce_standard_field_requirements(form_config, standard_values)
+    enforce_standard_field_requirements(
+        form_config,
+        standard_values,
+        applicant_age=compute_age_years(parsed_answers.get("birthdate")),
+        answers=parsed_answers,
+    )
+
+    app_id = uuid.uuid4()
+    form_data = await request.form()
+    parsed_answers = await upload_question_files_from_form(
+        db,
+        role=role,
+        source="public",
+        entity_id=app_id,
+        form_data=form_data,
+        raw_answers=parsed_answers,
+    )
 
     parsed_answers, question_snapshots = await validate_and_snapshot_custom_questions(
-        db, role, parsed_answers
+        db,
+        role,
+        parsed_answers,
+        source="public",
+        applicant_age=compute_age_years(parsed_answers.get("birthdate")),
+        field_values=standard_values,
     )
     if question_snapshots:
         parsed_answers["_question_snapshots"] = question_snapshots
 
     # CV upload
-    app_id = uuid.uuid4()
     cv_url = None
     cv_path = None
     if cv and cv.filename:

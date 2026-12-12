@@ -3,12 +3,17 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.apply_config import CONFIGURABLE_APPLY_ROLES
+from app.core.apply_config import (
+    APPLY_TEMPLATES_BUCKET,
+    CONFIGURABLE_APPLY_ROLES,
+    SIGNUP_ONLY_ROLES,
+    VALID_QUESTION_TYPES,
+)
 from app.core.dependencies import require_admin
 from app.db.session import get_db
 from app.models.application import Application
@@ -23,10 +28,17 @@ from app.models.user import User
 from app.services import storage
 from app.services.apply_footprint import get_platform_footprint
 from app.services.apply_form_config import (
+    find_blocking_dependents,
+    get_hidden_question_ids,
     get_role_form_config,
+    normalize_file_config,
+    normalize_source_rules,
     resolve_answers_with_questions,
+    serialize_questions,
     set_question_visibility,
     set_role_form_config,
+    strip_dependency_references,
+    validate_condition_no_cycles,
 )
 from app.services.documents.id_card import ensure_card_number
 from app.schemas.internship import InternshipApprove
@@ -537,6 +549,8 @@ class FormFieldConfigItem(BaseModel):
     key: str
     enabled: bool = True
     required: bool = False
+    source_rules: Optional[dict[str, str]] = None
+    condition: Optional[dict] = None
 
 
 class FormConfigUpdateBody(BaseModel):
@@ -549,6 +563,9 @@ class QuestionBody(BaseModel):
     question_type: str = "text"
     required: bool = True
     options: list[str] = []
+    source_rules: Optional[dict[str, str]] = None
+    config: Optional[dict] = None
+    condition: Optional[dict] = None
 
 
 class QuestionUpdate(BaseModel):
@@ -558,6 +575,9 @@ class QuestionUpdate(BaseModel):
     required: Optional[bool] = None
     enabled: Optional[bool] = None
     options: Optional[list[str]] = None
+    source_rules: Optional[dict[str, str]] = None
+    config: Optional[dict] = None
+    condition: Optional[dict] = None
     sort_order: Optional[int] = None
 
 
@@ -566,14 +586,19 @@ class QuestionReorderBody(BaseModel):
     ordered_ids: list[uuid.UUID]
 
 
-VALID_QUESTION_TYPES = {"text", "textarea", "number", "date", "url", "radio", "multiple_choice"}
-
-
 def _question_out(q: ApplicationQuestion) -> dict:
+    rules = normalize_source_rules(q.source_rules, q.audience, fallback_required=bool(q.required))
+    cfg = normalize_file_config(q.config) if q.question_type == "file_upload" else (q.config or {})
     return {
-        "id": str(q.id), "question_text": q.question_text,
-        "question_type": q.question_type, "required": q.required,
-        "order": q.sort_order, "options": q.options or [],
+        "id": str(q.id),
+        "question_text": q.question_text,
+        "question_type": q.question_type,
+        "required": any(v == "required" for v in rules.values()) if q.source_rules else q.required,
+        "order": q.sort_order,
+        "options": q.options or [],
+        "source_rules": rules,
+        "config": cfg,
+        "condition": q.condition,
     }
 
 
@@ -598,7 +623,8 @@ async def list_questions(audience: str, db: AsyncSession = Depends(get_db), _: U
         .where(ApplicationQuestion.audience == audience, ApplicationQuestion.is_active.is_(True))
         .order_by(ApplicationQuestion.sort_order, ApplicationQuestion.created_at)
     )).scalars().all()
-    return [_question_out(q) for q in rows]
+    hidden_ids = await get_hidden_question_ids(db, audience)
+    return await serialize_questions(rows, audience, hidden_ids)
 
 
 @router.post("/applications/questions")
@@ -607,46 +633,189 @@ async def create_question(body: QuestionBody, db: AsyncSession = Depends(get_db)
         raise HTTPException(status_code=400, detail=f"Unsupported audience: {body.audience}")
     if body.question_type not in VALID_QUESTION_TYPES:
         raise HTTPException(status_code=400, detail=f"Unsupported question_type: {body.question_type}")
+    if body.question_type == "file_upload" and body.audience in SIGNUP_ONLY_ROLES:
+        raise HTTPException(status_code=400, detail="File upload questions are not supported on signup forms.")
+
+    await validate_condition_no_cycles(db, body.audience, None, body.condition)
+
+    rules = normalize_source_rules(body.source_rules, body.audience, fallback_required=body.required)
+    effective_req = any(v == "required" for v in rules.values())
+    cfg = normalize_file_config(body.config) if body.question_type == "file_upload" else (body.config or {})
+
     max_order = (await db.execute(
         select(func.coalesce(func.max(ApplicationQuestion.sort_order), 0))
         .where(ApplicationQuestion.audience == body.audience)
     )).scalar() or 0
     q = ApplicationQuestion(
-        audience=body.audience, question_text=body.question_text.strip(),
-        question_type=body.question_type, required=body.required,
-        options=body.options, sort_order=max_order + 1,
+        audience=body.audience,
+        question_text=body.question_text.strip(),
+        question_type=body.question_type,
+        required=effective_req,
+        options=body.options,
+        source_rules=rules,
+        config=cfg,
+        condition=body.condition if (isinstance(body.condition, dict) and body.condition.get("rules")) else None,
+        sort_order=max_order + 1,
     )
     db.add(q)
     await db.commit()
     await db.refresh(q)
-    return _question_out(q)
+    hidden_ids = await get_hidden_question_ids(db, body.audience)
+    return (await serialize_questions([q], body.audience, hidden_ids))[0]
 
 
 @router.patch("/applications/questions/{qid}")
 async def update_question(
-    qid: uuid.UUID, body: QuestionUpdate, db: AsyncSession = Depends(get_db), _: User = Depends(require_admin)
+    qid: uuid.UUID,
+    body: QuestionUpdate,
+    force: bool = Query(default=False),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
 ):
     q = (await db.execute(select(ApplicationQuestion).where(ApplicationQuestion.id == qid))).scalars().first()
     if not q:
         raise HTTPException(status_code=404, detail="Question not found")
     updates = body.model_dump(exclude_unset=True)
-    if "audience" in updates and updates["audience"] not in CONFIGURABLE_APPLY_ROLES:
-        raise HTTPException(status_code=400, detail=f"Unsupported audience: {updates['audience']}")
-    if "question_type" in updates and updates["question_type"] not in VALID_QUESTION_TYPES:
-        raise HTTPException(status_code=400, detail=f"Unsupported question_type: {updates['question_type']}")
+    target_audience = updates.get("audience", q.audience)
+    target_type = updates.get("question_type", q.question_type)
+    if target_audience not in CONFIGURABLE_APPLY_ROLES:
+        raise HTTPException(status_code=400, detail=f"Unsupported audience: {target_audience}")
+    if target_type not in VALID_QUESTION_TYPES:
+        raise HTTPException(status_code=400, detail=f"Unsupported question_type: {target_type}")
+    if target_type == "file_upload" and target_audience in SIGNUP_ONLY_ROLES:
+        raise HTTPException(status_code=400, detail="File upload questions are not supported on signup forms.")
     if "question_text" in updates and isinstance(updates["question_text"], str):
         updates["question_text"] = updates["question_text"].strip()
+
+    if "condition" in updates:
+        await validate_condition_no_cycles(db, target_audience, str(q.id), updates["condition"])
+        if not (isinstance(updates["condition"], dict) and updates["condition"].get("rules")):
+            updates["condition"] = None
+
+    # Check dependency guards when hiding sources or removing options
+    hidden_ids = await get_hidden_question_ids(db, q.audience)
+    old_rules = normalize_source_rules(q.source_rules, q.audience, fallback_required=bool(q.required), is_hidden_legacy=str(q.id) in hidden_ids)
+
+    if "source_rules" in updates and updates["source_rules"] is not None:
+        new_rules = normalize_source_rules(updates["source_rules"], target_audience, fallback_required=bool(q.required))
+        newly_hidden = {k for k, v in new_rules.items() if v == "hidden" and old_rules.get(k) != "hidden"}
+        if newly_hidden and not force:
+            blockers = await find_blocking_dependents(db, q.audience, str(q.id), hidden_sources=newly_hidden)
+            if blockers:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": "Other questions depend on this question for the hidden source(s).",
+                        "blockers": blockers,
+                    },
+                )
+        updates["source_rules"] = new_rules
+        updates["required"] = any(v == "required" for v in new_rules.values())
+
+    if "options" in updates and updates["options"] is not None:
+        old_opts = {str(o).strip() for o in (q.options or []) if str(o).strip()}
+        new_opts = {str(o).strip() for o in updates["options"] if str(o).strip()}
+        removed_opts = old_opts - new_opts
+        if removed_opts:
+            blockers = await find_blocking_dependents(db, q.audience, str(q.id), removed_options=removed_opts)
+            if blockers:
+                if not force:
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "message": "Other questions depend on removed option(s).",
+                            "blockers": blockers,
+                        },
+                    )
+                await strip_dependency_references(db, q.audience, str(q.id), removed_options=removed_opts)
+
+    if "config" in updates and target_type == "file_upload":
+        merged_cfg = {**(q.config or {}), **(updates["config"] or {})}
+        updates["config"] = normalize_file_config(merged_cfg)
+
     enabled_update = updates.pop("enabled", None)
+    if enabled_update is False and not force:
+        blockers = await find_blocking_dependents(db, q.audience, str(q.id))
+        if blockers:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "Other questions depend on this question.",
+                    "blockers": blockers,
+                },
+            )
+
     for field, val in updates.items():
         setattr(q, field, val)
     if enabled_update is not None:
         await set_question_visibility(db, q.audience, str(q.id), bool(enabled_update))
+        if "source_rules" not in updates:
+            target_state = ("required" if q.required else "optional") if enabled_update else "hidden"
+            q.source_rules = {k: target_state for k in old_rules.keys()}
     await db.commit()
     await db.refresh(q)
-    out = _question_out(q)
+    hidden_ids = await get_hidden_question_ids(db, q.audience)
+    out = (await serialize_questions([q], q.audience, hidden_ids))[0]
     if enabled_update is not None:
         out["enabled"] = bool(enabled_update)
     return out
+
+
+@router.post("/applications/questions/{qid}/template")
+async def upload_question_template(
+    qid: uuid.UUID,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """Upload a downloadable template document for a file_upload question."""
+    import re
+    q = (await db.execute(select(ApplicationQuestion).where(ApplicationQuestion.id == qid))).scalars().first()
+    if not q:
+        raise HTTPException(status_code=404, detail="Question not found")
+    if q.question_type != "file_upload":
+        raise HTTPException(status_code=400, detail="Templates can only be attached to file upload questions")
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Missing filename")
+
+    data = await file.read()
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Template file must be 10 MB or smaller")
+
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", file.filename).strip("_") or "template.pdf"
+    storage_path = f"{q.audience}/{q.id}/{uuid.uuid4().hex[:8]}_{safe_name}"
+    content_type = file.content_type or "application/pdf"
+    await storage.upload_to_path(APPLY_TEMPLATES_BUCKET, storage_path, data, content_type)
+
+    cfg = normalize_file_config(q.config)
+    cfg["template_path"] = storage_path
+    cfg["template_filename"] = file.filename
+    cfg["template_content_type"] = content_type
+    q.config = cfg
+    await db.commit()
+    await db.refresh(q)
+    hidden_ids = await get_hidden_question_ids(db, q.audience)
+    return (await serialize_questions([q], q.audience, hidden_ids))[0]
+
+
+@router.delete("/applications/questions/{qid}/template")
+async def delete_question_template(
+    qid: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    q = (await db.execute(select(ApplicationQuestion).where(ApplicationQuestion.id == qid))).scalars().first()
+    if not q:
+        raise HTTPException(status_code=404, detail="Question not found")
+    cfg = normalize_file_config(q.config)
+    cfg["template_path"] = None
+    cfg["template_filename"] = None
+    cfg["template_content_type"] = None
+    q.config = cfg
+    await db.commit()
+    await db.refresh(q)
+    hidden_ids = await get_hidden_question_ids(db, q.audience)
+    return (await serialize_questions([q], q.audience, hidden_ids))[0]
 
 
 @router.post("/applications/questions/reorder")
@@ -672,14 +841,33 @@ async def reorder_questions(
             q.sort_order = order_idx
             order_idx += 1
     await db.commit()
-    return [_question_out(q) for q in sorted(rows, key=lambda r: r.sort_order)]
+    hidden_ids = await get_hidden_question_ids(db, body.audience)
+    return await serialize_questions(sorted(rows, key=lambda r: r.sort_order), body.audience, hidden_ids)
 
 
 @router.delete("/applications/questions/{qid}")
-async def delete_question(qid: uuid.UUID, db: AsyncSession = Depends(get_db), _: User = Depends(require_admin)):
+async def delete_question(
+    qid: uuid.UUID,
+    force: bool = Query(default=False),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+):
     q = (await db.execute(select(ApplicationQuestion).where(ApplicationQuestion.id == qid))).scalars().first()
     if not q:
         raise HTTPException(status_code=404, detail="Question not found")
+
+    blockers = await find_blocking_dependents(db, q.audience, str(q.id))
+    if blockers and not force:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Other questions depend on this question.",
+                "blockers": blockers,
+            },
+        )
+    if blockers and force:
+        await strip_dependency_references(db, q.audience, str(q.id))
+
     q.is_active = False  # soft-delete; keeps historical answer references intact
     await db.commit()
     return {"detail": "deleted"}

@@ -12,6 +12,7 @@ import {
   isFieldRequired,
   validateCustomQuestionAnswers,
 } from "@/components/apply/CustomQuestionsFields"
+import { appendQuestionFilesToFormData, computeAgeYears, evaluateQuestionsForSource, resolveFieldConfig } from "@/lib/applyConditionEvaluator"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { CountrySelect } from "@/components/ui/CountrySelect"
@@ -52,6 +53,7 @@ export default function ApplyFlow({ role, prefillCode }: Props) {
   const [inviteCode, setInviteCode] = useState(prefillCode ?? "")
   const [cv, setCv] = useState<File | null>(null)
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [questionFiles, setQuestionFiles] = useState<Record<string, File | null>>({})
   const [done, setDone] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -83,12 +85,21 @@ export default function ApplyFlow({ role, prefillCode }: Props) {
   }, [currentUser, isIntern])
 
   const { data: formConfig } = useQuery({
-    queryKey: ["apply-form-config", role],
-    queryFn: () => getPublicFormConfigApi(role),
+    queryKey: ["apply-form-config", role, "public"],
+    queryFn: () => getPublicFormConfigApi(role, "public"),
   })
 
-  const fields = formConfig?.fields
-  const questions = formConfig?.questions ?? []
+  const applicantAge = computeAgeYears(birthdate)
+  const fieldValues = {
+    phone, birthdate, nationality, country, city: cityId || cityOther, invite_code: inviteCode,
+    university, major, university_id_number: universityId, preferred_city_id: preferredCityId,
+    requested_start_date: requestedStartDate, requested_duration_weeks: requestedDurationWeeks,
+  }
+  const fields = resolveFieldConfig(formConfig?.fields, { applicantAge, answers, fieldValues })
+  const { visibleQuestions: questions, prunedAnswers, ageRequired } = evaluateQuestionsForSource(
+    formConfig?.questions ?? [],
+    { source: "public", applicantAge, answers, questionFiles, fieldValues },
+  )
   const cvEnabled = isFieldEnabled(fields, "cv", DEFAULT_CV_ROLES.has(role))
   const cvRequired = isFieldRequired(fields, "cv", DEFAULT_CV_ROLES.has(role))
   const codeEnabled = isFieldEnabled(fields, "invite_code", true)
@@ -146,7 +157,10 @@ export default function ApplyFlow({ role, prefillCode }: Props) {
           throw new Error("Requested duration is required.")
         }
       }
-      const qErr = validateCustomQuestionAnswers(questions, answers)
+      const qErr = validateCustomQuestionAnswers(questions, prunedAnswers, questionFiles, {
+        ageRequired,
+        applicantAge,
+      })
       if (qErr) {
         throw new Error(qErr)
       }
@@ -157,8 +171,8 @@ export default function ApplyFlow({ role, prefillCode }: Props) {
           phone: phone || undefined,
           birthdate: birthdate || undefined,
           invite_code: inviteCode, country: country || "AE",
-          answers,
-        }, cv)
+          answers: prunedAnswers,
+        }, cv, questionFiles)
         return { instructor: true, user }
       }
       const form = new FormData()
@@ -182,9 +196,10 @@ export default function ApplyFlow({ role, prefillCode }: Props) {
         if (requestedDurationWeeks) form.append("requested_duration_weeks", requestedDurationWeeks)
       }
       form.append("answers", JSON.stringify({
-        ...answers,
+        ...prunedAnswers,
         ...(cityOther && !cityId ? { city_other: cityOther } : {}),
       }))
+      appendQuestionFilesToFormData(form, questions, questionFiles)
       return submitApplicationApi(role, form)
     },
     onSuccess: (data: any) => {
@@ -449,6 +464,8 @@ export default function ApplyFlow({ role, prefillCode }: Props) {
                 questions={questions}
                 answers={answers}
                 onChange={setAnswers}
+                questionFiles={questionFiles}
+                onFileChange={(qid, f) => setQuestionFiles((prev) => ({ ...prev, [qid]: f }))}
               />
 
               <div className="flex gap-2 mt-1">

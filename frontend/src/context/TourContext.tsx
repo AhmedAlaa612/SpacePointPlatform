@@ -24,11 +24,13 @@ interface TourContextValue {
   /** Start or replay the full tutorial for the current role & surface. */
   startTour: () => void;
   /** Run any custom multi-page or in-page action walkthrough on demand. */
-  startCustomTour: (customSteps: TourStepDef[]) => void;
+  startCustomTour: (customSteps: TourStepDef[], onEnd?: (completed: boolean) => void) => void;
   /** Return the live action guides available right now for the active role & surface. */
   getAvailableActions: () => TourActionGuide[];
   /** Whether a tour is currently running. */
   isRunning: boolean;
+  /** Whether the automatic tutorial decision has completed for the current route. */
+  isAutoStartResolved: boolean;
 }
 
 const TourContext = createContext<TourContextValue | undefined>(undefined);
@@ -72,7 +74,11 @@ export function TourProvider({
 
   const [activeDefs, setActiveDefs] = useState<TourStepDef[]>([]);
   const [run, setRun] = useState(false);
+  const [autoStartResolvedKey, setAutoStartResolvedKey] = useState<string | null>(null);
   const activeIdsRef = useRef<string[]>([]);
+  const customOnEndRef = useRef<((completed: boolean) => void) | undefined>(undefined);
+  const autoStartKey = `${user?.id ?? ""}:${surface}:${activeRole}:${pathname}`;
+  const isAutoStartResolved = autoStartResolvedKey === autoStartKey;
 
   // Keep `joyrideSteps` strictly dependent ONLY on `activeDefs` so route changes
   // never recreate step closures mid-tour or abort Joyride's step lifecycle.
@@ -125,7 +131,11 @@ export function TourProvider({
         if (user?.id && activeIdsRef.current.length > 0) {
           markStepsSeen(user.id, activeIdsRef.current);
         }
+        const completed = status === STATUS.FINISHED;
+        const cb = customOnEndRef.current;
+        customOnEndRef.current = undefined;
         setRun(false);
+        if (cb) cb(completed);
       }
     },
     [user?.id],
@@ -211,9 +221,10 @@ export function TourProvider({
 
   // Start any custom multi-page or in-page action tour
   const startCustomTour = useCallback(
-    (customSteps: TourStepDef[]) => {
+    (customSteps: TourStepDef[], onEnd?: (completed: boolean) => void) => {
       if (customSteps.length === 0) return;
       activeIdsRef.current = customSteps.map((c) => c.id);
+      customOnEndRef.current = onEnd;
       setActiveDefs(customSteps);
       setRun(true);
       setTimeout(() => {
@@ -228,7 +239,7 @@ export function TourProvider({
   const hasMissingProfileFields = (user?.missing_profile_fields?.length ?? 0) > 0;
 
   useEffect(() => {
-    if (!user?.id || hasMissingProfileFields) return;
+    if (!user?.id) return;
     // Don't auto-pop on full-screen player / live quiz gameplay routes
     if (
       pathname.startsWith("/learn/courses/") ||
@@ -236,17 +247,31 @@ export function TourProvider({
       pathname.startsWith("/learn/login") ||
       pathname.startsWith("/learn/signup")
     ) {
+      setAutoStartResolvedKey(autoStartKey);
+      return;
+    }
+    if (hasMissingProfileFields) {
+      setAutoStartResolvedKey(autoStartKey);
       return;
     }
 
     const timer = window.setTimeout(() => {
-      if (run) return;
+      if (run) {
+        setAutoStartResolvedKey(autoStartKey);
+        return;
+      }
       const candidates = resolveCandidateSteps(surface, activeRole);
-      if (candidates.length === 0) return;
+      if (candidates.length === 0) {
+        setAutoStartResolvedKey(autoStartKey);
+        return;
+      }
 
       const seen = getSeenSteps(user.id);
       const unseen = candidates.filter((c) => !seen.has(c.id));
-      if (unseen.length === 0) return;
+      if (unseen.length === 0) {
+        setAutoStartResolvedKey(autoStartKey);
+        return;
+      }
 
       // Avoid running a tour that ONLY consists of the generic welcome/replay buttons
       // if the user already completed the main tour previously.
@@ -265,16 +290,18 @@ export function TourProvider({
           user.id,
           unseen.map((u) => u.id),
         );
+        setAutoStartResolvedKey(autoStartKey);
         return;
       }
 
       activeIdsRef.current = unseen.map((u) => u.id);
       setActiveDefs(stepsToRun);
       setRun(true);
+      setAutoStartResolvedKey(autoStartKey);
     }, 700);
 
     return () => window.clearTimeout(timer);
-  }, [user?.id, hasMissingProfileFields, surface, activeRole, pathname, run]);
+  }, [user?.id, hasMissingProfileFields, surface, activeRole, pathname, run, autoStartKey]);
 
   const value = useMemo<TourContextValue>(
     () => ({
@@ -282,8 +309,9 @@ export function TourProvider({
       startCustomTour,
       getAvailableActions,
       isRunning: run,
+      isAutoStartResolved,
     }),
-    [startTour, startCustomTour, getAvailableActions, run],
+    [startTour, startCustomTour, getAvailableActions, run, isAutoStartResolved],
   );
 
   return (
@@ -303,6 +331,7 @@ export function useTour(): TourContextValue {
       startCustomTour: () => {},
       getAvailableActions: () => [],
       isRunning: false,
+      isAutoStartResolved: true,
     };
   }
   return ctx;

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
@@ -382,6 +382,7 @@ async def get_intake_eligibility(
 
 @router.post("/apply-as-student", status_code=status.HTTP_201_CREATED)
 async def apply_as_student(
+    request: Request,
     payload_json: str = Form(..., alias="payload"),
     cv: UploadFile | None = File(None),
     db: AsyncSession = Depends(get_db),
@@ -400,33 +401,53 @@ async def apply_as_student(
         raise HTTPException(status_code=422, detail="Invalid application payload")
 
     from app.services.apply_form_config import (
+        compute_age_years,
         enforce_standard_field_requirements,
         get_role_form_config,
         save_user_custom_answers,
+        upload_question_files_from_form,
         validate_and_snapshot_custom_questions,
     )
 
-    inst_config = await get_role_form_config(db, "instructor")
+    inst_config = await get_role_form_config(db, "instructor", source="student")
+    inst_values = {
+        "phone": current_user.phone,
+        "birthdate": current_user.birthdate.isoformat() if current_user.birthdate else None,
+        "nationality": payload.nationality,
+        "work_status": payload.work_status,
+        "fluent_languages": payload.fluent_languages,
+        "graduated_university": payload.graduated_university,
+        "university": payload.university,
+        "highest_degree": payload.highest_degree,
+        "country": payload.country,
+        "city_of_residence_id": str(payload.city_of_residence_id) if payload.city_of_residence_id else None,
+        "deliver_city_ids": payload.deliver_city_ids,
+        "background_areas": payload.background_areas,
+        "invite_code": payload.invite_code,
+        "cv": bool(cv and cv.filename),
+    }
     enforce_standard_field_requirements(
         inst_config,
-        {
-            "phone": current_user.phone,
-            "nationality": payload.nationality,
-            "work_status": payload.work_status,
-            "fluent_languages": payload.fluent_languages,
-            "graduated_university": payload.graduated_university,
-            "university": payload.university,
-            "highest_degree": payload.highest_degree,
-            "country": payload.country,
-            "city_of_residence_id": str(payload.city_of_residence_id) if payload.city_of_residence_id else None,
-            "deliver_city_ids": payload.deliver_city_ids,
-            "background_areas": payload.background_areas,
-            "invite_code": payload.invite_code,
-            "cv": bool(cv and cv.filename),
-        },
+        inst_values,
+        applicant_age=compute_age_years(current_user.birthdate),
+        answers=payload.answers or {},
+    )
+    form_data = await request.form()
+    raw_answers = await upload_question_files_from_form(
+        db,
+        role="instructor",
+        source="student",
+        entity_id=current_user.id,
+        form_data=form_data,
+        raw_answers=payload.answers or {},
     )
     clean_answers, q_snapshots = await validate_and_snapshot_custom_questions(
-        db, "instructor", payload.answers
+        db,
+        "instructor",
+        raw_answers,
+        source="student",
+        applicant_age=compute_age_years(current_user.birthdate),
+        field_values=inst_values,
     )
 
     code = payload.invite_code.strip().upper() if payload.invite_code else None

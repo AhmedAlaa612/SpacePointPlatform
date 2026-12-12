@@ -1,16 +1,19 @@
 import { useEffect, useState } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useSearch } from "@tanstack/react-router"
-import { ArrowDown, ArrowUp, ArrowUpRight, FileText, Pencil, Plus, Save, Search, SlidersHorizontal, Trash2, Users, X } from "lucide-react"
+import { isAxiosError } from "axios"
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, FileText, GitBranch, Pencil, Plus, Save, Search, SlidersHorizontal, Trash2, Upload, Users, X } from "lucide-react"
 import {
   listApplicationsPagedApi, getApplicationApi, getApplicationCountsApi, approveApplicationApi, rejectApplicationApi, sendToOnboardingApi,
   getAdminFormConfigApi, updateAdminFormConfigApi, createQuestionApi, updateQuestionApi, reorderQuestionsApi, deleteQuestionApi,
-  type ApplyQuestion, type ApplyQuestionType, type FormFieldConfig,
+  uploadQuestionTemplateApi, deleteQuestionTemplateApi,
+  type ApplyQuestion, type ApplyQuestionType, type FileUploadQuestionConfig, type FormFieldConfig, type QuestionCondition, type SourceRuleState,
 } from "@/api/apply"
 import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { PlatformFootprintSection, ResolvedAnswersSection } from "@/components/apply/ApplicationFootprintPanel"
+import { ConditionBuilder } from "@/components/apply/ConditionBuilder"
 import { ApplicationLivePreview } from "@/components/apply/ApplicationLivePreview"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -598,23 +601,97 @@ interface QuestionDraft {
   id?: string
   question_text: string
   question_type: ApplyQuestionType
-  required: boolean
   options: string[]
+  source_rules: Record<string, SourceRuleState>
+  config: FileUploadQuestionConfig
+  templateFile?: File | null
+  condition: QuestionCondition | null
 }
 
-const EMPTY_QUESTION: QuestionDraft = {
-  question_text: "",
-  question_type: "text",
-  required: true,
-  options: [""],
+interface BlockerItem {
+  id: string
+  question_text: string
+  sources: string[]
+  source_labels: string[]
+}
+
+interface PendingGuardAction {
+  message: string
+  blockers: BlockerItem[]
+  onForce: () => void
+}
+
+const DEFAULT_FILE_CONFIG_FALLBACK: FileUploadQuestionConfig = {
+  accepted_extensions: [".pdf", ".jpg", ".jpeg", ".png"],
+  max_size_mb: 10,
+  template_path: null,
+  template_filename: null,
+  template_content_type: null,
+  template_url: null,
+  template_button_label: "Download template",
+  upload_button_label: "Upload file",
+}
+
+function SourceRuleField({
+  label,
+  value,
+  onChange,
+  ariaLabel,
+}: {
+  label: string
+  value: SourceRuleState
+  onChange: (next: SourceRuleState) => void
+  ariaLabel: string
+}) {
+  return (
+    <label className="flex w-[150px] max-w-full flex-col gap-1">
+      <span className="text-[11px] font-medium text-muted-foreground">{label}</span>
+      <select
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(e) => onChange(e.target.value as SourceRuleState)}
+        className={`h-9 w-full rounded-[10px] px-2.5 text-xs font-semibold focus:outline-none cursor-pointer ${
+          value === "required"
+            ? "text-rose-600 dark:text-rose-400"
+            : value === "hidden"
+              ? "text-muted-foreground"
+              : "text-foreground"
+        }`}
+      >
+        <option value="required">Required</option>
+        <option value="optional">Optional</option>
+        <option value="hidden">Hidden</option>
+      </select>
+    </label>
+  )
+}
+
+function buildEmptyQuestion(
+  sources: Array<{ key: string; label: string }>,
+  defaultFileConfig?: FileUploadQuestionConfig,
+): QuestionDraft {
+  const source_rules: Record<string, SourceRuleState> = {}
+  for (const s of sources) source_rules[s.key] = "optional"
+  return {
+    question_text: "",
+    question_type: "text",
+    options: [""],
+    source_rules,
+    config: { ...(defaultFileConfig ?? DEFAULT_FILE_CONFIG_FALLBACK) },
+    templateFile: null,
+    condition: null,
+  }
 }
 
 function QuestionsTab() {
   const qc = useQueryClient()
   const [audience, setAudience] = useState("instructor")
   const [modalQ, setModalQ] = useState<QuestionDraft | null>(null)
+  const [modalError, setModalError] = useState<string | null>(null)
+  const [guardAction, setGuardAction] = useState<PendingGuardAction | null>(null)
   const [draftFields, setDraftFields] = useState<FormFieldConfig[]>([])
   const [fieldsDirty, setFieldsDirty] = useState(false)
+  const [fieldCondKey, setFieldCondKey] = useState<string | null>(null)
 
   const { data: formConfig, isLoading } = useQuery({
     queryKey: ["admin-form-config", audience],
@@ -629,74 +706,160 @@ function QuestionsTab() {
   }, [formConfig])
 
   const questions = formConfig?.questions ?? []
+  const availableSources = formConfig?.available_sources ?? [{ key: "public", label: "Public" }]
+  const availableQuestionTypes = formConfig?.available_question_types ?? QUESTION_TYPE_OPTIONS.map((t) => ({
+    ...t,
+    supports_options: t.value === "radio" || t.value === "multiple_choice",
+    supports_file: false,
+    signup_allowed: true,
+  }))
+  const builtInConditionSources = formConfig?.condition_built_in_sources ?? []
+  const conditionFieldSources = formConfig?.condition_field_sources ?? []
+  const fieldOperators = formConfig?.field_operators ?? []
+  const operatorsByType = formConfig?.question_operators_by_type ?? {}
+
+  const invalidateForm = () => {
+    qc.invalidateQueries({ queryKey: ["admin-form-config", audience] })
+    qc.invalidateQueries({ queryKey: ["apply-form-config", audience] })
+  }
 
   const saveFieldConfig = useMutation({
     mutationFn: () =>
       updateAdminFormConfigApi(
         audience,
-        draftFields.map((f) => ({ key: f.key, enabled: f.enabled, required: f.required })),
+        draftFields.map((f) => ({
+          key: f.key,
+          enabled: f.enabled,
+          required: f.required,
+          source_rules: f.locked ? undefined : f.source_rules,
+          condition: f.locked ? undefined : (f.condition ?? null),
+        })),
       ),
     onSuccess: () => {
       setFieldsDirty(false)
-      qc.invalidateQueries({ queryKey: ["admin-form-config", audience] })
-      qc.invalidateQueries({ queryKey: ["apply-form-config", audience] })
+      invalidateForm()
     },
   })
 
   const createQ = useMutation({
-    mutationFn: (q: QuestionDraft) =>
-      createQuestionApi({
+    mutationFn: async (q: QuestionDraft) => {
+      const created = await createQuestionApi({
         audience,
         question_text: q.question_text,
         question_type: q.question_type,
-        required: q.required,
         options: q.options.map((o) => o.trim()).filter(Boolean),
-      }),
+        source_rules: q.source_rules,
+        config: q.question_type === "file_upload" ? q.config : undefined,
+        condition: q.condition && q.condition.rules.length > 0 ? q.condition : null,
+      })
+      if (q.question_type === "file_upload" && q.templateFile) {
+        return uploadQuestionTemplateApi(created.id, q.templateFile)
+      }
+      return created
+    },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-form-config", audience] })
-      qc.invalidateQueries({ queryKey: ["apply-form-config", audience] })
+      invalidateForm()
       setModalQ(null)
+      setModalError(null)
+    },
+    onError: (err) => {
+      if (isAxiosError(err) && typeof err.response?.data?.detail === "string") {
+        setModalError(err.response.data.detail)
+      } else {
+        setModalError("Failed to create question.")
+      }
     },
   })
 
   const updateQ = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<ApplyQuestion> }) =>
-      updateQuestionApi(id, data),
+    mutationFn: async ({
+      id,
+      data,
+      force = false,
+      templateFile,
+    }: {
+      id: string
+      data: Partial<ApplyQuestion>
+      force?: boolean
+      templateFile?: File | null
+    }) => {
+      const updated = await updateQuestionApi(id, data, force)
+      if (templateFile) {
+        return uploadQuestionTemplateApi(id, templateFile)
+      }
+      return updated
+    },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-form-config", audience] })
-      qc.invalidateQueries({ queryKey: ["apply-form-config", audience] })
+      invalidateForm()
       setModalQ(null)
+      setModalError(null)
+      setGuardAction(null)
+    },
+    onError: (err, vars) => {
+      if (isAxiosError(err) && err.response?.status === 409 && err.response.data?.detail?.blockers) {
+        const detail = err.response.data.detail as { message: string; blockers: BlockerItem[] }
+        setGuardAction({
+          message: detail.message,
+          blockers: detail.blockers,
+          onForce: () => updateQ.mutate({ ...vars, force: true }),
+        })
+        return
+      }
+      if (isAxiosError(err) && typeof err.response?.data?.detail === "string") {
+        setModalError(err.response.data.detail)
+      }
     },
   })
 
   const reorderQ = useMutation({
     mutationFn: (orderedIds: string[]) => reorderQuestionsApi(audience, orderedIds),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-form-config", audience] })
-      qc.invalidateQueries({ queryKey: ["apply-form-config", audience] })
-    },
+    onSuccess: invalidateForm,
   })
 
   const removeQ = useMutation({
-    mutationFn: (id: string) => deleteQuestionApi(id),
+    mutationFn: ({ id, force = false }: { id: string; force?: boolean }) => deleteQuestionApi(id, force),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-form-config", audience] })
-      qc.invalidateQueries({ queryKey: ["apply-form-config", audience] })
+      invalidateForm()
+      setGuardAction(null)
+    },
+    onError: (err, vars) => {
+      if (isAxiosError(err) && err.response?.status === 409 && err.response.data?.detail?.blockers) {
+        const detail = err.response.data.detail as { message: string; blockers: BlockerItem[] }
+        setGuardAction({
+          message: detail.message,
+          blockers: detail.blockers,
+          onForce: () => removeQ.mutate({ id: vars.id, force: true }),
+        })
+      }
     },
   })
 
-  const toggleFieldFlag = (key: string, flag: "enabled" | "required") => {
+  const removeTemplate = useMutation({
+    mutationFn: (qid: string) => deleteQuestionTemplateApi(qid),
+    onSuccess: (updated) => {
+      invalidateForm()
+      setModalQ((prev) => (prev && prev.id === updated.id ? { ...prev, config: updated.config ?? prev.config } : prev))
+    },
+  })
+
+  const setFieldRule = (key: string, sourceKey: string, state: SourceRuleState) => {
     setDraftFields((prev) =>
       prev.map((f) => {
         if (f.key !== key || f.locked) return f
-        if (flag === "enabled") {
-          const nextEnabled = !f.enabled
-          return { ...f, enabled: nextEnabled, required: nextEnabled ? f.required : false }
+        const rules = { ...(f.source_rules ?? {}), [sourceKey]: state }
+        return {
+          ...f,
+          source_rules: rules,
+          enabled: Object.values(rules).some((v) => v !== "hidden"),
+          required: Object.values(rules).some((v) => v === "required"),
         }
-        if (!f.enabled) return f
-        return { ...f, required: !f.required }
       }),
     )
+    setFieldsDirty(true)
+  }
+
+  const setFieldCondition = (key: string, condition: QuestionCondition | null) => {
+    setDraftFields((prev) => prev.map((f) => (f.key === key && !f.locked ? { ...f, condition } : f)))
     setFieldsDirty(true)
   }
 
@@ -709,7 +872,18 @@ function QuestionsTab() {
     reorderQ.mutate(nextIds)
   }
 
-  const needsOptions = modalQ?.question_type === "radio" || modalQ?.question_type === "multiple_choice"
+  const selectedTypeMeta = availableQuestionTypes.find((t) => t.value === modalQ?.question_type)
+  const needsOptions = Boolean(selectedTypeMeta?.supports_options)
+  const isFileUpload = Boolean(selectedTypeMeta?.supports_file)
+
+  const birthdateField = draftFields.find((f) => f.key === "birthdate" || f.key === "date_of_birth")
+  const hasPublicAgeCondition = Boolean(
+    modalQ?.source_rules?.public &&
+      modalQ.source_rules.public !== "hidden" &&
+      modalQ.condition?.rules.some((r) => r.source === "applicant_age"),
+  )
+  const birthdateDisabledWarning =
+    hasPublicAgeCondition && birthdateField && !birthdateField.enabled
 
   return (
     <div className="flex flex-col gap-6">
@@ -731,12 +905,18 @@ function QuestionsTab() {
             <Button
               disabled={saveFieldConfig.isPending}
               onClick={() => saveFieldConfig.mutate()}
-              className="h-10 px-5 gap-2 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="h-10 px-5 gap-2 rounded-[10px] bg-green-600 hover:bg-green-700 text-white"
             >
               <Save size={14} /> {saveFieldConfig.isPending ? "Saving…" : "Save Changes"}
             </Button>
           )}
-          <Button className="h-10 px-5 gap-1.5 shrink-0 rounded-[10px] bg-[#653F84] hover:bg-[#53326e] text-white" onClick={() => setModalQ({ ...EMPTY_QUESTION })}>
+          <Button
+            className="h-10 px-5 gap-1.5 shrink-0 rounded-[10px] bg-[#653F84] hover:bg-[#53326e] text-white"
+            onClick={() => {
+              setModalError(null)
+              setModalQ(buildEmptyQuestion(availableSources, formConfig?.default_file_config))
+            }}
+          >
             <Plus size={14} /> Add Question
           </Button>
         </div>
@@ -748,129 +928,137 @@ function QuestionsTab() {
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           <div className="xl:col-span-6 flex flex-col gap-2">
             <div className="flex items-center justify-between px-1">
-              <h2 className="text-base font-bold text-foreground">
+              <h2 className="text-base font-bold text-foreground tabular-nums">
                 Questions ({draftFields.length + questions.length})
               </h2>
             </div>
 
-            <div className="divide-y divide-border/60 border border-border rounded-[10px] overflow-hidden bg-card">
-              {draftFields.map((f, idx) => (
-                <div key={f.key} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-card">
-                  <div className="flex items-start gap-3">
-                    <span className="text-xs text-muted-foreground font-semibold w-5 pt-0.5 shrink-0">{idx + 1}</span>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-medium text-foreground">{f.label}</span>
-                        {f.section && (
-                          <span className="text-[11px] px-2 py-0.5 rounded-[10px] bg-muted text-muted-foreground">{f.section}</span>
-                        )}
-                        {f.locked && (
-                          <span className="text-[11px] px-2 py-0.5 rounded-[10px] bg-[#F5F3FF] text-[#6D28D9] dark:bg-[#2E1065] dark:text-purple-200">Core</span>
-                        )}
+            <div className="flex flex-col gap-2.5">
+              {draftFields.map((f, idx) => {
+                const fRules = f.source_rules ?? {}
+                const fHasCondition = Boolean(f.condition?.rules && f.condition.rules.length > 0)
+                return (
+                  <div key={f.key} className="flex flex-col rounded-[10px] border border-border bg-[var(--sp-card-bg)] px-4 py-3.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <span className="w-4 shrink-0 pt-0.5 text-xs font-semibold tabular-nums text-muted-foreground">{idx + 1}</span>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span className="text-sm font-medium text-foreground">{f.label}</span>
+                          {fHasCondition && (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-primary">
+                              <GitBranch size={11} />
+                              Conditional
+                            </span>
+                          )}
+                        </div>
                       </div>
+                      {!f.locked && (
+                        <button
+                          type="button"
+                          title="Edit condition"
+                          onClick={() => setFieldCondKey(f.key)}
+                          className="p-1.5 rounded-[10px] text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                        >
+                          <GitBranch size={14} />
+                        </button>
+                      )}
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-3 shrink-0 text-xs">
-                    <label className={`flex items-center gap-1.5 ${f.locked ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}>
-                      <input
-                        type="checkbox"
-                        checked={f.enabled}
-                        disabled={f.locked}
-                        onChange={() => toggleFieldFlag(f.key, "enabled")}
-                      />
-                      <span>Visible</span>
-                    </label>
-                    <label className={`flex items-center gap-1.5 ${f.locked || !f.enabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}>
-                      <input
-                        type="checkbox"
-                        checked={f.required}
-                        disabled={f.locked || !f.enabled}
-                        onChange={() => toggleFieldFlag(f.key, "required")}
-                      />
-                      <span className={f.required ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-muted-foreground"}>Mandatory</span>
-                    </label>
+                    {!f.locked && (
+                      <div className="mt-3 border-t border-border/60 pt-3">
+                        <div className="flex flex-wrap items-end gap-3">
+                          {availableSources.map((src) => (
+                            <SourceRuleField
+                              key={src.key}
+                              label={src.label}
+                              ariaLabel={`${f.label} ${src.label}`}
+                              value={fRules[src.key] ?? "optional"}
+                              onChange={(next) => setFieldRule(f.key, src.key, next)}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                )
+              })}
 
               {questions.map((q, i) => {
-                const isVisible = q.enabled !== false
+                const rules = q.source_rules ?? {}
+                const hasCondition = Boolean(q.condition?.rules && q.condition.rules.length > 0)
                 return (
-                  <div key={q.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-card">
-                    <div className="flex items-start gap-3 flex-1 min-w-[200px]">
-                      <div className="flex flex-col items-center gap-0.5 shrink-0 pt-0.5">
+                  <div key={q.id} className="flex flex-col rounded-[10px] border border-border bg-[var(--sp-card-bg)] px-4 py-3.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <span className="w-4 shrink-0 pt-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
+                          {draftFields.length + i + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-foreground">{q.question_text}</p>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span className="text-[11px] capitalize text-muted-foreground">
+                              {q.question_type.replace("_", " ")}
+                            </span>
+                            {hasCondition && (
+                              <span className="inline-flex items-center gap-1 text-[11px] text-primary">
+                                <GitBranch size={11} />
+                                Conditional
+                              </span>
+                            )}
+                            {q.question_type === "file_upload" && q.config?.template_filename && (
+                              <span className="text-[11px] text-muted-foreground">
+                                {q.config.template_filename}
+                              </span>
+                            )}
+                            {q.options.length > 0 && (
+                              <span className="text-[11px] text-muted-foreground">Options: {q.options.join(", ")}</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-0.5">
                         <button
                           type="button"
                           title="Move up"
                           disabled={i === 0 || reorderQ.isPending}
                           onClick={() => moveQuestion(i, -1)}
-                          className="p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer"
+                          className="p-1.5 rounded-[10px] text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer"
                         >
-                          <ArrowUp size={13} />
+                          <ArrowUp size={14} />
                         </button>
-                        <span className="text-xs text-muted-foreground font-semibold">{draftFields.length + i + 1}</span>
                         <button
                           type="button"
                           title="Move down"
                           disabled={i === questions.length - 1 || reorderQ.isPending}
                           onClick={() => moveQuestion(i, 1)}
-                          className="p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer"
+                          className="p-1.5 rounded-[10px] text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer"
                         >
-                          <ArrowDown size={13} />
+                          <ArrowDown size={14} />
                         </button>
-                      </div>
-
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-foreground">{q.question_text}</p>
-                        <div className="flex items-center gap-2 mt-1 flex-wrap">
-                          <span className="text-[11px] px-2 py-0.5 rounded-[10px] bg-muted text-muted-foreground capitalize">
-                            {q.question_type.replace("_", " ")}
-                          </span>
-                          {q.options.length > 0 && (
-                            <span className="text-xs text-muted-foreground">Options: {q.options.join(", ")}</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3 shrink-0 text-xs">
-                      <label className="flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={isVisible}
-                          onChange={() => {
-                            const nextEnabled = !isVisible
-                            updateQ.mutate({
-                              id: q.id,
-                              data: { enabled: nextEnabled, required: nextEnabled ? q.required : false },
-                            })
-                          }}
-                        />
-                        <span>Visible</span>
-                      </label>
-                      <label className={`flex items-center gap-1.5 ${!isVisible ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}>
-                        <input
-                          type="checkbox"
-                          checked={q.required}
-                          disabled={!isVisible}
-                          onChange={() => updateQ.mutate({ id: q.id, data: { required: !q.required } })}
-                        />
-                        <span className={q.required ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-muted-foreground"}>Mandatory</span>
-                      </label>
-                      <div className="flex items-center gap-1">
                         <button
                           type="button"
                           title="Edit question"
-                          onClick={() =>
+                          onClick={() => {
+                            setModalError(null)
+                            const nextRules: Record<string, SourceRuleState> = {}
+                            for (const s of availableSources) {
+                              nextRules[s.key] = rules[s.key] ?? (q.enabled === false ? "hidden" : q.required ? "required" : "optional")
+                            }
                             setModalQ({
                               id: q.id,
                               question_text: q.question_text,
                               question_type: q.question_type,
-                              required: q.required,
                               options: q.options.length > 0 ? q.options : [""],
+                              source_rules: nextRules,
+                              config: {
+                                ...(formConfig?.default_file_config ?? DEFAULT_FILE_CONFIG_FALLBACK),
+                                ...(q.config ?? {}),
+                              },
+                              templateFile: null,
+                              condition: q.condition ?? null,
                             })
-                          }
+                          }}
                           className="p-1.5 rounded-[10px] text-muted-foreground hover:text-primary transition-colors cursor-pointer"
                         >
                           <Pencil size={14} />
@@ -878,11 +1066,30 @@ function QuestionsTab() {
                         <button
                           type="button"
                           title="Delete question"
-                          onClick={() => removeQ.mutate(q.id)}
+                          onClick={() => removeQ.mutate({ id: q.id })}
                           className="p-1.5 rounded-[10px] text-muted-foreground hover:text-rose-600 transition-colors cursor-pointer"
                         >
                           <Trash2 size={14} />
                         </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 border-t border-border/60 pt-3">
+                      <div className="flex flex-wrap items-end gap-3">
+                        {availableSources.map((src) => (
+                          <SourceRuleField
+                            key={src.key}
+                            label={src.label}
+                            ariaLabel={`${q.question_text} ${src.label}`}
+                            value={rules[src.key] ?? "optional"}
+                            onChange={(nextState) =>
+                              updateQ.mutate({
+                                id: q.id,
+                                data: { source_rules: { ...rules, [src.key]: nextState } },
+                              })
+                            }
+                          />
+                        ))}
                       </div>
                     </div>
                   </div>
@@ -895,45 +1102,109 @@ function QuestionsTab() {
             <div className="flex items-center justify-between px-1">
               <h2 className="text-base font-bold text-foreground">Live Preview</h2>
             </div>
-            <ApplicationLivePreview role={audience} fields={draftFields} questions={questions} />
+            <ApplicationLivePreview
+              role={audience}
+              fields={draftFields}
+              questions={questions}
+              availableSources={availableSources}
+            />
           </div>
         </div>
       )}
 
       {modalQ && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-          onClick={(e) => { if (e.target === e.currentTarget) setModalQ(null) }}>
-          <Card className="w-full max-w-md">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          onClick={(e) => { if (e.target === e.currentTarget) setModalQ(null) }}
+        >
+          <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[10px]">
             <CardContent className="p-5 flex flex-col gap-4">
               <div className="flex items-center justify-between">
                 <p className="font-semibold text-foreground text-sm">{modalQ.id ? "Edit question" : "New question"}</p>
-                <button onClick={() => setModalQ(null)} className="text-muted-foreground hover:text-foreground"><X size={16} /></button>
+                <button type="button" onClick={() => setModalQ(null)} className="text-muted-foreground hover:text-foreground cursor-pointer">
+                  <X size={16} />
+                </button>
               </div>
+
+              {modalError && (
+                <div className="rounded-[10px] border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+                  {modalError}
+                </div>
+              )}
+
               <div className="flex flex-col gap-3">
                 <textarea
                   value={modalQ.question_text}
                   onChange={(e) => setModalQ({ ...modalQ, question_text: e.target.value })}
                   placeholder="Question text"
                   rows={2}
-                  className="w-full p-3 bg-background border border-border rounded-xl text-sm focus:outline-none resize-none"
+                  className="w-full p-3 bg-background border border-border rounded-[10px] text-sm focus:outline-none resize-none"
                 />
                 <select
                   value={modalQ.question_type}
                   onChange={(e) => setModalQ({ ...modalQ, question_type: e.target.value as ApplyQuestionType })}
-                  className="h-9 px-3 bg-background border border-border rounded-xl text-sm focus:outline-none"
+                  className="h-9 px-3 bg-background border border-border rounded-[10px] text-sm focus:outline-none"
                 >
-                  {QUESTION_TYPE_OPTIONS.map((t) => (
+                  {availableQuestionTypes.map((t) => (
                     <option key={t.value} value={t.value}>{t.label}</option>
                   ))}
                 </select>
-                {needsOptions && (
+
+                {/* Per-source visibility & requiredness */}
+                <div className="flex flex-col gap-2 pt-2 border-t border-border/60">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Show for</span>
+                    {availableSources.length > 1 && (
+                      <div className="flex items-center gap-1.5">
+                        {(["required", "optional", "hidden"] as SourceRuleState[]).map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => {
+                              const next: Record<string, SourceRuleState> = {}
+                              for (const s of availableSources) next[s.key] = st
+                              setModalQ({ ...modalQ, source_rules: next })
+                            }}
+                            className="text-[11px] px-2 py-0.5 rounded-[10px] border border-border hover:bg-muted text-muted-foreground capitalize cursor-pointer"
+                          >
+                            All {st}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <div className="flex flex-col gap-2">
-                    <p className="text-xs text-muted-foreground font-medium">Options</p>
+                    {availableSources.map((src) => (
+                      <div key={src.key} className="flex items-center justify-between gap-2">
+                        <span className="text-sm text-foreground">{src.label}</span>
+                        <select
+                          value={modalQ.source_rules[src.key] ?? "optional"}
+                          onChange={(e) =>
+                            setModalQ({
+                              ...modalQ,
+                              source_rules: { ...modalQ.source_rules, [src.key]: e.target.value as SourceRuleState },
+                            })
+                          }
+                          className="h-9 px-3 bg-background border border-border rounded-[10px] text-xs font-semibold focus:outline-none"
+                        >
+                          <option value="required">Required</option>
+                          <option value="optional">Optional</option>
+                          <option value="hidden">Hidden</option>
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Options for radio / multiple_choice */}
+                {needsOptions && (
+                  <div className="flex flex-col gap-2 pt-2 border-t border-border/60">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Options</p>
                     {modalQ.options.map((opt, i) => (
                       <div key={i} className="flex gap-2">
                         <div className="flex-1">
                           <input
-                            className="input"
+                            className="input rounded-[10px]"
                             placeholder={`Option ${i + 1}`}
                             value={opt}
                             onChange={(e) => {
@@ -945,8 +1216,9 @@ function QuestionsTab() {
                         </div>
                         {modalQ.options.length > 1 && (
                           <button
+                            type="button"
                             onClick={() => setModalQ({ ...modalQ, options: modalQ.options.filter((_, j) => j !== i) })}
-                            className="text-muted-foreground hover:text-destructive"
+                            className="text-muted-foreground hover:text-rose-600 cursor-pointer"
                           >
                             <X size={14} />
                           </button>
@@ -954,37 +1226,163 @@ function QuestionsTab() {
                       </div>
                     ))}
                     <button
+                      type="button"
                       onClick={() => setModalQ({ ...modalQ, options: [...modalQ.options, ""] })}
-                      className="text-xs text-primary hover:underline text-left"
+                      className="text-xs text-primary hover:underline text-left cursor-pointer"
                     >
                       + Add option
                     </button>
                   </div>
                 )}
-                <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={modalQ.required}
-                    onChange={(e) => setModalQ({ ...modalQ, required: e.target.checked })}
-                  />
-                  Mandatory question
-                </label>
+
+                {/* File upload configuration */}
+                {isFileUpload && (
+                  <div className="flex flex-col gap-3 pt-2 border-t border-border/60">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">File upload settings</p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-xs text-muted-foreground block mb-1">Template button label</label>
+                        <input
+                          className="input rounded-[10px]"
+                          value={modalQ.config.template_button_label}
+                          onChange={(e) =>
+                            setModalQ({
+                              ...modalQ,
+                              config: { ...modalQ.config, template_button_label: e.target.value },
+                            })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs text-muted-foreground block mb-1">Upload button label</label>
+                        <input
+                          className="input rounded-[10px]"
+                          value={modalQ.config.upload_button_label}
+                          onChange={(e) =>
+                            setModalQ({
+                              ...modalQ,
+                              config: { ...modalQ.config, upload_button_label: e.target.value },
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-xs text-muted-foreground">Template document</label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[10px] border border-border bg-background text-xs font-semibold hover:bg-muted cursor-pointer">
+                          <Upload size={13} />
+                          <span>{modalQ.templateFile || modalQ.config.template_filename ? "Replace template" : "Upload template"}</span>
+                          <input
+                            type="file"
+                            accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0] ?? null
+                              setModalQ({ ...modalQ, templateFile: f })
+                            }}
+                          />
+                        </label>
+                        {modalQ.templateFile ? (
+                          <span className="text-xs text-foreground">{modalQ.templateFile.name}</span>
+                        ) : modalQ.config.template_filename ? (
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs text-foreground">{modalQ.config.template_filename}</span>
+                            {modalQ.id && (
+                              <button
+                                type="button"
+                                onClick={() => removeTemplate.mutate(modalQ.id!)}
+                                className="text-xs text-rose-600 hover:underline cursor-pointer"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">No template</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <span className="text-muted-foreground">Accepted format</span>
+                        <select
+                          value={
+                            modalQ.config.accepted_extensions.length === 1 && modalQ.config.accepted_extensions[0] === ".pdf"
+                              ? "pdf"
+                              : "any"
+                          }
+                          onChange={(e) =>
+                            setModalQ({
+                              ...modalQ,
+                              config: { ...modalQ.config, accepted_extensions: e.target.value === "pdf" ? [".pdf"] : [] },
+                            })
+                          }
+                          className="h-8 px-2 bg-background border border-border rounded-[10px] text-xs font-semibold"
+                        >
+                          <option value="pdf">PDF only</option>
+                          <option value="any">All formats</option>
+                        </select>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <span className="text-muted-foreground">Max MB</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={50}
+                          value={modalQ.config.max_size_mb}
+                          onChange={(e) =>
+                            setModalQ({
+                              ...modalQ,
+                              config: { ...modalQ.config, max_size_mb: Number(e.target.value) || 10 },
+                            })
+                          }
+                          className="w-16 h-8 px-2 bg-background border border-border rounded-[10px] text-xs tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <ConditionBuilder
+                  condition={modalQ.condition}
+                  onChange={(next) => setModalQ({ ...modalQ, condition: next })}
+                  questions={questions.filter((x) => x.id !== modalQ.id)}
+                  fieldSources={conditionFieldSources}
+                  builtInSources={builtInConditionSources}
+                  operatorsByType={operatorsByType}
+                  fieldOperators={fieldOperators}
+                />
+                {birthdateDisabledWarning && (
+                  <div className="flex items-center gap-2 rounded-[10px] border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+                    <AlertTriangle size={14} className="shrink-0" />
+                    <span>Date of birth is currently hidden on the public form — public applicants will be blocked from submitting.</span>
+                  </div>
+                )}
               </div>
-              <div className="flex gap-2">
-                <Button variant="outline" className="flex-1" onClick={() => setModalQ(null)}>Cancel</Button>
+
+              <div className="flex gap-2 pt-1">
+                <Button variant="outline" className="flex-1 rounded-[10px]" onClick={() => setModalQ(null)}>Cancel</Button>
                 <Button
-                  className="flex-1"
+                  className="flex-1 rounded-[10px] bg-[#653F84] hover:bg-[#53326e] text-white"
                   disabled={!modalQ.question_text.trim() || createQ.isPending || updateQ.isPending}
                   onClick={() => {
+                    setModalError(null)
                     if (modalQ.id) {
                       updateQ.mutate({
                         id: modalQ.id,
                         data: {
                           question_text: modalQ.question_text,
                           question_type: modalQ.question_type,
-                          required: modalQ.required,
                           options: needsOptions ? modalQ.options.map((o) => o.trim()).filter(Boolean) : [],
+                          source_rules: modalQ.source_rules,
+                          config: isFileUpload ? modalQ.config : undefined,
+                          condition: modalQ.condition && modalQ.condition.rules.length > 0 ? modalQ.condition : null,
                         },
+                        templateFile: isFileUpload ? modalQ.templateFile : null,
                       })
                     } else {
                       createQ.mutate(modalQ)
@@ -992,6 +1390,97 @@ function QuestionsTab() {
                   }}
                 >
                   {createQ.isPending || updateQ.isPending ? "Saving…" : "Save question"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {fieldCondKey && (() => {
+        const target = draftFields.find((f) => f.key === fieldCondKey)
+        if (!target) return null
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+            onClick={(e) => { if (e.target === e.currentTarget) setFieldCondKey(null) }}
+          >
+            <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[10px]">
+              <CardContent className="p-5 flex flex-col gap-4">
+                <div className="flex items-center justify-between">
+                  <p className="font-semibold text-foreground text-sm">{target.label}</p>
+                  <button type="button" onClick={() => setFieldCondKey(null)} className="text-muted-foreground hover:text-foreground cursor-pointer">
+                    <X size={16} />
+                  </button>
+                </div>
+                <ConditionBuilder
+                  condition={target.condition ?? null}
+                  onChange={(next) => setFieldCondition(target.key, next)}
+                  questions={questions}
+                  fieldSources={conditionFieldSources.filter((s) => s.key !== target.key)}
+                  builtInSources={builtInConditionSources}
+                  operatorsByType={operatorsByType}
+                  fieldOperators={fieldOperators}
+                />
+                <Button className="rounded-[10px] bg-[#653F84] hover:bg-[#53326e] text-white" onClick={() => setFieldCondKey(null)}>
+                  Done
+                </Button>
+              </CardContent>
+            </Card>
+          </div>
+        )
+      })()}
+
+      {guardAction && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          onClick={(e) => { if (e.target === e.currentTarget) setGuardAction(null) }}
+        >
+          <Card className="w-full max-w-md rounded-[10px]">
+            <CardContent className="p-5 flex flex-col gap-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
+                  <AlertTriangle size={18} />
+                  <p className="font-semibold text-sm">Dependent Questions Blocked</p>
+                </div>
+                <button type="button" onClick={() => setGuardAction(null)} className="text-muted-foreground hover:text-foreground cursor-pointer">
+                  <X size={16} />
+                </button>
+              </div>
+
+              <p className="text-sm text-foreground">{guardAction.message}</p>
+
+              <div className="flex flex-col gap-2 rounded-[10px] border border-border bg-background p-3">
+                {guardAction.blockers.map((b) => (
+                  <div key={b.id} className="flex flex-col gap-1 border-b border-border/50 pb-2 last:border-0 last:pb-0">
+                    <span className="text-sm font-medium text-foreground">{b.question_text}</span>
+                    {b.source_labels.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {b.source_labels.map((lbl) => (
+                          <span key={lbl} className="text-[11px] px-2 py-0.5 rounded-[10px] bg-muted text-muted-foreground">
+                            {lbl}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <p className="text-xs text-rose-600 dark:text-rose-400">
+                Removing these conditions may cause dependent questions to become always shown.
+              </p>
+
+              <div className="flex gap-2">
+                <Button variant="outline" className="flex-1 rounded-[10px]" onClick={() => setGuardAction(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  className="flex-1 rounded-[10px] bg-rose-600 hover:bg-rose-700 text-white"
+                  disabled={updateQ.isPending || removeQ.isPending}
+                  onClick={guardAction.onForce}
+                >
+                  Remove conditions & proceed
                 </Button>
               </div>
             </CardContent>

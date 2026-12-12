@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conditional apply wireframe — SpacePoint</title>
+  <link rel="stylesheet" href="assets/wireframe.css">
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="8" cy="8" r="2.1"></circle>
+            <ellipse cx="8" cy="8" rx="6.4" ry="3.1" transform="rotate(-24 8 8)"></ellipse>
+          </svg>
+        </span>
+        <span>SpacePoint</span>
+      </a>
+      <span class="chip chip-purple">Wireframe</span>
+      <nav class="top-nav" aria-label="Wireframe views">
+        <a href="student.html">Student</a>
+        <a href="admin.html">Admin</a>
+        <a href="index.html" class="active">Overview</a>
+      </nav>
+      <span class="spacer"></span>
+      <a class="btn btn-outline btn-sm" href="student.html">Start with the form</a>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="hero">
+      <p class="eyebrow">Applications</p>
+      <h1>Conditional questions and file uploads</h1>
+      <p>Two connected screens for trying the proposed application flow. The admin editor drives the configuration; the student signup reads the same configuration and reacts live.</p>
+    </div>
+
+    <div class="tiles">
+      <a class="tile" href="student.html">
+        <span class="tile-icon">
+          <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2.5 3.5h11v9h-11zM2.5 6.5h11M5.5 9h3"></path>
+          </svg>
+        </span>
+        <h2>Student signup</h2>
+        <p>Date of birth drives the form. Interest appears from 16, internship fields follow a “Yes”, and the consent upload appears under 18 with a template.</p>
+        <span class="tile-link">Open the form
+          <svg class="icon icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8h9M9 4.5L12.5 8 9 11.5"></path></svg>
+        </span>
+      </a>
+
+      <a class="tile" href="admin.html">
+        <span class="tile-icon">
+          <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 5h10M3 11h10M6 3v4M10 9v4"></path>
+          </svg>
+        </span>
+        <h2>Admin editor</h2>
+        <p>Toggle standard fields and questions, build display conditions, configure uploads and templates, and watch the live preview at any age.</p>
+        <span class="tile-link">Open the editor
+          <svg class="icon icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8h9M9 4.5L12.5 8 9 11.5"></path></svg>
+        </span>
+      </a>
+    </div>
+
+    <section class="notes">
+      <h3>Try this</h3>
+      <ol>
+        <li>In the admin preview, switch the age between 15, 17 and 19 and watch the questions appear and disappear.</li>
+        <li>Change the internship interest to “Yes” — the university and student ID fields appear, and the consent upload appears only under 18.</li>
+        <li>Edit a question, add a rule such as “Age is at least 16”, save, then open the student view to use the same configuration.</li>
+        <li>On the student form, submit at 17 with consent attached, then again at 19 to see the difference in the result summary.</li>
+      </ol>
+    </section>
+  </main>
+</body>
+</html>

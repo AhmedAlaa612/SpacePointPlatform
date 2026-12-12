@@ -12,6 +12,7 @@ import {
   isFieldRequired,
   validateCustomQuestionAnswers,
 } from "@/components/apply/CustomQuestionsFields"
+import { computeAgeYears, evaluateQuestionsForSource, resolveFieldConfig } from "@/lib/applyConditionEvaluator"
 import { Button } from "@/components/ui/button"
 import { CountrySelect } from "@/components/ui/CountrySelect"
 import { CitySelect, useCitiesForCountry } from "@/components/ui/CitySelect"
@@ -57,13 +58,19 @@ export default function InstructorApplyPage() {
   const [deliverCityIds, setDeliverCityIds] = useState<string[]>([])
   const [cv, setCv] = useState<File | null>(null)
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [questionFiles, setQuestionFiles] = useState<Record<string, File | null>>({})
 
   const { data: formConfig } = useQuery({
-    queryKey: ["apply-form-config", "instructor"],
-    queryFn: () => getPublicFormConfigApi("instructor"),
+    queryKey: ["apply-form-config", "instructor", "public"],
+    queryFn: () => getPublicFormConfigApi("instructor", "public"),
   })
-  const fields = formConfig?.fields
-  const questions = formConfig?.questions ?? []
+  const applicantAge = computeAgeYears(form.birthdate)
+  const fieldValues = { ...form, invite_code: inviteCode }
+  const fields = resolveFieldConfig(formConfig?.fields, { applicantAge, answers, fieldValues })
+  const { visibleQuestions: questions, prunedAnswers, ageRequired } = evaluateQuestionsForSource(
+    formConfig?.questions ?? [],
+    { source: "public", applicantAge, answers, questionFiles, fieldValues },
+  )
   const cvEnabled = isFieldEnabled(fields, "cv", true)
   const cvRequired = isFieldRequired(fields, "cv", true)
   const codeEnabled = isFieldEnabled(fields, "invite_code", true)
@@ -180,7 +187,10 @@ export default function InstructorApplyPage() {
       return
     }
 
-    const qErr = validateCustomQuestionAnswers(questions, answers)
+    const qErr = validateCustomQuestionAnswers(questions, prunedAnswers, questionFiles, {
+      ageRequired,
+      applicantAge,
+    })
     if (qErr) {
       setError(qErr)
       return
@@ -196,6 +206,10 @@ export default function InstructorApplyPage() {
       const langArr = form.fluent_languages
         ? form.fluent_languages.split(",").map((s) => s.trim()).filter(Boolean)
         : undefined
+      const visibleFiles: Record<string, File | null> = {}
+      for (const q of questions) {
+        if (questionFiles[q.id]) visibleFiles[q.id] = questionFiles[q.id]
+      }
 
       const user = await applyInstructorApi({
         full_name: form.full_name,
@@ -217,8 +231,8 @@ export default function InstructorApplyPage() {
         background_other: backgroundAreas.includes("Other") ? form.background_other : undefined,
         has_own_transportation: applyLocation === "within" ? form.has_own_transportation === "true" : false,
         country: form.country,
-        answers,
-      }, cv)
+        answers: prunedAnswers,
+      }, cv, visibleFiles)
       setCurrentUser(user)
       setActiveRole(user.roles[0])
       void navigate({ to: "/instructors/status" })
@@ -556,6 +570,8 @@ export default function InstructorApplyPage() {
                     questions={questions}
                     answers={answers}
                     onChange={setAnswers}
+                    questionFiles={questionFiles}
+                    onFileChange={(qid, f) => setQuestionFiles((prev) => ({ ...prev, [qid]: f }))}
                     labelClassName="block text-sm font-medium text-foreground mb-1"
                   />
                 </div>

@@ -20,17 +20,31 @@ FOLDER CONTRACT (§8b, operator-confirmed 2026-08-08)
     "each module has a video and a quiz" (operator's words), not
     mid-video pop-quizzes — so no timestamp data is needed at all.
 
-WHAT THIS DOES NOT DO
-    Doesn't create a `LearningPath` — stringing courses together in order
-    is a second pass once more than one course exists and the operator has
-    named the path (§8b, still open). This just gets each course itself
-    into the catalogue, unpublished, ready for review.
+LEARNING PATHS
+    `--learning-path "Name"` additionally creates one LearningPath and appends
+    every imported course to it in folder order (the folder numbers already
+    carry the sequence). Idempotent through the same manifest: a re-run skips
+    the path and any step that already exists (a 409 from the API is treated
+    as "already a step", not an error).
+
+QUIZ SIZE
+    Quizzes store the full question pool, but `--random-count N` (default 3)
+    sets `content["random_count"]`, so each attempt serves N randomly chosen
+    questions. N is clamped to `min(N, len(questions))` because the authoring
+    API rejects `random_count` larger than the pool; a pool of N or fewer is
+    left unset and serves every question, as before.
 
 USAGE
     python -m scripts.lms_import_drive_dump <dump-dir> \
         --api-base-url http://localhost:8000 \
         --email dev-admin@spacepoint.ae --password devadmin123 \
-        [--only "1- Introduction"] [--dry-run]
+        [--only "1- Introduction"] [--dry-run] \
+        [--access-mode invite] [--random-count 3] \
+        [--title-map titles.json] \
+        [--learning-path "Name" --learning-path-description "..."]
+
+    New courses are always created unpublished (drafts) — there is no
+    publish flag here; publishing is an explicit ops action.
 
     Credentials can also come from LMS_IMPORT_EMAIL / LMS_IMPORT_PASSWORD
     env vars instead of the command line (keeps them out of shell history).
@@ -151,8 +165,32 @@ class LmsAdminClient:
         resp.raise_for_status()
         return cls(base_url, resp.json()["access_token"])
 
-    def create_course(self, title: str) -> str:
-        resp = self.session.post(f"{self.base_url}/lms/admin/courses", json={"title": title})
+    def create_course(self, title: str, *, access_mode: str = "open") -> str:
+        resp = self.session.post(
+            f"{self.base_url}/lms/admin/courses",
+            json={"title": title, "access_mode": access_mode},
+        )
+        resp.raise_for_status()
+        return resp.json()["id"]
+
+    def create_learning_path(
+        self, title: str, *, description: str | None = None, access_mode: str = "invite",
+    ) -> str:
+        resp = self.session.post(
+            f"{self.base_url}/lms/admin/learning-paths",
+            json={"title": title, "description": description, "access_mode": access_mode},
+        )
+        resp.raise_for_status()
+        return resp.json()["id"]
+
+    def add_learning_path_step(self, path_id: str, course_id: str) -> str | None:
+        """None when the course is already a step (409) — a re-run, not an error."""
+        resp = self.session.post(
+            f"{self.base_url}/lms/admin/learning-paths/{path_id}/steps",
+            json={"course_id": course_id},
+        )
+        if resp.status_code == 409:
+            return None
         resp.raise_for_status()
         return resp.json()["id"]
 
@@ -185,19 +223,27 @@ class LmsAdminClient:
 class Manifest:
     def __init__(self, path: Path):
         self.path = path
-        self.data: dict[str, str] = json.loads(path.read_text()) if path.exists() else {}
+        self.data: dict[str, str] = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
     def get(self, key: str) -> str | None:
         return self.data.get(key)
 
     def set(self, key: str, value: str) -> None:
         self.data[key] = value
-        self.path.write_text(json.dumps(self.data, indent=2, sort_keys=True))
+        self.path.write_text(json.dumps(self.data, indent=2, sort_keys=True, ensure_ascii=False), encoding="utf-8")
 
 
 def _import_course(
-    client: LmsAdminClient, manifest: Manifest, course_dir: Path, label: str, *, dry_run: bool,
-) -> list[str]:
+    client: LmsAdminClient | None,
+    manifest: Manifest,
+    course_dir: Path,
+    label: str,
+    *,
+    dry_run: bool,
+    access_mode: str = "open",
+    random_count: int | None = 3,
+    title_map: dict[str, str] | None = None,
+) -> tuple[str, list[str]]:
     """`label` drives the course title and manifest keys — kept separate
     from `course_dir` (where the files actually live on disk) so a folder
     downloaded straight from a single course's Drive link (its contents
@@ -209,10 +255,11 @@ def _import_course(
     if course_id:
         print(f"[skip] course {label!r} already imported ({course_id})")
     else:
-        title = _clean_title(label)
-        print(f"[new]  course {label!r} -> {title!r}")
+        title = (title_map or {}).get(label) or _clean_title(label)
+        print(f"[new]  course {label!r} -> {title!r} (access_mode={access_mode})")
         if not dry_run:
-            course_id = client.create_course(title)
+            assert client is not None
+            course_id = client.create_course(title, access_mode=access_mode)
             manifest.set(course_key, course_id)
         else:
             course_id = "<dry-run>"
@@ -242,28 +289,37 @@ def _import_course(
         if dry_run:
             questions = questions_by_video.get(video_path.name, [])
             print(f"         video: {video_path.name} ({video_path.stat().st_size / 1_048_576:.1f} MB)")
-            print(f"         quiz: {len(questions)} question(s)" if questions else "         quiz: none matched")
+            if questions:
+                rc_note = f" (serve {random_count})" if random_count and len(questions) > random_count else ""
+                print(f"         quiz: {len(questions)} question(s){rc_note}")
+            else:
+                print("         quiz: none matched")
             continue
 
+        assert client is not None
         module_id = client.create_module(course_id, module_title, position)
-        manifest.set(module_key, module_id)
 
         video_item_id = client.create_item(module_id, kind="video", title=module_title)
-        manifest.set(f"item:video:{module_key}", video_item_id)
         print(f"         uploading video ({video_path.stat().st_size / 1_048_576:.1f} MB)...")
         client.upload_video(video_item_id, video_path)
+        manifest.set(f"item:video:{module_key}", video_item_id)
+        manifest.set(module_key, module_id)
 
         questions = questions_by_video.get(video_path.name, [])
         if questions:
+            quiz_content: dict = {"pass_threshold": 0, "questions": questions}
+            if random_count and random_count > 0 and len(questions) > random_count:
+                quiz_content["random_count"] = random_count
             client.create_item(
                 module_id, kind="quiz", title=f"{module_title} — Quiz",
-                content={"pass_threshold": 0, "questions": questions},
+                content=quiz_content,
             )
-            print(f"         quiz: {len(questions)} question(s)")
+            rc_note = f" (random_count={quiz_content['random_count']})" if "random_count" in quiz_content else ""
+            print(f"         quiz: {len(questions)} question(s){rc_note}")
         else:
             print(f"         quiz: no matching rows for {video_path.name!r} in the Excel — skipped")
 
-    return warnings
+    return course_id, warnings
 
 
 def main() -> int:
@@ -280,6 +336,20 @@ def main() -> int:
              "single course's Drive link rather than the whole Drive root. NAME drives the title "
              "the same way a course folder's name normally would, e.g. '1- Introduction'.",
     )
+    parser.add_argument("--access-mode", choices=["open", "invite", "paid"], default="open")
+    parser.add_argument(
+        "--random-count", type=int, default=3,
+        help="Serve N random questions per quiz attempt (0 = serve all; clamped when pool <= N). Default: 3",
+    )
+    parser.add_argument(
+        "--title-map",
+        help="Optional JSON file mapping course folder name -> course title",
+    )
+    parser.add_argument(
+        "--learning-path",
+        help="Create (or reuse) a LearningPath and append imported courses in order",
+    )
+    parser.add_argument("--learning-path-description", default=None)
     parser.add_argument("--dry-run", action="store_true", help="Print what would happen, touch nothing")
     args = parser.parse_args()
 
@@ -314,6 +384,10 @@ def main() -> int:
                 return 1
         courses = [(p, p.name) for p in course_dirs]
 
+    title_map: dict[str, str] | None = None
+    if args.title_map:
+        title_map = json.loads(Path(args.title_map).read_text(encoding="utf-8"))
+
     manifest = Manifest(dump_dir / ".lms_import_manifest.json")
     client = None
     if not args.dry_run:
@@ -321,9 +395,45 @@ def main() -> int:
         client = LmsAdminClient.login(args.api_base_url, args.email, args.password)
 
     all_warnings: list[str] = []
+    imported_courses: list[tuple[str, str]] = []
     for course_dir, label in courses:
         print(f"\n=== {label} ===")
-        all_warnings.extend(_import_course(client, manifest, course_dir, label, dry_run=args.dry_run))
+        course_id, warnings = _import_course(
+            client, manifest, course_dir, label,
+            dry_run=args.dry_run,
+            access_mode=args.access_mode,
+            random_count=args.random_count,
+            title_map=title_map,
+        )
+        imported_courses.append((label, course_id))
+        all_warnings.extend(warnings)
+
+    if args.learning_path:
+        path_key = f"learning_path:{args.learning_path}"
+        path_id = manifest.get(path_key)
+        if path_id:
+            print(f"\n[skip] learning path {args.learning_path!r} already created ({path_id})")
+        else:
+            print(f"\n[new]  learning path {args.learning_path!r} (access_mode={args.access_mode})")
+            if not args.dry_run:
+                assert client is not None
+                path_id = client.create_learning_path(
+                    args.learning_path,
+                    description=args.learning_path_description,
+                    access_mode=args.access_mode,
+                )
+                manifest.set(path_key, path_id)
+            else:
+                path_id = "<dry-run>"
+
+        for label, course_id in imported_courses:
+            if args.dry_run:
+                print(f"  [step] {label} ({course_id})")
+            else:
+                assert client is not None
+                step_id = client.add_learning_path_step(path_id, course_id)
+                status = f"added ({step_id})" if step_id else "already a step"
+                print(f"  [step] {label} -> {status}")
 
     print("\nDry run complete — nothing was created." if args.dry_run else "\nDone.")
     if all_warnings:

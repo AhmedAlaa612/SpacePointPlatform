@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Form &amp; questions — SpacePoint wireframe</title>
+  <link rel="stylesheet" href="assets/wireframe.css">
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="8" cy="8" r="2.1"></circle>
+            <ellipse cx="8" cy="8" rx="6.4" ry="3.1" transform="rotate(-24 8 8)"></ellipse>
+          </svg>
+        </span>
+        <span>SpacePoint</span>
+      </a>
+      <span class="chip chip-purple">Portal</span>
+      <nav class="top-nav" aria-label="Wireframe views">
+        <a href="student.html">Student</a>
+        <a href="admin.html" class="active">Admin</a>
+        <a href="index.html">Overview</a>
+      </nav>
+      <span class="spacer"></span>
+      <a class="btn btn-outline btn-sm" href="student.html" id="openStudentTop">Open student view</a>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Applications</p>
+        <h1 class="title">Form &amp; questions</h1>
+      </div>
+      <div class="head-actions">
+        <span class="muted" style="font-size:12px">Application role</span>
+        <select class="select" id="roleSelect" aria-label="Application role" style="width:190px">
+          <option value="student" selected>Student</option>
+          <option value="intern" disabled>Intern</option>
+          <option value="instructor" disabled>Instructor</option>
+        </select>
+        <button type="button" class="btn btn-primary" id="openStudent">Open student view</button>
+        <button type="button" class="btn btn-outline" id="resetDemo">Reset demo</button>
+      </div>
+    </div>
+
+    <div class="subnav" aria-label="Applications sections">
+      <span class="active">Form &amp; questions</span>
+      <span>Applications</span>
+      <span>Role requests</span>
+    </div>
+
+    <div class="admin-grid">
+      <div class="admin-col">
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Standard fields</h2>
+            <span class="chip num" id="fieldCount"></span>
+          </div>
+          <div class="panel-body">
+            <div class="list" id="fieldList"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Questions</h2>
+            <button type="button" class="btn btn-primary btn-sm" id="addQuestion"></button>
+          </div>
+          <div class="panel-body">
+            <div class="list" id="questionList"></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="admin-col">
+        <div class="preview-sticky">
+          <section class="panel preview-shell">
+            <div class="panel-head">
+              <h2 class="panel-title">Live preview</h2>
+              <span class="chip num" id="visibleCount"></span>
+            </div>
+            <div class="preview-toolbar">
+              <span class="wire-label">Preview as</span>
+              <div class="age-quick" id="ageQuick">
+                <button type="button" data-age="15">15</button>
+                <button type="button" data-age="17" class="active">17</button>
+                <button type="button" data-age="19">19</button>
+              </div>
+              <input type="number" class="input input-sm" id="previewAge" min="10" max="60" value="17" aria-label="Preview age" style="width:74px">
+              <span class="spacer"></span>
+              <span class="chip num" id="previewAgeChip">Age 17</span>
+            </div>
+            <div class="preview-body" id="previewBody"></div>
+            <div class="preview-footer">
+              <button type="button" class="btn btn-primary btn-sm" id="previewSubmit">Submit application</button>
+              <span class="preview-result" id="previewResult"></span>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div id="modalRoot"></div>
+  <div class="toast-wrap" id="toastWrap"></div>
+
+  <script src="assets/config.js"></script>
+  <script src="assets/ui.js"></script>
+  <script src="assets/admin.js"></script>
+</body>
+</html>

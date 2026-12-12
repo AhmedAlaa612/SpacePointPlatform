@@ -114,11 +114,12 @@ class InternshipIntakeEligibilityOut(BaseModel):
     min_age: int
     university: Optional[str] = None
     student_id: Optional[str] = None
+    prompt_key: str = "internship_interest_v1"
 
 
 class StudentInternApply(BaseModel):
-    university: str
-    university_id_number: str
+    university: Optional[str] = None
+    university_id_number: Optional[str] = None
     preferred_city_id: Optional[UUID] = None
     requested_start_date: Optional[str] = None
     requested_duration_weeks: Optional[int] = 8

@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { FinWidget } from "@/components/FinWidget";
 import { CompleteProfileModal } from "@/components/CompleteProfileModal";
 import { TourProvider } from "@/context/TourContext";
+import { InternshipInterestPrompt } from "./components/InternshipInterestPrompt";
 import { LearnSidebar } from "./LearnSidebar";
 import { LearnMobileTabBar } from "./nav/LearnMobileTabBar";
 import type { LearnNavActive } from "./nav/navItems";
@@ -133,6 +134,7 @@ export function LearnShell() {
             the component's docblock. Inert without VITE_INTERCOM_APP_ID. */}
         <FinWidget />
         <CompleteProfileModal />
+        <InternshipInterestPrompt />
       </div>
     </TourProvider>
   );

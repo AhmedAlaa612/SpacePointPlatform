@@ -163,8 +163,21 @@ export function LearnNotificationsBell({
 export function LearnProfileMenu() {
   const { currentUser, roles, setActiveRole, logout } = useAuth();
   const navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
   const [instructorModalOpen, setInstructorModalOpen] = useState(false);
   const [internModalOpen, setInternModalOpen] = useState(false);
+  const submittedInternRef = useRef(false);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ menuOpen?: boolean; modalOpen?: boolean }>).detail;
+      if (!detail) return;
+      if (typeof detail.menuOpen === "boolean") setMenuOpen(detail.menuOpen);
+      if (typeof detail.modalOpen === "boolean") setInternModalOpen(detail.modalOpen);
+    };
+    window.addEventListener("sp:intern-tour-control", handler);
+    return () => window.removeEventListener("sp:intern-tour-control", handler);
+  }, []);
 
   const isApplicant = roles.includes("applicant");
   const canApplyAsStudent = isStudentOnlyAccount(roles);
@@ -192,9 +205,12 @@ export function LearnProfileMenu() {
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
-          <button className="flex items-center gap-2.5 rounded-xl p-1 pr-2.5 hover:bg-foreground/5 transition-colors cursor-pointer">
+          <button
+            data-tour="learn-profile-trigger"
+            className="flex items-center gap-2.5 rounded-[10px] p-1 pr-2.5 hover:bg-foreground/5 transition-colors cursor-pointer"
+          >
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10 font-display text-xs font-bold text-primary">
               {initials}
             </span>
@@ -219,7 +235,14 @@ export function LearnProfileMenu() {
             </DropdownMenuItem>
           )}
           {canApplyAsStudent && internEligibility?.eligible && (
-            <DropdownMenuItem onClick={() => setInternModalOpen(true)}>
+            <DropdownMenuItem
+              data-tour="learn-apply-intern-item"
+              onClick={() => {
+                submittedInternRef.current = false;
+                setMenuOpen(false);
+                setInternModalOpen(true);
+              }}
+            >
               <Briefcase className="size-3.5" /> Apply for internship
             </DropdownMenuItem>
           )}
@@ -246,9 +269,17 @@ export function LearnProfileMenu() {
       {canApplyAsStudent && (
         <ApplyAsInternModal
           open={internModalOpen}
-          onOpenChange={setInternModalOpen}
+          onOpenChange={(next) => {
+            setInternModalOpen(next);
+            if (!next && !submittedInternRef.current) {
+              window.dispatchEvent(new CustomEvent("sp:intern-modal-closed-incomplete"));
+            }
+          }}
           initialUniversity={currentUser?.organization_name || ""}
           initialStudentId={currentUser?.student_id || ""}
+          onSuccess={() => {
+            submittedInternRef.current = true;
+          }}
         />
       )}
     </>

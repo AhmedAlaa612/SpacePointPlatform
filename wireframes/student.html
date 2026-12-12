@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Student signup — SpacePoint wireframe</title>
+  <link rel="stylesheet" href="assets/wireframe.css">
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="8" cy="8" r="2.1"></circle>
+            <ellipse cx="8" cy="8" rx="6.4" ry="3.1" transform="rotate(-24 8 8)"></ellipse>
+          </svg>
+        </span>
+        <span>SpacePoint</span>
+      </a>
+      <span class="chip chip-purple">Learn</span>
+      <nav class="top-nav" aria-label="Wireframe views">
+        <a href="student.html" class="active">Student</a>
+        <a href="admin.html">Admin</a>
+        <a href="index.html">Overview</a>
+      </nav>
+      <span class="spacer"></span>
+      <a class="btn btn-outline btn-sm" href="admin.html">Admin view</a>
+    </div>
+  </header>
+
+  <main class="page page-narrow">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Create account</p>
+        <h1 class="title">Student signup</h1>
+      </div>
+      <span class="chip chip-outline num" id="agePillTop">Age —</span>
+    </div>
+
+    <div id="signupRoot" aria-live="polite"></div>
+
+    <div class="wire-controls">
+      <span class="wire-label">Wireframe controls</span>
+      <span class="muted" style="font-size:11px">Set age</span>
+      <button type="button" class="wire-btn" data-age="15">15</button>
+      <button type="button" class="wire-btn" data-age="17">17</button>
+      <button type="button" class="wire-btn" data-age="19">19</button>
+      <span class="spacer"></span>
+      <button type="button" class="wire-btn" id="resetForm">Reset form</button>
+      <a class="wire-link" href="index.html">Overview</a>
+      <a class="wire-link" href="admin.html">Edit questions</a>
+    </div>
+  </main>
+
+  <div class="toast-wrap" id="toastWrap"></div>
+
+  <script src="assets/config.js"></script>
+  <script src="assets/ui.js"></script>
+  <script src="assets/student.js"></script>
+</body>
+</html>

@@ -1,7 +1,8 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Building2, Check, ChevronRight, Lock, Mail, Phone, Upload, User as UserIcon } from "lucide-react"
-import type { ApplyQuestion, FormFieldConfig } from "@/api/apply"
+import type { ApplyQuestion, ApplySourceMeta, FormFieldConfig } from "@/api/apply"
 import { CustomQuestionsFields, isFieldEnabled, isFieldRequired } from "@/components/apply/CustomQuestionsFields"
+import { evaluateQuestionsForSource } from "@/lib/applyConditionEvaluator"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 
@@ -39,18 +40,66 @@ export function ApplicationLivePreview({
   role,
   fields,
   questions,
+  availableSources = [{ key: "public", label: "Public" }],
 }: {
   role: string
   fields: FormFieldConfig[]
   questions: ApplyQuestion[]
+  availableSources?: ApplySourceMeta[]
 }) {
   const [step, setStep] = useState<1 | 2>(1)
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [questionFiles, setQuestionFiles] = useState<Record<string, File | null>>({})
+  const [previewSource, setPreviewSource] = useState<string>(availableSources[0]?.key ?? "public")
+  const [simulatedAge, setSimulatedAge] = useState<string>("17")
   const [hasInviteCode, setHasInviteCode] = useState(false)
   const [applyLocation, setApplyLocation] = useState<"within" | "outside">("within")
   const [hasCar, setHasCar] = useState<"true" | "false" | "">("")
   const [parentOpen, setParentOpen] = useState(false)
-  const visibleQuestions = questions.filter((q) => q.enabled !== false)
+
+  useEffect(() => {
+    if (!availableSources.some((s) => s.key === previewSource)) {
+      setPreviewSource(availableSources[0]?.key ?? "public")
+    }
+  }, [availableSources, previewSource])
+
+  const parsedAge = simulatedAge.trim() === "" ? null : Number(simulatedAge)
+  const { visibleQuestions } = evaluateQuestionsForSource(questions, {
+    source: previewSource,
+    applicantAge: parsedAge !== null && !Number.isNaN(parsedAge) ? parsedAge : null,
+    answers,
+    questionFiles,
+  })
+
+  const previewToolbar = (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-border bg-card px-3 py-2 text-xs">
+      <div className="flex items-center gap-2">
+        <span className="font-semibold text-muted-foreground">Source</span>
+        <select
+          aria-label="Preview source"
+          value={previewSource}
+          onChange={(e) => setPreviewSource(e.target.value)}
+          className="h-8 px-2.5 rounded-[10px] border border-border bg-background text-foreground font-medium"
+        >
+          {availableSources.map((s) => (
+            <option key={s.key} value={s.key}>{s.label}</option>
+          ))}
+        </select>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="font-semibold text-muted-foreground">Simulated Age</span>
+        <input
+          type="number"
+          min={0}
+          max={100}
+          placeholder="None"
+          value={simulatedAge}
+          onChange={(e) => setSimulatedAge(e.target.value)}
+          className="h-8 w-20 px-2.5 rounded-[10px] border border-border bg-background text-foreground tabular-nums"
+        />
+      </div>
+    </div>
+  )
 
   if (role === "instructor") {
     const reqMark = (key: string, fallback = false) =>
@@ -59,7 +108,9 @@ export function ApplicationLivePreview({
       )
 
     return (
-      <div className="dark rounded-[10px] border border-border bg-[#0b0713] text-white p-5">
+      <div className="flex flex-col">
+        {previewToolbar}
+        <div className="dark rounded-[10px] border border-border bg-[#0b0713] text-white p-5">
         <div className="max-w-2xl mx-auto">
           <div className="mb-5 flex items-center justify-center">
             <img src="/space-logo-white.png" alt="SpacePoint" className="h-9 w-auto object-contain" />
@@ -344,6 +395,8 @@ export function ApplicationLivePreview({
               questions={visibleQuestions}
               answers={answers}
               onChange={setAnswers}
+              questionFiles={questionFiles}
+              onFileChange={(qid, f) => setQuestionFiles((prev) => ({ ...prev, [qid]: f }))}
             />
 
             <Button type="button" className="w-full rounded-[10px] mt-1">
@@ -351,13 +404,16 @@ export function ApplicationLivePreview({
             </Button>
           </div>
         </div>
+        </div>
       </div>
     )
   }
 
   if (role === "organization") {
     return (
-      <div className="dark rounded-[10px] bg-[#08040f] text-white p-5 border border-[#653f84]/40">
+      <div className="flex flex-col">
+        {previewToolbar}
+        <div className="dark rounded-[10px] bg-[#08040f] text-white p-5 border border-[#653f84]/40">
         <div className="w-full max-w-lg mx-auto space-y-4 rounded-[10px] border border-[#653f84]/40 bg-[#12091e] p-6">
           <div className="space-y-2 text-center">
             <img src="/space-logo-white.png" alt="SpacePoint" className="mx-auto h-9 w-auto object-contain" />
@@ -494,12 +550,15 @@ export function ApplicationLivePreview({
               questions={visibleQuestions}
               answers={answers}
               onChange={setAnswers}
+              questionFiles={questionFiles}
+              onFileChange={(qid, f) => setQuestionFiles((prev) => ({ ...prev, [qid]: f }))}
             />
 
             <Button type="button" className="w-full rounded-[10px] bg-[#653F84] hover:bg-[#53326e] text-white">
               Create Organization Account
             </Button>
           </div>
+        </div>
         </div>
       </div>
     )
@@ -522,7 +581,9 @@ export function ApplicationLivePreview({
     const parentRequired = isFieldRequired(fields, "parent_info", false)
 
     return (
-      <div className="dark rounded-[10px] bg-background border border-border p-5 flex items-center justify-center">
+      <div className="flex flex-col">
+        {previewToolbar}
+        <div className="dark rounded-[10px] bg-background border border-border p-5 flex items-center justify-center">
         <div className="w-full max-w-sm">
           <div className="flex justify-center mb-6">
             <img src="/space-logo-white.png" alt="SpacePoint" className="h-9 w-auto object-contain" />
@@ -625,6 +686,7 @@ export function ApplicationLivePreview({
             </div>
           </Card>
         </div>
+        </div>
       </div>
     )
   }
@@ -647,7 +709,9 @@ export function ApplicationLivePreview({
       ].some((k) => isFieldEnabled(fields, k, true)))
 
   return (
-    <div className="dark rounded-[10px] bg-background border border-border p-5 flex flex-col items-center justify-center">
+    <div className="flex flex-col">
+      {previewToolbar}
+      <div className="dark rounded-[10px] bg-background border border-border p-5 flex flex-col items-center justify-center">
       {hasStep2 && (
         <div className="flex items-center gap-2 mb-3">
           <button
@@ -812,6 +876,8 @@ export function ApplicationLivePreview({
                 questions={visibleQuestions}
                 answers={answers}
                 onChange={setAnswers}
+                questionFiles={questionFiles}
+                onFileChange={(qid, f) => setQuestionFiles((prev) => ({ ...prev, [qid]: f }))}
               />
 
               <div className="flex gap-2 mt-1">
@@ -822,6 +888,7 @@ export function ApplicationLivePreview({
           )}
         </CardContent>
       </Card>
+      </div>
     </div>
   )
 }

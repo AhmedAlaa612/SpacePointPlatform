@@ -44,9 +44,11 @@ from app.models.instructors.application_review import ApplicationReview
 from app.services.instructors.application_videos import get_configured_videos
 from app.models.instructors.invitation_code import InvitationCode
 from app.services.apply_form_config import (
+    compute_age_years,
     enforce_standard_field_requirements,
     get_role_form_config,
     save_user_custom_answers,
+    upload_question_files_from_form,
     validate_and_snapshot_custom_questions,
 )
 from app.models.lms.invite_grant import UserInvitationCode
@@ -374,7 +376,7 @@ async def student_signup(data: StudentSignupRequest, request: Request, db: Async
             detail="An account with this email already exists — log in instead.",
         )
 
-    form_config = await get_role_form_config(db, "student")
+    form_config = await get_role_form_config(db, "student", source="public")
     phone_cfg = next((f for f in form_config["fields"] if f["key"] == "phone"), None)
     phone_required = bool(phone_cfg["enabled"] and phone_cfg["required"]) if phone_cfg else True
     if phone_required and not (data.phone and data.phone.strip()):
@@ -391,9 +393,19 @@ async def student_signup(data: StudentSignupRequest, request: Request, db: Async
         "invite_code": data.invite_code,
         "parent_info": bool(data.parent_name and data.parent_phone),
     }
-    enforce_standard_field_requirements(form_config, standard_values)
+    enforce_standard_field_requirements(
+        form_config,
+        standard_values,
+        applicant_age=compute_age_years(data.date_of_birth),
+        answers=data.answers or {},
+    )
     clean_answers, question_snapshots = await validate_and_snapshot_custom_questions(
-        db, "student", data.answers
+        db,
+        "student",
+        data.answers,
+        source="public",
+        applicant_age=compute_age_years(data.date_of_birth),
+        field_values=standard_values,
     )
 
     # Invite-code gate: optional as requested — if provided, validated against
@@ -506,7 +518,7 @@ async def organization_signup(
             detail="An account with this email already exists — log in instead.",
         )
 
-    org_config = await get_role_form_config(db, "organization")
+    org_config = await get_role_form_config(db, "organization", source="public")
     enforce_standard_field_requirements(
         org_config,
         {
@@ -518,7 +530,10 @@ async def organization_signup(
         },
     )
     clean_answers, q_snapshots = await validate_and_snapshot_custom_questions(
-        db, "organization", data.answers
+        db,
+        "organization",
+        data.answers,
+        source="public",
     )
 
     contact, _ = await resolve_or_create_contact(
@@ -1224,6 +1239,7 @@ async def _email_taken(db: AsyncSession, email: str) -> bool:
 
 @router.post("/instructor-apply", status_code=status.HTTP_201_CREATED, response_model=LoginResponse)
 async def instructor_apply(
+    request: Request,
     payload_json: str = Form(..., alias="payload"),
     cv: UploadFile | None = File(None),
     db: AsyncSession = Depends(get_db),
@@ -1246,35 +1262,45 @@ async def instructor_apply(
     if await _email_taken(db, email):
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    from app.services.apply_form_config import (
-        enforce_standard_field_requirements,
-        get_role_form_config,
-        save_user_custom_answers,
-        validate_and_snapshot_custom_questions,
-    )
-
-    inst_config = await get_role_form_config(db, "instructor")
+    inst_config = await get_role_form_config(db, "instructor", source="public")
+    inst_values = {
+        "phone": payload.phone,
+        "birthdate": payload.birthdate.isoformat() if payload.birthdate else None,
+        "nationality": payload.nationality,
+        "work_status": payload.work_status,
+        "fluent_languages": payload.fluent_languages,
+        "graduated_university": payload.graduated_university,
+        "university": payload.university,
+        "highest_degree": payload.highest_degree,
+        "country": payload.country,
+        "city_of_residence_id": str(payload.city_of_residence_id) if payload.city_of_residence_id else None,
+        "deliver_city_ids": payload.deliver_city_ids,
+        "background_areas": payload.background_areas,
+        "invite_code": payload.invite_code,
+        "cv": bool(cv and cv.filename),
+    }
     enforce_standard_field_requirements(
         inst_config,
-        {
-            "phone": payload.phone,
-            "birthdate": payload.birthdate.isoformat() if payload.birthdate else None,
-            "nationality": payload.nationality,
-            "work_status": payload.work_status,
-            "fluent_languages": payload.fluent_languages,
-            "graduated_university": payload.graduated_university,
-            "university": payload.university,
-            "highest_degree": payload.highest_degree,
-            "country": payload.country,
-            "city_of_residence_id": str(payload.city_of_residence_id) if payload.city_of_residence_id else None,
-            "deliver_city_ids": payload.deliver_city_ids,
-            "background_areas": payload.background_areas,
-            "invite_code": payload.invite_code,
-            "cv": bool(cv and cv.filename),
-        },
+        inst_values,
+        applicant_age=compute_age_years(payload.birthdate),
+        answers=payload.answers or {},
+    )
+    form_data = await request.form()
+    raw_answers = await upload_question_files_from_form(
+        db,
+        role="instructor",
+        source="public",
+        entity_id=email,
+        form_data=form_data,
+        raw_answers=payload.answers or {},
     )
     clean_answers, q_snapshots = await validate_and_snapshot_custom_questions(
-        db, "instructor", payload.answers
+        db,
+        "instructor",
+        raw_answers,
+        source="public",
+        applicant_age=compute_age_years(payload.birthdate),
+        field_values=inst_values,
     )
 
     code = payload.invite_code.strip().upper() if payload.invite_code else None

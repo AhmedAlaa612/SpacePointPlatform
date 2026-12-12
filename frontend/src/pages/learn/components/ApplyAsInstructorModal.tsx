@@ -13,6 +13,7 @@ import {
   isFieldRequired,
   validateCustomQuestionAnswers,
 } from "@/components/apply/CustomQuestionsFields"
+import { computeAgeYears, evaluateQuestionsForSource, resolveFieldConfig } from "@/lib/applyConditionEvaluator"
 import {
   Dialog,
   DialogContent,
@@ -63,17 +64,33 @@ export function ApplyAsInstructorModal({ open, onOpenChange }: ApplyAsInstructor
   const [inviteCode, setInviteCode] = useState("")
   const [cvFile, setCvFile] = useState<File | null>(null)
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [questionFiles, setQuestionFiles] = useState<Record<string, File | null>>({})
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const { data: formConfig } = useQuery({
-    queryKey: ["apply-form-config", "instructor"],
-    queryFn: () => getPublicFormConfigApi("instructor"),
+    queryKey: ["apply-form-config", "instructor", "student"],
+    queryFn: () => getPublicFormConfigApi("instructor", "student"),
     enabled: open,
   })
-  const fields = formConfig?.fields
-  const questions = formConfig?.questions ?? []
+  const applicantAge = computeAgeYears(currentUser?.birthdate || currentUser?.date_of_birth)
+  const fieldValues = {
+    phone: currentUser?.phone,
+    birthdate: currentUser?.birthdate || currentUser?.date_of_birth,
+    nationality,
+    graduated_university: university,
+    university,
+    highest_degree: highestDegree,
+    country,
+    city_of_residence_id: cityOfResidenceId,
+    invite_code: inviteCode,
+  }
+  const fields = resolveFieldConfig(formConfig?.fields, { applicantAge, answers, fieldValues })
+  const { visibleQuestions: questions, prunedAnswers, ageRequired } = evaluateQuestionsForSource(
+    formConfig?.questions ?? [],
+    { source: "student", applicantAge, answers, questionFiles, fieldValues },
+  )
   const cvEnabled = isFieldEnabled(fields, "cv", true)
   const cvRequired = isFieldRequired(fields, "cv", true)
   const codeEnabled = isFieldEnabled(fields, "invite_code", true)
@@ -111,7 +128,10 @@ export function ApplyAsInstructorModal({ open, onOpenChange }: ApplyAsInstructor
       setError("Please select at least one city where you can deliver workshops.")
       return
     }
-    const qErr = validateCustomQuestionAnswers(questions, answers)
+    const qErr = validateCustomQuestionAnswers(questions, prunedAnswers, questionFiles, {
+      ageRequired,
+      applicantAge,
+    })
     if (qErr) {
       setError(qErr)
       return
@@ -121,6 +141,10 @@ export function ApplyAsInstructorModal({ open, onOpenChange }: ApplyAsInstructor
     setError(null)
 
     try {
+      const visibleFiles: Record<string, File | null> = {}
+      for (const q of questions) {
+        if (questionFiles[q.id]) visibleFiles[q.id] = questionFiles[q.id]
+      }
       const payload = {
         university: university.trim() || undefined,
         graduated_university: university.trim() || undefined,
@@ -136,10 +160,10 @@ export function ApplyAsInstructorModal({ open, onOpenChange }: ApplyAsInstructor
         background_other: backgroundAreas.includes("Other") ? backgroundOther.trim() : undefined,
         has_own_transportation: hasTransportation,
         invite_code: inviteCode.trim() ? inviteCode.trim().toUpperCase() : undefined,
-        answers,
+        answers: prunedAnswers,
       }
 
-      const res = await applyAsStudentApi(payload, cvFile)
+      const res = await applyAsStudentApi(payload, cvFile, visibleFiles)
 
       // Store fresh tokens and update state
       tokens.set({
@@ -461,6 +485,8 @@ export function ApplyAsInstructorModal({ open, onOpenChange }: ApplyAsInstructor
                 questions={questions}
                 answers={answers}
                 onChange={setAnswers}
+                questionFiles={questionFiles}
+                onFileChange={(qid, f) => setQuestionFiles((prev) => ({ ...prev, [qid]: f }))}
                 labelClassName="text-xs font-medium text-foreground block mb-1"
               />
             </div>

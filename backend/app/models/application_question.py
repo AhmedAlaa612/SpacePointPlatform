@@ -20,9 +20,12 @@ class ApplicationQuestion(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     audience = Column(String(50), nullable=False, index=True)
     question_text = Column(Text, nullable=False)
-    question_type = Column(String(20), nullable=False, default="text")  # text | number | radio | multiple_choice
+    question_type = Column(String(20), nullable=False, default="text")  # text | textarea | number | date | url | radio | multiple_choice | file_upload
     required = Column(Boolean, nullable=False, default=True)
     options = Column(JSONB, nullable=False, default=list)  # choices for radio / multiple_choice
+    source_rules = Column(JSONB, nullable=False, default=dict)  # {source_key: "hidden" | "optional" | "required"}
+    config = Column(JSONB, nullable=False, default=dict)  # file_upload settings (template_path, labels, etc.)
+    condition = Column(JSONB, nullable=True)  # {match: "all"|"any", rules: [...]}
     sort_order = Column(Integer, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

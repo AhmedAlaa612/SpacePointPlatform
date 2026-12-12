@@ -203,36 +203,40 @@ export const validateInviteApi = (code: string, kind?: "instructor" | "student")
     params: kind ? { kind } : undefined,
   }).then((r) => r.data)
 
-export async function applyInstructorApi(data: {
-  full_name: string
-  phone?: string
-  email: string
-  password: string
-  birthdate?: string
-  nationality?: string
-  work_status?: string
-  fluent_languages?: string[]
-  graduated_university?: string
-  invite_code?: string
-  university?: string
-  highest_degree?: string
-  highest_degree_other?: string
-  city_of_residence_id?: string
-  deliver_city_ids?: string[]
-  background_areas?: string[]
-  background_other?: string
-  has_own_transportation?: boolean
-  country?: string
-  answers?: Record<string, unknown>
-}, cv?: File | null): Promise<User> {
-  // Unlike apply/teacher-apply, this creates an active user immediately
-  // (status starts the pipeline, not a pending-admin-approval gate) and
-  // auto-logs them in, so it stores tokens the same way login() does.
-  // Multipart: fields ride in a `payload` JSON part so the CV can be
-  // submitted in the same request.
+export async function applyInstructorApi(
+  data: {
+    full_name: string
+    phone?: string
+    email: string
+    password: string
+    birthdate?: string
+    nationality?: string
+    work_status?: string
+    fluent_languages?: string[]
+    graduated_university?: string
+    invite_code?: string
+    university?: string
+    highest_degree?: string
+    highest_degree_other?: string
+    city_of_residence_id?: string
+    deliver_city_ids?: string[]
+    background_areas?: string[]
+    background_other?: string
+    has_own_transportation?: boolean
+    country?: string
+    answers?: Record<string, unknown>
+  },
+  cv?: File | null,
+  questionFiles?: Record<string, File | null>,
+): Promise<User> {
   const form = new FormData();
   form.append("payload", JSON.stringify(data));
   if (cv) form.append("cv", cv);
+  if (questionFiles) {
+    for (const [qid, file] of Object.entries(questionFiles)) {
+      if (file) form.append(`file_${qid}`, file);
+    }
+  }
   const { data: res } = await api.post<AuthTokens & { user: User }>("/auth/instructor-apply", form);
   tokens.set(res);
   return res.user;

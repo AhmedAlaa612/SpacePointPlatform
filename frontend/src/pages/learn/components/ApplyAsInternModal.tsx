@@ -12,6 +12,7 @@ import {
   isFieldRequired,
   validateCustomQuestionAnswers,
 } from "@/components/apply/CustomQuestionsFields"
+import { computeAgeYears, evaluateQuestionsForSource, resolveFieldConfig } from "@/lib/applyConditionEvaluator"
 import {
   Dialog,
   DialogContent,
@@ -55,6 +56,7 @@ export function ApplyAsInternModal({
   const [requestedDurationWeeks, setRequestedDurationWeeks] = useState(8)
   const [cvFile, setCvFile] = useState<File | null>(null)
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [questionFiles, setQuestionFiles] = useState<Record<string, File | null>>({})
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -66,23 +68,40 @@ export function ApplyAsInternModal({
   })
 
   const { data: formConfig } = useQuery({
-    queryKey: ["apply-form-config", "intern"],
-    queryFn: () => getPublicFormConfigApi("intern"),
+    queryKey: ["apply-form-config", "intern", "student"],
+    queryFn: () => getPublicFormConfigApi("intern", "student"),
     enabled: open,
   })
-  const fields = formConfig?.fields
-  const questions = formConfig?.questions ?? []
+  const applicantAge = computeAgeYears(currentUser?.birthdate || currentUser?.date_of_birth)
+  const fieldValues = {
+    birthdate: currentUser?.birthdate || currentUser?.date_of_birth,
+    university,
+    university_id_number: universityIdNumber,
+    major,
+    preferred_city_id: preferredCityId,
+    requested_start_date: requestedStartDate,
+    requested_duration_weeks: requestedDurationWeeks,
+  }
+  const fields = resolveFieldConfig(formConfig?.fields, { applicantAge, answers, fieldValues })
+  const { visibleQuestions, prunedAnswers, ageRequired } = evaluateQuestionsForSource(
+    formConfig?.questions ?? [],
+    { source: "student", applicantAge, answers, questionFiles, fieldValues },
+  )
+  const universityEnabled = isFieldEnabled(fields, "university", true)
+  const universityRequired = isFieldRequired(fields, "university", false)
+  const studentIdEnabled = isFieldEnabled(fields, "university_id_number", true)
+  const studentIdRequired = isFieldRequired(fields, "university_id_number", false)
   const cvRequired = isFieldRequired(fields, "cv", false)
   const cvEnabled = isFieldEnabled(fields, "cv", true)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!university.trim()) {
-      setError("Please specify your university or institution.")
+    if (universityRequired && !university.trim()) {
+      setError("Please specify your school or university.")
       return
     }
-    if (!universityIdNumber.trim()) {
-      setError("Please enter your university or student ID number.")
+    if (studentIdRequired && !universityIdNumber.trim()) {
+      setError("Please enter your student or university ID number.")
       return
     }
     if (isFieldRequired(fields, "major", false) && !major.trim()) {
@@ -101,7 +120,10 @@ export function ApplyAsInternModal({
       setError("Please upload your CV / Resume.")
       return
     }
-    const qErr = validateCustomQuestionAnswers(questions, answers)
+    const qErr = validateCustomQuestionAnswers(visibleQuestions, prunedAnswers, questionFiles, {
+      ageRequired,
+      applicantAge,
+    })
     if (qErr) {
       setError(qErr)
       return
@@ -111,17 +133,22 @@ export function ApplyAsInternModal({
     setError(null)
 
     try {
+      const visibleFiles: Record<string, File | null> = {}
+      for (const q of visibleQuestions) {
+        if (questionFiles[q.id]) visibleFiles[q.id] = questionFiles[q.id]
+      }
       await applyAsStudentInternApi(
         {
-          university: university.trim(),
-          university_id_number: universityIdNumber.trim(),
+          university: university.trim() || undefined,
+          university_id_number: universityIdNumber.trim() || undefined,
           major: major.trim() || undefined,
           preferred_city_id: preferredCityId || undefined,
           requested_start_date: requestedStartDate || undefined,
           requested_duration_weeks: requestedDurationWeeks,
-          answers,
+          answers: prunedAnswers,
         },
-        cvFile
+        cvFile,
+        visibleFiles,
       )
 
       void queryClient.invalidateQueries({ queryKey: ["me"] })
@@ -175,40 +202,40 @@ export function ApplyAsInternModal({
           </div>
 
           {/* University / Institution */}
-          <div>
-            <label className="text-xs font-medium text-foreground block mb-1">
-              University / Institution <span className="text-destructive">*</span>
-            </label>
-            <input
-              type="text"
-              className="input w-full"
-              value={university}
-              onChange={(e) => setUniversity(e.target.value)}
-              placeholder="e.g. Khalifa University"
-              required
-            />
-            <p className="text-[11px] text-muted-foreground mt-1">
-              Updated automatically on your profile.
-            </p>
-          </div>
+          {universityEnabled && (
+            <div data-tour="intern-modal-university">
+              <label className="text-xs font-medium text-foreground block mb-1">
+                School / University{" "}
+                {universityRequired && <span className="text-rose-600 dark:text-rose-400">*</span>}
+              </label>
+              <input
+                type="text"
+                className="input w-full rounded-[10px]"
+                value={university}
+                onChange={(e) => setUniversity(e.target.value)}
+                placeholder="e.g. Khalifa University"
+                required={universityRequired}
+              />
+            </div>
+          )}
 
           {/* Student ID */}
-          <div>
-            <label className="text-xs font-medium text-foreground block mb-1">
-              University / Student ID Number <span className="text-destructive">*</span>
-            </label>
-            <input
-              type="text"
-              className="input w-full font-mono"
-              value={universityIdNumber}
-              onChange={(e) => setUniversityIdNumber(e.target.value)}
-              placeholder="e.g. 10008543"
-              required
-            />
-            <p className="text-[11px] text-muted-foreground mt-1">
-              Used for your official internship placement letter.
-            </p>
-          </div>
+          {studentIdEnabled && (
+            <div data-tour="intern-modal-student-id">
+              <label className="text-xs font-medium text-foreground block mb-1">
+                Student / University ID Number{" "}
+                {studentIdRequired && <span className="text-rose-600 dark:text-rose-400">*</span>}
+              </label>
+              <input
+                type="text"
+                className="input w-full font-mono rounded-[10px]"
+                value={universityIdNumber}
+                onChange={(e) => setUniversityIdNumber(e.target.value)}
+                placeholder="e.g. 10008543"
+                required={studentIdRequired}
+              />
+            </div>
+          )}
 
           {/* Major / Field of Study */}
           {isFieldEnabled(fields, "major", true) && (
@@ -316,12 +343,14 @@ export function ApplyAsInternModal({
             </div>
           )}
 
-          {questions.length > 0 && (
-            <div className="pt-2 border-t border-border">
+          {visibleQuestions.length > 0 && (
+            <div data-tour="intern-modal-questions" className="pt-2 border-t border-border">
               <CustomQuestionsFields
-                questions={questions}
+                questions={visibleQuestions}
                 answers={answers}
                 onChange={setAnswers}
+                questionFiles={questionFiles}
+                onFileChange={(qid, f) => setQuestionFiles((prev) => ({ ...prev, [qid]: f }))}
                 labelClassName="text-xs font-medium text-foreground block mb-1"
               />
             </div>
@@ -334,10 +363,11 @@ export function ApplyAsInternModal({
               size="sm"
               onClick={() => onOpenChange(false)}
               disabled={loading}
+              className="rounded-[10px]"
             >
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={loading} className="font-semibold">
+            <Button type="submit" size="sm" disabled={loading} data-tour="intern-modal-submit" className="font-semibold rounded-[10px]">
               {loading ? "Submitting..." : "Submit Application"}
             </Button>
           </DialogFooter>

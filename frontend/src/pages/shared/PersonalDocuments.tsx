@@ -29,6 +29,14 @@ import {
   getMyInternshipLetterApi,
   signInternshipLetterApi,
 } from "@/api/internship"
+import { getPublicFormConfigApi } from "@/api/apply"
+import {
+  CustomQuestionsFields,
+  isFieldEnabled,
+  isFieldRequired,
+  validateCustomQuestionAnswers,
+} from "@/components/apply/CustomQuestionsFields"
+import { computeAgeYears, evaluateQuestionsForSource, resolveFieldConfig } from "@/lib/applyConditionEvaluator"
 import { fetchPublicCities } from "@/api/lms"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -66,7 +74,7 @@ const ALLOWED_ROLE_REQUESTS: Record<string, string[]> = {
 }
 
 export default function PersonalDocuments() {
-  const { activeRole, roles } = useAuth()
+  const { activeRole, currentUser, roles } = useAuth()
   const qc = useQueryClient()
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -93,10 +101,15 @@ export default function PersonalDocuments() {
 
   // ── Apply-for-internship state (instructors) ─────────────────
   const [applying, setApplying] = useState(false)
+  const [university, setUniversity] = useState("")
+  const [major, setMajor] = useState("")
   const [universityId, setUniversityId] = useState("")
   const [preferredCityId, setPreferredCityId] = useState("")
   const [requestedStartDate, setRequestedStartDate] = useState("")
   const [requestedDurationWeeks, setRequestedDurationWeeks] = useState("8")
+  const [internAnswers, setInternAnswers] = useState<Record<string, string>>({})
+  const [internFiles, setInternFiles] = useState<Record<string, File | null>>({})
+  const [internError, setInternError] = useState<string | null>(null)
 
   // ── Queries ──────────────────────────────────────────────────
   const { data: vaultDocs = [], isLoading: loadingVault } = useQuery({
@@ -133,6 +146,38 @@ export default function PersonalDocuments() {
     queryKey: ["public-cities"],
     queryFn: fetchPublicCities,
     enabled: applying,
+  })
+
+  const { data: internFormConfig } = useQuery({
+    queryKey: ["apply-form-config", "intern", "instructor"],
+    queryFn: () => getPublicFormConfigApi("intern", "instructor"),
+    enabled: applying,
+  })
+  const internApplicantAge = computeAgeYears(currentUser?.birthdate || currentUser?.date_of_birth)
+  const internFieldValues = {
+    birthdate: currentUser?.birthdate || currentUser?.date_of_birth,
+    university,
+    university_id_number: universityId,
+    major,
+    preferred_city_id: preferredCityId,
+    requested_start_date: requestedStartDate,
+    requested_duration_weeks: requestedDurationWeeks,
+  }
+  const internFields = resolveFieldConfig(internFormConfig?.fields, {
+    applicantAge: internApplicantAge,
+    answers: internAnswers,
+    fieldValues: internFieldValues,
+  })
+  const {
+    visibleQuestions: internVisibleQuestions,
+    prunedAnswers: internPrunedAnswers,
+    ageRequired: internAgeRequired,
+  } = evaluateQuestionsForSource(internFormConfig?.questions ?? [], {
+    source: "instructor",
+    applicantAge: internApplicantAge,
+    answers: internAnswers,
+    questionFiles: internFiles,
+    fieldValues: internFieldValues,
   })
 
   const { data: myDocs, isLoading: loadingDocs } = useQuery({
@@ -191,25 +236,41 @@ export default function PersonalDocuments() {
   })
 
   const applyForInternship = useMutation({
-    mutationFn: () =>
-      createRoleRequestApi({
-        target_role: "intern",
-        details: {
-          university_id_number: universityId.trim() || undefined,
-          preferred_city_id: preferredCityId || undefined,
-          requested_start_date: requestedStartDate || undefined,
-          requested_duration_weeks: requestedDurationWeeks ? Number(requestedDurationWeeks) : undefined,
+    mutationFn: () => {
+      const visibleFiles: Record<string, File | null> = {}
+      for (const q of internVisibleQuestions) {
+        if (internFiles[q.id]) visibleFiles[q.id] = internFiles[q.id]
+      }
+      return createRoleRequestApi(
+        {
+          target_role: "intern",
+          details: {
+            university: university.trim() || undefined,
+            major: major.trim() || undefined,
+            university_id_number: universityId.trim() || undefined,
+            preferred_city_id: preferredCityId || undefined,
+            requested_start_date: requestedStartDate || undefined,
+            requested_duration_weeks: requestedDurationWeeks ? Number(requestedDurationWeeks) : undefined,
+            answers: internPrunedAnswers,
+          },
         },
-      }),
+        visibleFiles,
+      )
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["my-role-requests"] })
       setApplying(false)
+      setUniversity("")
+      setMajor("")
       setUniversityId("")
       setPreferredCityId("")
       setRequestedStartDate("")
       setRequestedDurationWeeks("8")
+      setInternAnswers({})
+      setInternFiles({})
+      setInternError(null)
     },
-    onError: (err: any) => alert(err?.response?.data?.detail || "Failed to submit internship request."),
+    onError: (err: any) => setInternError(err?.response?.data?.detail || "Failed to submit internship request."),
   })
 
   const submitRequest = useMutation({
@@ -821,71 +882,148 @@ export default function PersonalDocuments() {
       </Dialog>
 
       <Dialog open={applying} onOpenChange={(open) => !open && setApplying(false)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-[10px]">
           <DialogHeader><DialogTitle>Apply for Internship</DialogTitle></DialogHeader>
           <form
             onSubmit={(e) => {
               e.preventDefault()
+              setInternError(null)
+              if (isFieldRequired(internFields, "university", false) && !university.trim()) {
+                setInternError("School / University is required.")
+                return
+              }
+              if (isFieldRequired(internFields, "university_id_number", false) && !universityId.trim()) {
+                setInternError("Student / University ID Number is required.")
+                return
+              }
+              if (isFieldRequired(internFields, "major", false) && !major.trim()) {
+                setInternError("Major / Field of Study is required.")
+                return
+              }
+              if (isFieldRequired(internFields, "preferred_city_id", false) && !preferredCityId) {
+                setInternError("Preferred city is required.")
+                return
+              }
+              if (isFieldRequired(internFields, "requested_start_date", false) && !requestedStartDate) {
+                setInternError("Preferred start date is required.")
+                return
+              }
+              const qErr = validateCustomQuestionAnswers(
+                internVisibleQuestions,
+                internPrunedAnswers,
+                internFiles,
+                { ageRequired: internAgeRequired, applicantAge: internApplicantAge },
+              )
+              if (qErr) {
+                setInternError(qErr)
+                return
+              }
               applyForInternship.mutate()
             }}
             className="flex flex-col gap-4"
           >
-            <div>
-              <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
-                University ID Number
-              </label>
-              <input
-                type="text"
-                value={universityId}
-                onChange={(e) => setUniversityId(e.target.value)}
-                className="w-full h-10 px-3 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
-                Which city do you want to work at?
-              </label>
-              <select
-                value={preferredCityId}
-                onChange={(e) => setPreferredCityId(e.target.value)}
-                className="w-full h-10 px-3 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary"
-              >
-                <option value="">Select a city...</option>
-                {cities.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </div>
+            {internError && (
+              <div className="rounded-[10px] border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">
+                {internError}
+              </div>
+            )}
+            {isFieldEnabled(internFields, "university", false) && (
+              <div>
+                <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
+                  School / University {isFieldRequired(internFields, "university", false) && <span className="text-rose-600">*</span>}
+                </label>
+                <input
+                  type="text"
+                  value={university}
+                  onChange={(e) => setUniversity(e.target.value)}
+                  className="w-full h-10 px-3 bg-background border border-border rounded-[10px] text-sm text-foreground focus:outline-none focus:border-primary"
+                />
+              </div>
+            )}
+            {isFieldEnabled(internFields, "major", false) && (
+              <div>
+                <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
+                  Major / Field of Study {isFieldRequired(internFields, "major", false) && <span className="text-rose-600">*</span>}
+                </label>
+                <input
+                  type="text"
+                  value={major}
+                  onChange={(e) => setMajor(e.target.value)}
+                  className="w-full h-10 px-3 bg-background border border-border rounded-[10px] text-sm text-foreground focus:outline-none focus:border-primary"
+                />
+              </div>
+            )}
+            {isFieldEnabled(internFields, "university_id_number", true) && (
+              <div>
+                <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
+                  Student / University ID Number {isFieldRequired(internFields, "university_id_number", false) && <span className="text-rose-600">*</span>}
+                </label>
+                <input
+                  type="text"
+                  value={universityId}
+                  onChange={(e) => setUniversityId(e.target.value)}
+                  className="w-full h-10 px-3 bg-background border border-border rounded-[10px] text-sm text-foreground focus:outline-none focus:border-primary"
+                />
+              </div>
+            )}
+            {isFieldEnabled(internFields, "preferred_city_id", true) && (
+              <div>
+                <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
+                  Preferred City {isFieldRequired(internFields, "preferred_city_id", false) && <span className="text-rose-600">*</span>}
+                </label>
+                <select
+                  value={preferredCityId}
+                  onChange={(e) => setPreferredCityId(e.target.value)}
+                  className="w-full h-10 px-3 bg-background border border-border rounded-[10px] text-sm text-foreground focus:outline-none focus:border-primary"
+                >
+                  <option value="">Select a city...</option>
+                  {cities.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
-                  Preferred Start Date
-                </label>
-                <input
-                  type="date"
-                  value={requestedStartDate}
-                  onChange={(e) => setRequestedStartDate(e.target.value)}
-                  className="w-full h-10 px-3 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
-                  Duration (weeks)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  value={requestedDurationWeeks}
-                  onChange={(e) => setRequestedDurationWeeks(e.target.value)}
-                  className="w-full h-10 px-3 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary"
-                />
-              </div>
+              {isFieldEnabled(internFields, "requested_start_date", true) && (
+                <div>
+                  <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
+                    Preferred Start Date {isFieldRequired(internFields, "requested_start_date", false) && <span className="text-rose-600">*</span>}
+                  </label>
+                  <input
+                    type="date"
+                    value={requestedStartDate}
+                    onChange={(e) => setRequestedStartDate(e.target.value)}
+                    className="w-full h-10 px-3 bg-background border border-border rounded-[10px] text-sm text-foreground focus:outline-none focus:border-primary"
+                  />
+                </div>
+              )}
+              {isFieldEnabled(internFields, "requested_duration_weeks", true) && (
+                <div>
+                  <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block mb-1.5">
+                    Duration (weeks) {isFieldRequired(internFields, "requested_duration_weeks", false) && <span className="text-rose-600">*</span>}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={requestedDurationWeeks}
+                    onChange={(e) => setRequestedDurationWeeks(e.target.value)}
+                    className="w-full h-10 px-3 bg-background border border-border rounded-[10px] text-sm text-foreground tabular-nums focus:outline-none focus:border-primary"
+                  />
+                </div>
+              )}
             </div>
-            <p className="text-xs text-muted-foreground">
-              An admin reviews every field above and can adjust them before approving — this is a
-              request, not a final assignment.
-            </p>
-            <Button type="submit" disabled={applyForInternship.isPending} className="w-full h-10 gap-1.5">
+            {internVisibleQuestions.length > 0 && (
+              <div className="pt-2 border-t border-border">
+                <CustomQuestionsFields
+                  questions={internVisibleQuestions}
+                  answers={internAnswers}
+                  onChange={setInternAnswers}
+                  questionFiles={internFiles}
+                  onFileChange={(qid, f) => setInternFiles((prev) => ({ ...prev, [qid]: f }))}
+                />
+              </div>
+            )}
+            <Button type="submit" disabled={applyForInternship.isPending} className="w-full h-10 gap-1.5 rounded-[10px]">
               {applyForInternship.isPending ? (
                 <>
                   <RefreshCw size={14} className="animate-spin" /> Submitting…

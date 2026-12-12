@@ -54,10 +54,19 @@ export const getIntakeEligibilityApi = () =>
     "/instructors/intake-eligibility"
   ).then((r) => r.data)
 
-export const applyAsStudentApi = (payload: any, cvFile?: File | null) => {
+export const applyAsStudentApi = (
+  payload: any,
+  cvFile?: File | null,
+  questionFiles?: Record<string, File | null>,
+) => {
   const form = new FormData()
   form.append("payload", JSON.stringify(payload))
   if (cvFile) form.append("cv", cvFile)
+  if (questionFiles) {
+    for (const [qid, file] of Object.entries(questionFiles)) {
+      if (file) form.append(`file_${qid}`, file)
+    }
+  }
   return api.post<{ access_token: string; refresh_token: string; user: any }>("/instructors/apply-as-student", form).then((r) => r.data)
 }
 

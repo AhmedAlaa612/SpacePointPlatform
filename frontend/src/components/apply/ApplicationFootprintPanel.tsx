@@ -2,7 +2,7 @@ import { useState } from "react"
 import type { PlatformFootprint, ResolvedAnswer } from "@/api/apply"
 import { Button } from "@/components/ui/button"
 import { UserProfileModal } from "@/components/UserProfileModal"
-import { ExternalLink, FileText, Globe2, History, UserCheck } from "lucide-react"
+import { Download, ExternalLink, FileText, Globe2, History, UserCheck } from "lucide-react"
 
 function formatDateStr(val: string | null | undefined): string {
   if (!val) return "—"
@@ -12,9 +12,38 @@ function formatDateStr(val: string | null | undefined): string {
 }
 
 function AnswerValue({ item }: { item: ResolvedAnswer }) {
-  const { value, question_type } = item
+  const { value, question_type, file_url } = item
   if (value === null || value === undefined || value === "") {
     return <span className="text-muted-foreground italic">Not answered</span>
+  }
+  if (typeof value === "object" && !Array.isArray(value)) {
+    const fileObj = value as { filename?: string; size?: number; path?: string }
+    const filename = fileObj.filename || fileObj.path || "Uploaded file"
+    const sizeLabel =
+      typeof fileObj.size === "number" ? `${(fileObj.size / (1024 * 1024)).toFixed(2)} MB` : null
+    return (
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        {file_url ? (
+          <a
+            href={file_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            download={filename}
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-border bg-card px-3 py-1.5 text-xs font-medium text-[#6D28D9] hover:bg-muted transition-colors"
+          >
+            <Download size={13} />
+            <span>{filename}</span>
+            {sizeLabel && <span className="text-muted-foreground tabular-nums">({sizeLabel})</span>}
+          </a>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 text-sm text-foreground">
+            <FileText size={13} className="text-muted-foreground" />
+            <span>{filename}</span>
+            {sizeLabel && <span className="text-xs text-muted-foreground tabular-nums">({sizeLabel})</span>}
+          </span>
+        )}
+      </div>
+    )
   }
   if (Array.isArray(value)) {
     return (

@@ -12,6 +12,7 @@ import {
   isFieldRequired,
   validateCustomQuestionAnswers,
 } from "@/components/apply/CustomQuestionsFields";
+import { computeAgeYears, evaluateQuestionsForSource, resolveFieldConfig } from "@/lib/applyConditionEvaluator";
 import { FinWidget } from "@/components/FinWidget";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -54,12 +55,19 @@ export default function LearnSignup() {
   const [loading, setLoading] = useState(false);
 
   const { data: formConfig } = useQuery({
-    queryKey: ["apply-form-config", "student"],
-    queryFn: () => getPublicFormConfigApi("student"),
+    queryKey: ["apply-form-config", "student", "public"],
+    queryFn: () => getPublicFormConfigApi("student", "public"),
   });
 
-  const fields = formConfig?.fields;
-  const questions = formConfig?.questions ?? [];
+  const applicantAge = computeAgeYears(dob);
+  const fieldValues = {
+    phone, nationality, date_of_birth: dob, country, city: cityId || cityOther, invite_code: inviteCode,
+  };
+  const fields = resolveFieldConfig(formConfig?.fields, { applicantAge, answers, fieldValues });
+  const { visibleQuestions: questions, prunedAnswers, ageRequired } = evaluateQuestionsForSource(
+    formConfig?.questions ?? [],
+    { source: "public", applicantAge, answers, fieldValues },
+  );
   const phoneEnabled = isFieldEnabled(fields, "phone", true);
   const phoneRequired = isFieldRequired(fields, "phone", true);
   const nationalityEnabled = isFieldEnabled(fields, "nationality", true);
@@ -109,7 +117,10 @@ export default function LearnSignup() {
         setError("Parent/guardian name and phone are required.");
         return;
       }
-      const qErr = validateCustomQuestionAnswers(questions, answers);
+      const qErr = validateCustomQuestionAnswers(questions, prunedAnswers, undefined, {
+        ageRequired,
+        applicantAge,
+      });
       if (qErr) {
         setError(qErr);
         return;
@@ -128,7 +139,7 @@ export default function LearnSignup() {
           ...(parentName.trim() && parentPhone.trim()
             ? { parent_name: parentName.trim(), parent_phone: parentPhone.trim(), parent_email: parentEmail.trim() || undefined }
             : {}),
-          answers: Object.keys(answers).length > 0 ? answers : undefined,
+          answers: Object.keys(prunedAnswers).length > 0 ? prunedAnswers : undefined,
         });
         setCurrentUser(user);
         void navigate({ to: await resolveLearnLanding() });

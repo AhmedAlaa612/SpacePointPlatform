@@ -48,6 +48,7 @@ export function CountrySelect({
   placeholder = "Select country...",
   required,
   disabled,
+  ariaLabel,
   valueType = "name",
 }: {
   value: string;
@@ -56,6 +57,7 @@ export function CountrySelect({
   placeholder?: string;
   required?: boolean;
   disabled?: boolean;
+  ariaLabel?: string;
   valueType?: "name" | "code";
 }) {
   const countries = getCountries();
@@ -69,6 +71,7 @@ export function CountrySelect({
     <select
       value={resolvedValue}
       onChange={(e) => onChange(e.target.value)}
+      aria-label={ariaLabel}
       required={required}
       disabled={disabled}
       className={className}

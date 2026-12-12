@@ -211,12 +211,14 @@ applicant's real number in the preview, not 0.
 | `intern_profiles` | 1:1 intern record: ref number, university ID, department (doubles as the letter's activity description), start date, duration/hours, work city, supervisor, letter paths + signature + frozen `letter_date` |
 | `internship_ref_counters` | One row per year, backs the auto-incrementing ref number |
 | `applicant_profiles.pending_intern_details` | Path 2 only — the internship-letter fields admin filled in at send-to-onboarding time, replayed automatically once instructor onboarding is approved |
+| `apply_questions` | Custom form questions with per-source `source_rules` (`hidden \| optional \| required`), `config` (including `file_upload` template metadata), and `condition` (`question` + `applicant_age`) |
+| `user_prompt_state` | One-time prompt tracking (`prompt_key`, `first_shown_at`, `answer`, `completed_at`) for the Learn student internship interest popup & Joyride guide |
 
 ## Key files
 
 | Area | Backend | Frontend |
 |---|---|---|
-| Request/review/sign | `routers/internship.py`, `services/internship/{approval,ref_number,allowed_role_requests}.py`, `schemas/internship.py`, model `models/internship.py` | `pages/shared/PersonalDocuments.tsx` (apply + sign), `pages/admin/RoleRequests.tsx` (review), `api/internship.ts` |
-| Public application (Paths 1 & 2) | `routers/apply.py` (collect), `routers/admin/applications.py::approve_application`/`onboard_application`, `routers/instructors/admin.py::review_applicant` (Path 2's deferred replay) | `pages/admin/Applications.tsx`, `components/InternshipLetterFields.tsx` (shared with `RoleRequests.tsx`) |
+| Request/review/sign | `routers/internship.py`, `services/internship/{approval,ref_number,allowed_role_requests}.py`, `schemas/internship.py`, model `models/internship.py`, `models/user_prompt_state.py` | `pages/shared/PersonalDocuments.tsx` (apply + sign), `pages/learn/components/{ApplyAsInternModal,InternshipInterestPrompt}.tsx`, `pages/admin/RoleRequests.tsx` (review), `api/internship.ts` |
+| Public application & form builder | `routers/apply.py`, `core/apply_config.py`, `services/apply_form_config.py`, `routers/admin/applications.py`, `routers/instructors/admin.py::review_applicant` | `pages/admin/Applications.tsx`, `components/apply/{CustomQuestionsFields,ApplicationLivePreview,ApplicationFootprintPanel}.tsx`, `lib/applyConditionEvaluator.ts`, `components/InternshipLetterFields.tsx` |
 | Letter generation | `services/documents/internship_letter.py`, template `static/templates/docx/internship_letter.docx` | — |
 | Bulk import (historical) | `scripts/bulk_import_interns.py` | — |
