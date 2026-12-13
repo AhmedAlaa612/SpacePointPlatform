@@ -1,13 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { ArrowLeft, CheckCircle2, ChevronRight, Cpu, Lock } from "lucide-react";
 import DroneBench from "@/features/drone-bench/DroneBench.jsx";
 import { DRONE_FIELD_GUIDE_CHAPTERS } from "@/features/drone-bench/droneGuideData";
-import { createSpacePointMatchRoom } from "@/features/drone-bench/engine/spacepointRoom";
-import { getStudentDroneMatchesOverviewApi } from "@/api/droneMatches";
-import { useAuth } from "@/context/AuthContext";
 import "@/features/drone-bench/styles.css";
 import "@/features/drone-bench/lc-content.css";
 import {
@@ -95,29 +91,9 @@ export default function DroneMissionPage() {
    points_earned: number;
  } | null>(null);
  const drainPromiseRef = useRef<Promise<boolean> | null>(null);
- const runStateRef = useRef(runState);
- runStateRef.current = runState;
- const { currentUser } = useAuth();
- const currentUserId = currentUser?.id;
- const currentUserCallsign = currentUser?.full_name || "Pilot";
- const currentCohortId = runState?.cohort_id;
-
- const { data: matchOverview } = useQuery({
-   queryKey: ["student-drone-matches-overview"],
-   queryFn: getStudentDroneMatchesOverviewApi,
-   enabled: !!currentUserId,
- });
- const matchCohorts = useMemo(() => matchOverview?.cohorts || [], [matchOverview?.cohorts]);
-
- const matchRoom = useMemo(() => {
- if (!currentUserId) return undefined;
- return createSpacePointMatchRoom({
- userId: currentUserId,
- cohortId: currentCohortId,
- cohorts: matchCohorts,
- defaultCallsign: currentUserCallsign,
- });
- }, [currentUserId, currentCohortId, matchCohorts, currentUserCallsign]);
+  const runStateRef = useRef(runState);
+  runStateRef.current = runState;
+  const currentCohortId = runState?.cohort_id;
 
  const load = useCallback(() => {
  fetchDroneState(attemptId)
@@ -416,8 +392,6 @@ export default function DroneMissionPage() {
           onWaivePcb={handleWaivePcb}
           onRunComplete={handleRunComplete}
           onActiveStepChange={setActiveStepKey}
-          matchRoom={matchRoom}
-          cohorts={matchCohorts}
           cohortId={currentCohortId || ""}
         />
       </div>

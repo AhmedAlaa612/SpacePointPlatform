@@ -80,8 +80,6 @@ function Bench({
   onWaivePcb,
   onRunComplete,
   onActiveStepChange,
-  matchRoom,
-  cohorts = [],
   cohortId = "",
   className = "",
 }) {
@@ -397,8 +395,6 @@ function Bench({
                 state={state}
                 dispatch={dispatch}
                 onRunComplete={handleRunComplete}
-                matchRoom={matchRoom}
-                cohorts={cohorts}
                 cohortId={cohortId}
               />
             )}

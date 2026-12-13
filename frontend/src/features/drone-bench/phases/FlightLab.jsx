@@ -3,16 +3,14 @@
    On a phone the three areas become tabs (Missions · Fly · Notebook). */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Check, ExternalLink, Play, Target } from "lucide-react";
+import { Check, Play, Target } from "lucide-react";
 import FlightSimulator from "../components/FlightSimulator.jsx";
 import FlightData from "../components/FlightData.jsx";
-import MatchLobby, { useMatch } from "../components/MatchLobby.jsx";
 import { useToasts } from "../components/Toasts.jsx";
 import { ASSIST, MISSIONS, SPEED, WIND, PREDS, CAUSES, VIB } from "../engine/missions.js";
 import { kitOf } from "../engine/kits.js";
 import { myVehicle } from "../engine/analysis.js";
 import { cgCalc } from "../engine/mech.js";
-import { MP_TEAM } from "../engine/match.js";
 import { SOC_PARTS, SOC_MASS_MAX, SOC_FIXED, SOC_DEFAULT, socCalc } from "../engine/soccer.js";
 import { saveFile } from "../util/download.js";
 
@@ -51,19 +49,19 @@ function MyDrone({ my, set, state, locked }) { const base = kitOf(state.kit).veh
       <p className="db-small db-muted">Empty boxes use the grey suggestion: your Mechanical build (mass with the battery placed) and the kit's motor data.</p>
       {v && <p className="db-small">Thrust : weight <b>{v.veh.tw.toFixed(1)} : 1</b> · hover ≈ {(v.veh.hoverThrEst * 100).toFixed(0)} % · ≈ {v.veh.ftEst.toFixed(1)} min{v.checks.map(c => <span key={c} className="db-bad"> · {c}</span>)}</p>}</>}</details>; }
 
-export default function FlightLab({ state, dispatch, onRunComplete, matchRoom, cohorts = [], cohortId = "" }) {
-  const f = state.flight, M = MISSIONS[f.mission] || MISSIONS.hover, set = patch => dispatch({ type: "flight", patch });
-  const step = f.step || "plan", pid = f.pid || PID0, alt = f.alt || ALT0, my = f.my || { on: false }, preds = f.preds || {}, P = preds[f.mission] || {};
+export default function FlightLab({ state, dispatch, onRunComplete, cohortId = "" }) {
+  const f = state.flight;
+  const activeMissionId = MISSIONS[f.mission] && !MISSIONS[f.mission].mp ? f.mission : "soccer";
+  const M = MISSIONS[activeMissionId] || MISSIONS.hover, set = patch => dispatch({ type: "flight", patch });
+  const step = f.step || "plan", pid = f.pid || PID0, alt = f.alt || ALT0, my = f.my || { on: false }, preds = f.preds || {}, P = preds[activeMissionId] || {};
   const [pane, setPane] = useState("center"), [last, setLast] = useState(null), lastRun = useRef(null), [fv, setFv] = useState("3d"), [replayAt, setReplayAt] = useState(null);
   const socd = f.socd || SOC_DEFAULT; const [flying, setFlying] = useState(false);
-  const notify = useToasts(); const [startSignal, setStartSignal] = useState(0); const flyingRef = useRef(false); flyingRef.current = flying;
-  const [mpOn, setMpOn] = useState(!!M.mp); useEffect(() => { if (M.mp) setMpOn(true); }, [M.mp]);
-  const misRef = useRef(f.mission); misRef.current = f.mission;
-  const matchRef = useRef(null);
-  const match = useMatch({ enabled: mpOn, settings: f.mp, getRoom: matchRoom, cohorts, cohortId, onSettings: mp => set({ mp }), onToast: t => notify(t, "ok", 2200),
-    onLive: () => { if (MISSIONS[misRef.current]?.mp && !flyingRef.current) { const cur = matchRef.current; setStartSignal(n => n + 1); setPane("center"); notify(`Match on! You are ${MP_TEAM[cur?.s.team || "A"].n} (${cur?.s.role === "D" ? "defender" : "striker"}).`, "ok", 2600); } } });
-  matchRef.current = match;
-  useEffect(() => { if (match) match.setDesign(socCalc(socd)); }, [match, JSON.stringify(socd)]);   // eslint-disable-line
+  const notify = useToasts();
+  useEffect(() => {
+    if (MISSIONS[f.mission]?.mp) {
+      dispatch({ type: "flight", patch: { mission: "soccer", step: "plan" } });
+    }
+  }, [dispatch, f.mission]);
   const veh = useMemo(() => my.on && !M.soccer ? myVehicle(my, kitOf(state.kit)) : null, [my, M.soccer, state.kit]);
   const tuning = useMemo(() => ({ pid, alt, vib: f.vib || "low", glpf: f.glpf || 100, veh }), [pid, alt, f.vib, f.glpf, veh]);
   const V = M.soccer ? null : veh ? veh.veh : kitOf(state.kit).veh;
@@ -71,11 +69,11 @@ export default function FlightLab({ state, dispatch, onRunComplete, matchRoom, c
   const finish = useCallback((res, run) => { setFlying(false); lastRun.current = run; const pe = res.pred.filter(p => p.err != null); const rec = { ...res, an: res.anoms.map(a => a.cause), pe: pe.length ? Math.round(pe.reduce((a, p) => a + Math.abs(p.err), 0) / pe.length) : null, anoms: undefined, rows: undefined, pred: undefined };
     setLast(res); dispatch({ type: "run", run: rec }); dispatch({ type: "flight", patch: { step: "analyze", diag: {} } }); onRunComplete && onRunComplete(res, run); setPane(p => p === "center" && window.innerWidth <= 760 ? "note" : p); }, [dispatch, onRunComplete]);
   const runs = state.runs.filter(r => r.kit === state.kit || r.kit === "soccer").slice(-10).reverse();
-  const pick = m => <li key={m.id}><button aria-current={f.mission === m.id} onClick={() => { set({ mission: m.id, step: "plan" }); setLast(null); setFv("3d"); setPane("note"); }}>
+  const pick = m => <li key={m.id}><button aria-current={activeMissionId === m.id} onClick={() => { set({ mission: m.id, step: "plan" }); setLast(null); setFv("3d"); setPane("note"); }}>
     <span className="db-ck">{passed(m.id) ? <Check size={12} /> : m.soccer ? <Target size={12} /> : m.auto ? "A" : "P"}</span><span><b>{m.name}</b><small>{m.sub}</small></span></button></li>;
   const go = s => { set({ step: s }); if (s === "fly") { setFv("3d"); setPane("center"); } };
   const csv = () => { const r = lastRun.current; if (r) saveFile(`flight_${r.mission}_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`, r.csv()); };
-  const R = last && last.mission === f.mission ? last : null;
+  const R = last && last.mission === activeMissionId ? last : null;
   const head = (i, t, lede) => <><p className="db-eyebrow tabular-nums">Step {i} of 6 | Flight Lab</p><h2>{t}</h2>{lede && <p className="db-small">{lede}</p>}</>;
 
   let note = null;
@@ -83,25 +81,15 @@ export default function FlightLab({ state, dispatch, onRunComplete, matchRoom, c
     {V && <><h3>Vehicle readiness</h3><table className="db-table"><tbody><tr><td>Vehicle</td><td>{V.name}</td></tr><tr><td>All-up weight</td><td>{(V.auw || 0).toFixed(0)} g</td></tr><tr><td>Thrust : weight</td><td>{(V.tw || 0).toFixed(1)} : 1</td></tr>
       <tr><td>Battery</td><td>{V.cells}S {V.mah} mAh {V.C}C</td></tr><tr><td>Estimated hover time</td><td>{(V.ftEst || 0).toFixed(1)} min</td></tr></tbody></table>
       <MyDrone my={my} set={v => set({ my: v })} state={state} locked={flying} /></>}
-    {M.mp && (
-      <div className="db-card rounded-[10px] flex items-center justify-between gap-2">
-        <span className="db-small m-0">Play standalone 1v1–3v3 pickup matches and cohort standings:</span>
-        <Link to="/learn/drone-soccer" className="db-btn sm primary shrink-0">
-          Open Arena <ExternalLink size={12} />
-        </Link>
-      </div>
-    )}
-    {M.mp && match && <MatchLobby match={match} locked={flying} cohortId={cohortId} />}
     {M.soccer && <SocDesign d={socd} locked={flying} onChange={d => set({ socd: d })} />}
     <h3>Controls</h3><p className="db-small">{M.auto ? "The autopilot flies this mission. You watch and then analyse." : "T takes off, L lands, the arrows move, A/D turn, W/S climb. On a touch screen the two sticks appear. The coach on the 3D view tells you what to do next."}</p>
     <div className="db-row"><button className="db-btn primary" onClick={() => go("predict")}>Next: predict →</button></div></>;
   if (step === "predict") note = <>{head(2, "Commit to a prediction", "Write your numbers before you fly. After the flight, Analyze compares them with the log.")}
-    {(PREDS[f.mission] || []).length ? PREDS[f.mission].map(([k, n, u, hint]) => <label key={k} className="db-field"><span>{n} {u && <small>({u})</small>}</span><input type="number" step="any" value={P[k] ?? ""} onChange={e => set({ preds: { ...preds, [f.mission]: { ...P, [k]: e.target.value } } })} />{hint && <small className="db-muted">{hint}</small>}</label>) : <p className="db-muted">Free flight has no numeric target.</p>}
-    <label className="db-field"><span>Hypothesis</span><textarea rows="3" placeholder="What will limit this flight, and why?" value={(f.hyp || {})[f.mission] || ""} onChange={e => set({ hyp: { ...(f.hyp || {}), [f.mission]: e.target.value } })} /></label>
+    {(PREDS[activeMissionId] || []).length ? PREDS[activeMissionId].map(([k, n, u, hint]) => <label key={k} className="db-field"><span>{n} {u && <small>({u})</small>}</span><input type="number" step="any" value={P[k] ?? ""} onChange={e => set({ preds: { ...preds, [activeMissionId]: { ...P, [k]: e.target.value } } })} />{hint && <small className="db-muted">{hint}</small>}</label>) : <p className="db-muted">Free flight has no numeric target.</p>}
+    <label className="db-field"><span>Hypothesis</span><textarea rows="3" placeholder="What will limit this flight, and why?" value={(f.hyp || {})[activeMissionId] || ""} onChange={e => set({ hyp: { ...(f.hyp || {}), [activeMissionId]: e.target.value } })} /></label>
     {V && <details className="db-small"><summary>Hints from Real builds</summary><p>Estimated hover throttle {((V.hoverThrEst || 0) * 100).toFixed(0)} % of full thrust | hover current {(V.IhovEst || 0).toFixed(1)} A | hover time {(V.ftEst || 0).toFixed(1)} min (80 % of the pack).</p></details>}
     <div className="db-row"><button className="db-btn primary" onClick={() => go("fly")}>Lock prediction &amp; fly →</button></div></>;
   if (step === "fly") note = <>{head(3, "Fly", flying ? "The flight is being logged. Finish the mission, or end the flight." : "Press Start. The flight is logged for Analyze.")}<div className="db-card"><b>{M.name}</b><br />{M.goal}</div>
-    {M.mp && match && <MatchLobby match={match} locked={flying} cohortId={cohortId} />}
     {!M.auto && <><h3>Flight mode <small>(H to switch)</small></h3><Seg label="Flight mode" value={f.assist} options={ASSIST} onChange={a => set({ assist: a })} /><p className="db-small">{ASSIST[f.assist].d}</p>
       <h3>Speed</h3><Seg label="Speed" value={f.speed} options={SPEED} onChange={v => set({ speed: v })} /><p className="db-small">{SPEED[f.speed].d}</p>
       {!M.soccer && <><h3>Wind <small>(set before the start)</small></h3><Seg label="Wind" value={f.wind} options={WIND} onChange={v => set({ wind: v })} /></>}</>}
@@ -140,15 +128,23 @@ export default function FlightLab({ state, dispatch, onRunComplete, matchRoom, c
       <h3>Missions</h3>
       <ul className="db-list">{Object.values(MISSIONS).filter(m => !m.soccer).map(pick)}</ul>
       <h3>Drone soccer</h3>
-      <ul className="db-list">{Object.values(MISSIONS).filter(m => m.soccer).map(pick)}</ul>
+      <ul className="db-list">{Object.values(MISSIONS).filter(m => m.soccer && !m.mp).map(pick)}</ul>
+      <Link
+        to="/learn/drone-soccer"
+        search={cohortId ? { cohort: cohortId } : {}}
+        className="mt-2.5 w-full inline-flex items-center justify-center gap-2 h-10 px-4 rounded-[10px] bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-bold transition-colors no-underline"
+      >
+        <Target className="size-4 shrink-0" />
+        <span>Live Drone Soccer</span>
+      </Link>
       <h3>Vehicle</h3>{M.soccer ? <p className="db-small"><b>Your soccer drone</b><br />{socCalc(socd).mass.toFixed(0)} g · thrust : weight {socCalc(socd).tw.toFixed(1)}. Change it in Plan.</p>
         : <p className="db-small"><b>{V.name}</b><br />{veh ? "Built from your measurements." : kitOf(state.kit).sub}</p>}
     </nav>
     <div className="db-center">
       <div className="db-fvtabs" role="tablist" aria-label="Centre view">{[["3d", "3D"], ["data", "Flight data"]].map(([k, t]) => <button key={k} role="tab" aria-pressed={fv === k} onClick={() => setFv(k)}>{t}</button>)}</div>
-      <div className="db-fvwrap" hidden={fv !== "3d"}><FlightSimulator soccer={socd} onStart={() => { setFlying(true); setLast(null); if (step !== "fly") set({ step: "fly" }); }} kit={state.kit} mission={f.mission} assist={f.assist} speed={f.speed} wind={f.wind} camera={f.cam} coach={f.coach}
-        onAssistChange={a => set({ assist: a })} onCameraChange={c => set({ cam: c })} onFinish={finish} match={M.mp ? match : null} startSignal={M.mp ? startSignal : 0} tuning={tuning} preds={P} replayAt={replayAt} /></div>
-      {fv === "data" && <FlightData run={lastRun.current && lastRun.current.mission === f.mission ? lastRun.current : null} onCsv={csv} onReplay={() => { setFv("3d"); setReplayAt({ t: 0 }); }} onPick={t => { setFv("3d"); setReplayAt({ t, paused: true }); }} />}
+      <div className="db-fvwrap" hidden={fv !== "3d"}><FlightSimulator soccer={socd} onStart={() => { setFlying(true); setLast(null); if (step !== "fly") set({ step: "fly" }); }} kit={state.kit} mission={activeMissionId} assist={f.assist} speed={f.speed} wind={f.wind} camera={f.cam} coach={f.coach}
+        onAssistChange={a => set({ assist: a })} onCameraChange={c => set({ cam: c })} onFinish={finish} match={null} startSignal={0} tuning={tuning} preds={P} replayAt={replayAt} /></div>
+      {fv === "data" && <FlightData run={lastRun.current && lastRun.current.mission === activeMissionId ? lastRun.current : null} onCsv={csv} onReplay={() => { setFv("3d"); setReplayAt({ t: 0 }); }} onPick={t => { setFv("3d"); setReplayAt({ t, paused: true }); }} />}
     </div>
     <aside className="db-note" aria-label="Notebook">
       <ol className="db-lifecycle" aria-label="Flight lifecycle">{STEPS.map(([k, n, sub], i) => <li key={k}><button aria-current={step === k} onClick={() => go(k)} title={sub}><i>{i + 1}</i>{n}</button></li>)}</ol>
