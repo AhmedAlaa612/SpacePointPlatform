@@ -315,10 +315,42 @@ async def test_student_pickup_match_limits_goal_auth_and_standings(db, client):
     )
     assert res_b.status_code == 200
 
-    # 4. Creator ends match -> standings reflect 2-1 win for Ace One
-    end_res = await client.post(f"/missions/drone/matches/{match_id}/end", headers=_headers(s1))
-    assert end_res.status_code == 200
-    assert end_res.json()["status"] == "over"
+    # 4. Student cannot end match early while clock is still running
+    early_end = await client.post(f"/missions/drone/matches/{match_id}/end", headers=_headers(s1))
+    assert early_end.status_code == 403
+
+    # 5. Opponent leaves live match -> departed_sides=['B'], timer stays live; rejoin continues game
+    lv_live = await client.post(f"/missions/drone/matches/{match_id}/leave", headers=_headers(s2))
+    assert lv_live.status_code == 200
+    assert lv_live.json()["status"] == "live"
+    assert lv_live.json()["departed_sides"] == ["B"]
+    assert [p["user_id"] for p in lv_live.json()["players"]] == [str(s1.id)]
+
+    rejoin_live = await client.post(
+        f"/missions/drone/matches/{match_id}/join",
+        headers=_headers(s2),
+        json={"side": "B", "role": "S", "callsign": "Ace Two"},
+    )
+    assert rejoin_live.status_code == 200
+    assert rejoin_live.json()["departed_sides"] == []
+    assert len(rejoin_live.json()["players"]) == 2
+
+    cannot_claim = await client.post(
+        f"/missions/drone/matches/{match_id}/resolve",
+        headers=_headers(s1),
+        json={"action": "claim_win"},
+    )
+    assert cannot_claim.status_code == 409
+
+    # 6. Opponent leaves again -> remaining player claims forfeit win -> standings reflect 2-1 win for Ace One
+    await client.post(f"/missions/drone/matches/{match_id}/leave", headers=_headers(s2))
+    claim_res = await client.post(
+        f"/missions/drone/matches/{match_id}/resolve",
+        headers=_headers(s1),
+        json={"action": "claim_win"},
+    )
+    assert claim_res.status_code == 200
+    assert claim_res.json()["status"] == "over"
 
     stand_res = await client.get(
         f"/missions/drone/matches/cohort/{cohort.id}/standings",
@@ -337,3 +369,75 @@ async def test_student_pickup_match_limits_goal_auth_and_standings(db, client):
     assert rows[1]["rank"] == 2
     assert rows[1]["losses"] == 1
     assert rows[1]["points"] == 0
+
+
+@pytest.mark.asyncio
+async def test_opponent_leave_cancel_empty_lobby_and_no_solo_win_farm(db, client):
+    cohort = await _cohort(db)
+    s1 = await _student(db, cohort_id=cohort.id, name="Pilot One")
+    s2 = await _student(db, cohort_id=cohort.id, name="Pilot Two")
+    await db.commit()
+
+    # 1. Empty pickup lobby auto-cancels when the last player leaves, unblocking creation of a new room
+    c1 = await client.post(
+        "/missions/drone/matches",
+        headers=_headers(s1),
+        json={"cohort_id": str(cohort.id), "mode": "individual_pickup", "duration_s": 120, "max_per_side": 1},
+    )
+    assert c1.status_code == 201
+    m1_id = c1.json()["id"]
+    await client.post(
+        f"/missions/drone/matches/{m1_id}/join",
+        headers=_headers(s1),
+        json={"side": "A", "role": "S", "callsign": "Pilot One"},
+    )
+    lv1 = await client.post(f"/missions/drone/matches/{m1_id}/leave", headers=_headers(s1))
+    assert lv1.status_code == 200
+    assert lv1.json()["status"] == "cancelled"
+
+    # 2. Solo 1v0 live match cannot be farmed via claim_win
+    c2 = await client.post(
+        "/missions/drone/matches",
+        headers=_headers(s1),
+        json={"cohort_id": str(cohort.id), "mode": "individual_pickup", "duration_s": 120, "max_per_side": 1},
+    )
+    assert c2.status_code == 201
+    m2_id = c2.json()["id"]
+    await client.post(
+        f"/missions/drone/matches/{m2_id}/join",
+        headers=_headers(s1),
+        json={"side": "A", "role": "S", "callsign": "Pilot One"},
+    )
+    await client.post(f"/missions/drone/matches/{m2_id}/start", headers=_headers(s1))
+    farm_res = await client.post(
+        f"/missions/drone/matches/{m2_id}/resolve",
+        headers=_headers(s1),
+        json={"action": "claim_win"},
+    )
+    assert farm_res.status_code == 409
+
+    # 3. Opponent joins, leaves, and remaining player chooses cancel -> cancelled and excluded from standings
+    await client.post(
+        f"/missions/drone/matches/{m2_id}/join",
+        headers=_headers(s2),
+        json={"side": "B", "role": "S", "callsign": "Pilot Two"},
+    )
+    lv2 = await client.post(f"/missions/drone/matches/{m2_id}/leave", headers=_headers(s2))
+    assert lv2.status_code == 200
+    assert lv2.json()["departed_sides"] == ["B"]
+
+    cancel_res = await client.post(
+        f"/missions/drone/matches/{m2_id}/resolve",
+        headers=_headers(s1),
+        json={"action": "cancel"},
+    )
+    assert cancel_res.status_code == 200
+    assert cancel_res.json()["status"] == "cancelled"
+
+    stand_res = await client.get(
+        f"/missions/drone/matches/cohort/{cohort.id}/standings",
+        headers=_headers(s1),
+    )
+    assert stand_res.status_code == 200
+    assert stand_res.json()["completed_matches"] == 0
+    assert stand_res.json()["standings"] == []

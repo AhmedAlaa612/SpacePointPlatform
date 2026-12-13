@@ -155,6 +155,10 @@ export class MatchClient {
         this.emit();
       },
     );
+    if (r.peers) {
+      this.peers = r.peers();
+      if (this.peers.length) this.onPeers(false);
+    }
     this.presence();
     this.startLoop();
     this.emit();
@@ -349,7 +353,7 @@ export class MatchClient {
           this.elAt = now;
         }
         this.noHostT = 0;
-        if (this.host.st !== "over") {
+        if (this.host.st !== "over" && this.host.st !== "cancelled") {
           this.autoEndSent = false;
         }
       }
@@ -387,8 +391,8 @@ export class MatchClient {
 
     const H = this.host;
     if (H && H.st === "live" && H.id !== this.flightMid && !this.run) this.onLive(H);
-    if (this.run && this.run.sk?.mp && H && H.id === this.flightMid && H.st === "over" && !this.run.done) {
-      this.run.done = `Full time: ${MP_TEAM.A.n} ${H.A} – ${H.B} ${MP_TEAM.B.n}`;
+    if (this.run && this.run.sk?.mp && H && H.id === this.flightMid && (H.st === "over" || H.st === "cancelled") && !this.run.done) {
+      this.run.done = H.st === "cancelled" ? "Match cancelled" : `Full time: ${MP_TEAM.A.n} ${H.A} – ${H.B} ${MP_TEAM.B.n}`;
     }
     this.resolveNames();
     this.emit();
@@ -423,7 +427,7 @@ export class MatchClient {
 
   frame(now, dt) {
     const H = this.host;
-    if (H && H.st === "live" && this.room?.endMatch && this.canManage() && !this.autoEndSent) {
+    if (H && H.st === "live" && this.room?.endMatch && !this.autoEndSent) {
       const el = this.el();
       if (el != null && el >= (+H.dur || 180)) {
         this.autoEndSent = true;
@@ -489,6 +493,19 @@ export class MatchClient {
       } catch (e) {
         const detail = e?.response?.data?.detail;
         this.err = typeof detail === "string" ? detail : e?.message || "Could not end match.";
+        this.emit();
+      }
+    }
+  }
+
+  async resolveMatch(action) {
+    if (this.room?.resolveMatch) {
+      try {
+        await this.room.resolveMatch(action);
+        this.err = "";
+      } catch (e) {
+        const detail = e?.response?.data?.detail;
+        this.err = typeof detail === "string" ? detail : e?.message || "Could not resolve match.";
         this.emit();
       }
     }
@@ -563,6 +580,17 @@ export class MatchClient {
 
   analyse(run, out) {
     const H = this.host || { A: 0, B: 0 };
+    if (H.st === "cancelled") {
+      out.rows = out.rows.filter((r) => r[0] !== "Note" && !/^Shots|^Accuracy|^Rim|^Time to first/.test(r[0]));
+      out.rows.splice(1, 0, ["Match result", "cancelled"]);
+      out.pass = false;
+      out.key = "Match cancelled";
+      out.result = "cancelled";
+      out.scoreA = H.A || 0;
+      out.scoreB = H.B || 0;
+      out.serverEnded = true;
+      return out;
+    }
     const K = run.sk;
     const tm = K.team;
     const my = H[tm] || 0;

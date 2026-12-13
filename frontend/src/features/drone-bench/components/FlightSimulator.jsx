@@ -167,13 +167,15 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
         <div className="db-ready">
           <div className="db-endcard tabular-nums">
             <div className="db-end-title" style={{ color: result.result === "won" ? "#16A34A" : result.result === "lost" ? "#E11D48" : "#D6C7E1" }}>
-              {result.result === "won" ? "YOU WON" : result.result === "lost" ? "YOU LOST" : result.result === "draw" ? "DRAW" : "MATCH ENDED"}
+              {result.result === "won" ? "YOU WON" : result.result === "lost" ? "YOU LOST" : result.result === "cancelled" ? "MATCH CANCELLED" : result.result === "draw" ? "DRAW" : "MATCH ENDED"}
             </div>
-            <div className="db-end-score">
-              <span style={{ color: MP_TEAM.A.c }}>{MP_TEAM.A.n} {result.scoreA ?? mh?.A ?? 0}</span>
-              <span className="db-muted">–</span>
-              <span style={{ color: MP_TEAM.B.c }}>{result.scoreB ?? mh?.B ?? 0} {MP_TEAM.B.n}</span>
-            </div>
+            {result.result !== "cancelled" && (
+              <div className="db-end-score">
+                <span style={{ color: MP_TEAM.A.c }}>{MP_TEAM.A.n} {result.scoreA ?? mh?.A ?? 0}</span>
+                <span className="db-muted">–</span>
+                <span style={{ color: MP_TEAM.B.c }}>{result.scoreB ?? mh?.B ?? 0} {MP_TEAM.B.n}</span>
+              </div>
+            )}
             <button
               type="button"
               className="db-btn primary"

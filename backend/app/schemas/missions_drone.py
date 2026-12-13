@@ -80,7 +80,7 @@ class DroneBriefingOut(BaseModel):
 
 
 DroneMatchMode = Literal["team_vs_team", "individual_pickup"]
-DroneMatchStatus = Literal["lobby", "live", "over"]
+DroneMatchStatus = Literal["lobby", "live", "over", "cancelled"]
 DroneMatchSide = Literal["A", "B"]
 DroneMatchRole = Literal["S", "D"]
 
@@ -101,6 +101,10 @@ class DroneMatchJoinIn(BaseModel):
 
 class DroneMatchGoalIn(BaseModel):
     side: DroneMatchSide
+
+
+class DroneMatchResolveIn(BaseModel):
+    action: Literal["claim_win", "cancel"]
 
 
 class DroneMatchPlayerOut(BaseModel):
@@ -130,6 +134,7 @@ class DroneMatchOut(BaseModel):
     ended_at: datetime | None = None
     created_at: datetime
     can_manage: bool = False
+    departed_sides: list[str] = []
     players: list[DroneMatchPlayerOut] = []
 
 

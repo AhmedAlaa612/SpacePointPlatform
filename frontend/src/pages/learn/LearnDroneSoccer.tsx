@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, CheckCircle2, Copy, Play, Plus, Radio, Square, Star, Target, Users } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, Copy, Play, Plus, Radio, Star, Target, Users } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { completeChecklistItem } from "@/api/lms";
 import {
@@ -57,6 +57,7 @@ function ArenaContent() {
   const [maxPerSide, setMaxPerSide] = useState<number>(1);
   const [durationS, setDurationS] = useState<number>(120);
   const [creating, setCreating] = useState<boolean>(false);
+  const [resolvingAction, setResolvingAction] = useState<"claim_win" | "cancel" | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   useEffect(() => {
@@ -155,7 +156,10 @@ function ArenaContent() {
     if (match) match.setDesign(designCalc);
   }, [match, designCalc]);
 
-  const activeMatches = useMemo(() => cohortMatches.filter((m) => m.status !== "over"), [cohortMatches]);
+  const activeMatches = useMemo(
+    () => cohortMatches.filter((m) => m.status !== "over" && m.status !== "cancelled"),
+    [cohortMatches],
+  );
 
   const handleCopyCode = async (codeToCopy: string) => {
     if (!codeToCopy || !navigator?.clipboard?.writeText) return;
@@ -174,7 +178,7 @@ function ArenaContent() {
     if (!cleaned) return;
     setMode("soccer_mp");
     await match.join(cleaned);
-    if (isAlreadyLive && !match.err) {
+    if ((isAlreadyLive || match.host?.st === "live") && !match.err) {
       setView("game");
       setStartSignal((n) => n + 1);
     }
@@ -213,6 +217,20 @@ function ArenaContent() {
     refreshCohortData();
   }, [refreshCohortData]);
 
+  const handleResolveMatch = useCallback(
+    async (action: "claim_win" | "cancel") => {
+      if (!match?.resolveMatch || resolvingAction) return;
+      setResolvingAction(action);
+      try {
+        await match.resolveMatch(action);
+        refreshCohortData();
+      } finally {
+        setResolvingAction(null);
+      }
+    },
+    [match, refreshCohortData, resolvingAction],
+  );
+
   const pct = Math.min(100, (designCalc.mass / SOC_MASS_MAX) * 100);
   const pilots = match
     ? match
@@ -222,6 +240,12 @@ function ArenaContent() {
   const hostState = match?.host || null;
   const maxRoomPerSide = match ? match.maxPerSide() : 3;
   const canManageRoom = match ? match.canManage() : false;
+  const oppSide = match?.s?.team === "B" ? "A" : "B";
+  const opponentLeft =
+    mode === "soccer_mp" &&
+    hostState?.st === "live" &&
+    Array.isArray(hostState?.departedSides) &&
+    hostState.departedSides.includes(oppSide);
 
   const navSteps: Array<{ key: ArenaView; label: string; disabled?: boolean }> = hasCohort
     ? [
@@ -926,16 +950,6 @@ function ArenaContent() {
                   <span>{match.code}</span>
                 </span>
                 <div className="flex items-center gap-2">
-                  {canManageRoom && hostState?.st === "live" && (
-                    <button
-                      type="button"
-                      onClick={() => void match.endMatch()}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-destructive text-destructive-foreground text-xs font-semibold hover:bg-destructive/90 cursor-pointer"
-                    >
-                      <Square className="size-3" />
-                      <span>End Match</span>
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => void handleExitMatch()}
@@ -992,6 +1006,35 @@ function ArenaContent() {
               </>
             )}
           </div>
+
+          {opponentLeft && (
+            <div className="rounded-[10px] border border-border bg-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="text-sm font-bold text-foreground">Opponent left the match</p>
+                <p className="text-xs text-muted-foreground">
+                  Timer is still running. If they rejoin before you pick an option, the game continues.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={resolvingAction !== null}
+                  onClick={() => void handleResolveMatch("claim_win")}
+                  className="h-8 px-3 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
+                >
+                  {resolvingAction === "claim_win" ? "Claiming..." : "Take the Win"}
+                </button>
+                <button
+                  type="button"
+                  disabled={resolvingAction !== null}
+                  onClick={() => void handleResolveMatch("cancel")}
+                  className="h-8 px-3 rounded-[10px] border border-border bg-background text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
+                >
+                  {resolvingAction === "cancel" ? "Cancelling..." : "Cancel Game"}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="relative h-[calc(100vh-11rem)] min-h-[540px] w-full rounded-[10px] border border-border bg-card overflow-hidden">
             <FlightSimulator

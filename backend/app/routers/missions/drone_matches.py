@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 import redis.asyncio as redis
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
-from sqlalchemy import select, update
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,9 +33,10 @@ from app.models.user import User
 from app.schemas.missions_drone import (
     DroneMatchCreateIn,
     DroneMatchGoalIn,
-    DroneMatchJoinIn,
+        DroneMatchJoinIn,
     DroneMatchOut,
     DroneMatchPlayerOut,
+    DroneMatchResolveIn,
     DroneMatchStandingRowOut,
     DroneMatchStandingsOut,
     StudentDroneMatchesOverviewOut,
@@ -233,6 +234,15 @@ def _serialize_match(
     *,
     can_manage: bool = False,
 ) -> DroneMatchOut:
+    active_players = [p for p in players if p.role != "L"]
+    departed_sides: list[str] = []
+    if match.status == "live":
+        for side_code in ("A", "B"):
+            has_active = any(p.side == side_code for p in active_players)
+            has_departed = any(p.side == side_code and p.role == "L" for p in players)
+            if not has_active and has_departed:
+                departed_sides.append(side_code)
+    visible_players = players if match.status == "over" else active_players
     return DroneMatchOut(
         id=match.id,
         cohort_id=match.cohort_id,
@@ -249,6 +259,7 @@ def _serialize_match(
         ended_at=match.ended_at,
         created_at=match.created_at,
         can_manage=can_manage,
+        departed_sides=departed_sides,
         players=[
             DroneMatchPlayerOut(
                 id=p.id,
@@ -260,7 +271,7 @@ def _serialize_match(
                 goals=p.goals,
                 joined_at=p.joined_at,
             )
-            for p in players
+            for p in visible_players
         ],
     )
 
@@ -362,7 +373,17 @@ async def create_drone_match(
                 .where(
                     DroneSoccerMatch.cohort_id == body.cohort_id,
                     DroneSoccerMatch.created_by == current_user.id,
-                    DroneSoccerMatch.status.in_(("lobby", "live")),
+                    or_(
+                        DroneSoccerMatch.status == "lobby",
+                        and_(
+                            DroneSoccerMatch.status == "live",
+                            exists().where(
+                                DroneSoccerMatchPlayer.match_id == DroneSoccerMatch.id,
+                                DroneSoccerMatchPlayer.user_id == current_user.id,
+                                DroneSoccerMatchPlayer.role != "L",
+                            ),
+                        ),
+                    ),
                 )
                 .limit(1)
             )
@@ -542,7 +563,7 @@ async def join_drone_match(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Match not found")
     if not await user_can_access_cohort_match(db, cohort_id=match.cohort_id, user=current_user):
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Not enrolled in this cohort")
-    if match.status == "over":
+    if match.status in ("over", "cancelled"):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Match has already ended")
 
     team_id = (
@@ -563,7 +584,11 @@ async def join_drone_match(
 
     player = next((p for p in current_players if p.user_id == current_user.id), None)
     max_side = int(match.max_per_side or 3)
-    side_count = sum(1 for p in current_players if p.side == body.side and p.user_id != current_user.id)
+    side_count = sum(
+        1
+        for p in current_players
+        if p.side == body.side and p.role != "L" and p.user_id != current_user.id
+    )
     if side_count >= max_side:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -622,12 +647,14 @@ async def leave_drone_match(
     current_user: User = Depends(get_current_active_user),
     realtime_redis: redis.Redis | None = Depends(get_realtime_redis_dep),
 ):
-    """Remove the current pilot from a match roster and broadcast the update."""
+    """Remove or mark departed the current pilot and cancel empty lobbies/live rooms."""
     match = await db.get(DroneSoccerMatch, match_id)
     if match is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Match not found")
     if not await user_can_access_cohort_match(db, cohort_id=match.cohort_id, user=current_user):
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Not enrolled in this cohort")
+    if match.status in ("over", "cancelled"):
+        return await _match_out(db, match, viewer=current_user)
 
     player = (
         await db.execute(
@@ -637,13 +664,47 @@ async def leave_drone_match(
             )
         )
     ).scalars().first()
-    if player is not None:
-        await db.delete(player)
+
+    if match.status == "lobby":
+        if player is not None:
+            await db.delete(player)
+            await db.flush()
+        remaining = (
+            await db.execute(
+                select(DroneSoccerMatchPlayer)
+                .where(DroneSoccerMatchPlayer.match_id == match.id)
+                .order_by(DroneSoccerMatchPlayer.joined_at.asc())
+            )
+        ).scalars().all()
+        if match.mode == "individual_pickup":
+            if not remaining:
+                match.status = "cancelled"
+                match.ended_at = datetime.now(timezone.utc)
+            elif match.created_by == current_user.id:
+                match.created_by = remaining[0].user_id
         await db.commit()
+        await db.refresh(match)
+    else:
+        # Live match: keep row with role='L' so departed_sides triggers and forfeit/loss stands if win claimed.
+        if player is not None and player.role != "L":
+            player.role = "L"
+            await db.flush()
+        all_players = (
+            await db.execute(
+                select(DroneSoccerMatchPlayer).where(DroneSoccerMatchPlayer.match_id == match.id)
+            )
+        ).scalars().all()
+        active_remaining = [p for p in all_players if p.role != "L"]
+        if not active_remaining:
+            match.status = "cancelled"
+            match.ended_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(match)
 
     out = await _match_out(db, match, viewer=current_user)
+    event_type = "match_ended" if match.status == "cancelled" else "roster_update"
     await publish_drone_match_event(
-        realtime_redis, match.id, "roster_update", out.model_dump(mode="json")
+        realtime_redis, match.id, event_type, out.model_dump(mode="json")
     )
     return out
 
@@ -741,6 +802,109 @@ async def score_drone_match_goal(
     return out
 
 
+async def _finalize_match_over(
+    db: AsyncSession,
+    *,
+    match: DroneSoccerMatch,
+    players: list[DroneSoccerMatchPlayer],
+) -> None:
+    """Mark match over and log soccer_mp progress for active participants."""
+    match.status = "over"
+    match.ended_at = datetime.now(timezone.utc)
+    if match.started_at:
+        started = match.started_at
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        elapsed_s = float((match.ended_at - started).total_seconds())
+    else:
+        elapsed_s = float(match.duration_s)
+
+    active_players = [p for p in players if p.role != "L"]
+    player_user_ids = [p.user_id for p in active_players]
+
+    if player_user_ids:
+        indiv_rows = (
+            await db.execute(
+                select(MissionAttempt)
+                .join(Mission, Mission.id == MissionAttempt.mission_id)
+                .where(
+                    Mission.kind == "drone",
+                    MissionAttempt.cohort_id == match.cohort_id,
+                    MissionAttempt.user_id.in_(player_user_ids),
+                    MissionAttempt.status == "in_progress",
+                )
+            )
+        ).scalars().all()
+        team_rows = (
+            await db.execute(
+                select(MissionAttemptMember.user_id, MissionAttempt)
+                .join(MissionAttempt, MissionAttempt.id == MissionAttemptMember.attempt_id)
+                .join(Mission, Mission.id == MissionAttempt.mission_id)
+                .where(
+                    Mission.kind == "drone",
+                    MissionAttempt.cohort_id == match.cohort_id,
+                    MissionAttemptMember.user_id.in_(player_user_ids),
+                    MissionAttempt.status == "in_progress",
+                )
+            )
+        ).all()
+
+        attempts_by_user: dict[uuid.UUID, list[MissionAttempt]] = defaultdict(list)
+        for att in indiv_rows:
+            if att.user_id is not None:
+                attempts_by_user[att.user_id].append(att)
+        for uid, att in team_rows:
+            attempts_by_user[uid].append(att)
+
+        all_attempts = {att.id: att for atts in attempts_by_user.values() for att in atts}
+        existing_runs = {}
+        if all_attempts:
+            runs_list = (
+                await db.execute(
+                    select(DroneBenchRun).where(DroneBenchRun.attempt_id.in_(list(all_attempts.keys())))
+                )
+            ).scalars().all()
+            existing_runs = {r.attempt_id: r for r in runs_list}
+
+        touched_runs: dict[uuid.UUID, DroneBenchRun] = {}
+        for p in active_players:
+            my_score = match.score_a if p.side == "A" else match.score_b
+            opp_score = match.score_b if p.side == "A" else match.score_a
+            for attempt in attempts_by_user.get(p.user_id, []):
+                run = existing_runs.get(attempt.id)
+                if run is None:
+                    run = await ensure_drone_run(db, attempt=attempt)
+                    existing_runs[attempt.id] = run
+                if run.id in touched_runs:
+                    continue
+                touched_runs[run.id] = run
+                db.add(
+                    DroneFlightLog(
+                        id=uuid.uuid4(),
+                        run_id=run.id,
+                        mission_id_key="soccer_mp",
+                        kit=run.active_kit,
+                        passed=True,
+                        score=max(0, my_score),
+                        duration_s=round(elapsed_s, 2),
+                        metrics={
+                            "match_id": str(match.id),
+                            "join_code": match.join_code,
+                            "side": p.side,
+                            "score_a": match.score_a,
+                            "score_b": match.score_b,
+                            "won": my_score > opp_score,
+                        },
+                        telemetry_summary=[],
+                        logged_by=p.user_id,
+                    )
+                )
+        await db.flush()
+        for run in touched_runs.values():
+            await sync_and_evaluate_drone_run(db, run=run)
+    await db.commit()
+
+
 @router.post("/{match_id}/end", response_model=DroneMatchOut)
 async def end_drone_match(
     match_id: uuid.UUID,
@@ -754,11 +918,10 @@ async def end_drone_match(
 
     staff_cohorts = await instructor_cohort_ids(db, user=current_user)
     is_instructor = staff_cohorts is None or match.cohort_id in staff_cohorts
-    is_creator_pickup = match.mode == "individual_pickup" and match.created_by == current_user.id
 
-    if not is_instructor and not is_creator_pickup:
+    if not is_instructor:
         if not match.started_at:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Only instructors or host can close lobby")
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Only instructors can end a match early")
         started = match.started_at
         if started.tzinfo is None:
             started = started.replace(tzinfo=timezone.utc)
@@ -766,108 +929,70 @@ async def end_drone_match(
         if elapsed < match.duration_s - 2:
             raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Match clock still running")
 
-    if match.status != "over":
-        match.status = "over"
-        match.ended_at = datetime.now(timezone.utc)
-        if match.started_at:
-            started = match.started_at
-            if started.tzinfo is None:
-                started = started.replace(tzinfo=timezone.utc)
-            elapsed_s = float((match.ended_at - started).total_seconds())
-        else:
-            elapsed_s = float(match.duration_s)
+    if match.status == "cancelled":
+        return await _match_out(db, match, viewer=current_user, staff_cohorts=staff_cohorts)
 
+    if match.status != "over":
         players = (
             await db.execute(
                 select(DroneSoccerMatchPlayer).where(DroneSoccerMatchPlayer.match_id == match.id)
             )
         ).scalars().all()
-        player_user_ids = [p.user_id for p in players]
-
-        if player_user_ids:
-            indiv_rows = (
-                await db.execute(
-                    select(MissionAttempt)
-                    .join(Mission, Mission.id == MissionAttempt.mission_id)
-                    .where(
-                        Mission.kind == "drone",
-                        MissionAttempt.cohort_id == match.cohort_id,
-                        MissionAttempt.user_id.in_(player_user_ids),
-                        MissionAttempt.status == "in_progress",
-                    )
-                )
-            ).scalars().all()
-            team_rows = (
-                await db.execute(
-                    select(MissionAttemptMember.user_id, MissionAttempt)
-                    .join(MissionAttempt, MissionAttempt.id == MissionAttemptMember.attempt_id)
-                    .join(Mission, Mission.id == MissionAttempt.mission_id)
-                    .where(
-                        Mission.kind == "drone",
-                        MissionAttempt.cohort_id == match.cohort_id,
-                        MissionAttemptMember.user_id.in_(player_user_ids),
-                        MissionAttempt.status == "in_progress",
-                    )
-                )
-            ).all()
-
-            attempts_by_user: dict[uuid.UUID, list[MissionAttempt]] = defaultdict(list)
-            for att in indiv_rows:
-                if att.user_id is not None:
-                    attempts_by_user[att.user_id].append(att)
-            for uid, att in team_rows:
-                attempts_by_user[uid].append(att)
-
-            all_attempts = {att.id: att for atts in attempts_by_user.values() for att in atts}
-            existing_runs = {}
-            if all_attempts:
-                runs_list = (
-                    await db.execute(
-                        select(DroneBenchRun).where(DroneBenchRun.attempt_id.in_(list(all_attempts.keys())))
-                    )
-                ).scalars().all()
-                existing_runs = {r.attempt_id: r for r in runs_list}
-
-            touched_runs: dict[uuid.UUID, DroneBenchRun] = {}
-            for p in players:
-                my_score = match.score_a if p.side == "A" else match.score_b
-                opp_score = match.score_b if p.side == "A" else match.score_a
-                for attempt in attempts_by_user.get(p.user_id, []):
-                    run = existing_runs.get(attempt.id)
-                    if run is None:
-                        run = await ensure_drone_run(db, attempt=attempt)
-                        existing_runs[attempt.id] = run
-                    if run.id in touched_runs:
-                        continue
-                    touched_runs[run.id] = run
-                    db.add(
-                        DroneFlightLog(
-                            id=uuid.uuid4(),
-                            run_id=run.id,
-                            mission_id_key="soccer_mp",
-                            kit=run.active_kit,
-                            passed=True,
-                            score=max(0, my_score),
-                            duration_s=round(elapsed_s, 2),
-                            metrics={
-                                "match_id": str(match.id),
-                                "join_code": match.join_code,
-                                "side": p.side,
-                                "score_a": match.score_a,
-                                "score_b": match.score_b,
-                                "won": my_score > opp_score,
-                            },
-                            telemetry_summary=[],
-                            logged_by=p.user_id,
-                        )
-                    )
-            await db.flush()
-            for run in touched_runs.values():
-                await sync_and_evaluate_drone_run(db, run=run)
-        await db.commit()
+        await _finalize_match_over(db, match=match, players=list(players))
 
     await db.refresh(match)
     out = await _match_out(db, match, viewer=current_user, staff_cohorts=staff_cohorts)
+    await publish_drone_match_event(
+        realtime_redis, match.id, "match_ended", out.model_dump(mode="json")
+    )
+    return out
+
+
+@router.post("/{match_id}/resolve", response_model=DroneMatchOut)
+async def resolve_drone_match(
+    match_id: uuid.UUID,
+    body: DroneMatchResolveIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+    realtime_redis: redis.Redis | None = Depends(get_realtime_redis_dep),
+):
+    """Allow a remaining active player to claim a forfeit win or cancel when the opposing side left."""
+    match = await db.get(DroneSoccerMatch, match_id)
+    if match is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Match not found")
+    if match.status != "live":
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Match is not live")
+
+    players = (
+        await db.execute(
+            select(DroneSoccerMatchPlayer).where(DroneSoccerMatchPlayer.match_id == match.id)
+        )
+    ).scalars().all()
+    caller = next((p for p in players if p.user_id == current_user.id and p.role != "L"), None)
+    if caller is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="You are not an active player in this match")
+
+    opp_side = "B" if caller.side == "A" else "A"
+    opp_active = any(p.side == opp_side and p.role != "L" for p in players)
+    if opp_active:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Opponent is in the match")
+    opp_departed = any(p.side == opp_side and p.role == "L" for p in players)
+    if not opp_departed:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="No opponent has left this match")
+
+    if body.action == "cancel":
+        match.status = "cancelled"
+        match.ended_at = datetime.now(timezone.utc)
+        await db.commit()
+    else:
+        if caller.side == "A" and match.score_a <= match.score_b:
+            match.score_a = match.score_b + 1
+        elif caller.side == "B" and match.score_b <= match.score_a:
+            match.score_b = match.score_a + 1
+        await _finalize_match_over(db, match=match, players=list(players))
+
+    await db.refresh(match)
+    out = await _match_out(db, match, viewer=current_user)
     await publish_drone_match_event(
         realtime_redis, match.id, "match_ended", out.model_dump(mode="json")
     )

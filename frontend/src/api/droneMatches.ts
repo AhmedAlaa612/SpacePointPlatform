@@ -1,7 +1,7 @@
 import { api, toWsBaseUrl, tokens } from "./client";
 
 export type DroneMatchMode = "team_vs_team" | "individual_pickup";
-export type DroneMatchStatus = "lobby" | "live" | "over";
+export type DroneMatchStatus = "lobby" | "live" | "over" | "cancelled";
 export type DroneMatchSide = "A" | "B";
 export type DroneMatchRole = "S" | "D";
 
@@ -32,6 +32,7 @@ export interface DroneMatchOut {
   ended_at: string | null;
   created_at: string;
   can_manage: boolean;
+  departed_sides?: DroneMatchSide[];
   players: DroneMatchPlayer[];
 }
 
@@ -134,6 +135,14 @@ export async function scoreDroneMatchGoalApi(
 
 export async function endDroneMatchApi(matchId: string): Promise<DroneMatchOut> {
   const { data } = await api.post<DroneMatchOut>(`/missions/drone/matches/${matchId}/end`);
+  return data;
+}
+
+export async function resolveDroneMatchApi(
+  matchId: string,
+  action: "claim_win" | "cancel",
+): Promise<DroneMatchOut> {
+  const { data } = await api.post<DroneMatchOut>(`/missions/drone/matches/${matchId}/resolve`, { action });
   return data;
 }
 

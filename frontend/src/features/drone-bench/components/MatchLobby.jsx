@@ -1,7 +1,7 @@
 /* The team-match lobby: match code, host pickup room, nickname, team, role, roster, match controls.
    useMatch() owns one MatchClient (src/engine/match.js) cleanly across React StrictMode and async cohort loads. */
 import { useEffect, useReducer, useRef, useState } from "react";
-import { Check, Copy, Play, Plus, Radio, Square, Star } from "lucide-react";
+import { Check, Copy, Play, Plus, Radio, Star } from "lucide-react";
 import { MatchClient, MP_TEAM, mpClean } from "../engine/match.js";
 
 export function useMatch({ enabled, settings, onSettings, onLive, onToast, getRoom, cohorts, cohortId }) {
@@ -347,11 +347,6 @@ export default function MatchLobby({ match, locked, cohortId = "" }) {
           {canManage && H.st === "lobby" && (
             <button type="button" className="db-btn primary sm" onClick={() => m.startMatch()} disabled={locked}>
               <Play size={13} /> Start match
-            </button>
-          )}
-          {canManage && H.st === "live" && (
-            <button type="button" className="db-btn sm" onClick={() => m.endMatch()} disabled={locked}>
-              <Square size={12} /> End match
             </button>
           )}
         </div>

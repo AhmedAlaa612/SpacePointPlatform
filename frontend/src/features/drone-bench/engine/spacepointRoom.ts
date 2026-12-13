@@ -5,6 +5,7 @@ import {
   getDroneMatchByCodeApi,
   joinDroneMatchApi,
   leaveDroneMatchApi,
+  resolveDroneMatchApi,
   scoreDroneMatchGoalApi,
   startDroneMatchApi,
   type DroneMatchOut,
@@ -71,7 +72,7 @@ export function createSpacePointMatchRoom({
       const el =
         activeMatch.status === "live" && startedMs
           ? (Date.now() - startedMs) / 1000 - 3
-          : activeMatch.status === "over"
+          : activeMatch.status === "over" || activeMatch.status === "cancelled"
             ? activeMatch.duration_s
             : 0;
       const peers: unknown[] = [
@@ -93,6 +94,7 @@ export function createSpacePointMatchRoom({
               dur: activeMatch.duration_s,
               maxPerSide: activeMatch.max_per_side,
               canManage: activeMatch.can_manage,
+              departedSides: activeMatch.departed_sides || [],
               createdBy: activeMatch.created_by,
               A: activeMatch.score_a,
               B: activeMatch.score_b,
@@ -202,7 +204,15 @@ export function createSpacePointMatchRoom({
       };
 
       sock.onclose = () => {
-        if (wsClosedByUs || !activeMatch || activeMatch.id !== matchId || activeMatch.status === "over") return;
+        if (
+          wsClosedByUs ||
+          !activeMatch ||
+          activeMatch.id !== matchId ||
+          activeMatch.status === "over" ||
+          activeMatch.status === "cancelled"
+        ) {
+          return;
+        }
         const delay = Math.min(WS_BASE_DELAY_MS * 2 ** reconnectAttempt, WS_MAX_DELAY_MS);
         reconnectAttempt += 1;
         reconnectTimer = window.setTimeout(() => {
@@ -330,11 +340,22 @@ export function createSpacePointMatchRoom({
         emitPeers();
         return updated;
       },
+      resolveMatch: async (action: "claim_win" | "cancel") => {
+        if (!activeMatch) throw new Error("Join a match first.");
+        const updated = await resolveDroneMatchApi(activeMatch.id, action);
+        activeMatch = updated;
+        onMatchChange?.(updated);
+        emitPeers();
+        return updated;
+      },
       leave: async () => {
         closeWs();
       },
       leaveRoom: async () => {
-        const matchId = activeMatch && activeMatch.status !== "over" ? activeMatch.id : null;
+        const matchId =
+          activeMatch && activeMatch.status !== "over" && activeMatch.status !== "cancelled"
+            ? activeMatch.id
+            : null;
         activeMatch = null;
         poseMap.clear();
         closeWs();
@@ -378,7 +399,7 @@ export function createSpacePointMatchRoom({
           selfState.goals = 0;
         }
 
-        if (changedRoster && activeMatch && activeMatch.status !== "over") {
+        if (changedRoster && activeMatch && activeMatch.status !== "over" && activeMatch.status !== "cancelled") {
           void joinDroneMatchApi(activeMatch.id, {
             side: selfState.team,
             role: selfState.role,

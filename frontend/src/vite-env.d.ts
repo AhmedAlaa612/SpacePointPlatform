@@ -96,6 +96,7 @@ declare module "@/features/drone-bench/components/MatchLobby.jsx" {
     createMatch: (opts?: { cohortId?: string; maxPerSide?: number; durationS?: number; title?: string }) => Promise<unknown>;
     startMatch: () => Promise<void>;
     endMatch: () => Promise<void>;
+    resolveMatch: (action: "claim_win" | "cancel") => Promise<void>;
     leaveRoom: () => Promise<void>;
     saveSettings: (patch: Record<string, unknown>) => void;
     players: () => Array<{
