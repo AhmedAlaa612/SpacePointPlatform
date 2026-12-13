@@ -187,7 +187,7 @@ export function ProgramMissionsPanel({
   )
 }
 
-export function CohortMissionsPanel({ cohortId, isStaff }: { cohortId: string; isStaff: boolean }) {
+export function CohortMissionsPanel({ cohortId, isStaff, canManageMatches = true }: { cohortId: string; isStaff: boolean; canManageMatches?: boolean }) {
   const queryClient = useQueryClient()
   const { data: override, isLoading } = useQuery({
     queryKey: ["lms-cohort-override", cohortId],
@@ -213,7 +213,7 @@ export function CohortMissionsPanel({ cohortId, isStaff }: { cohortId: string; i
 
   return (
     <div className="flex flex-col gap-3">
-      <CohortDroneMatchPanel cohortId={cohortId} readOnly={!isStaff} />
+      <CohortDroneMatchPanel cohortId={cohortId} readOnly={!canManageMatches} />
       {missionItems.length === 0 && <EmptyState title="No mission runs on this cohort's checklist" />}
       {groups.map((group) => {
         const isSingle = group.items.length === 1 && !group.items[0].mission_step_key

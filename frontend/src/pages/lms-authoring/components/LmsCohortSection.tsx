@@ -243,7 +243,9 @@ export function LmsCohortSection({
       </div>
 
       {subtab === "checklist" && <CohortOverrideEditor cohortId={cohortId} isStaff={canEdit} readOnly={!canEdit} />}
-      {subtab === "missions" && <CohortMissionsPanel cohortId={cohortId} isStaff={canEdit} />}
+      {subtab === "missions" && (
+        <CohortMissionsPanel cohortId={cohortId} isStaff={canEdit} canManageMatches={!readOnly && !isObserver} />
+      )}
       {subtab === "components" && <LmsComponentConfigPanel ownerType="cohort" ownerId={cohortId} isStaff={canEdit} />}
       {subtab === "hints" && (
         <LmsHintStationAuthoring programId="" scope={{ cohortId, cohortName }} />

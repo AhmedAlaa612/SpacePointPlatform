@@ -42,6 +42,7 @@ import { SessionEquipmentPanel } from "@/pages/instructors/components/SessionEqu
 import { SessionMaterialsPanel } from "@/pages/instructors/components/SessionMaterialsPanel"
 import { SessionGamesPanel } from "@/pages/instructors/components/SessionGamesPanel"
 import { SessionPreQuizModal } from "@/pages/instructors/components/SessionPreQuizModal"
+import { CohortDroneMatchPanel } from "@/pages/lms-authoring/components/CohortDroneMatchPanel"
 import { ProgressPanel } from "@/pages/lms-authoring/components/LmsProgressAndMissions"
 
 export default function SessionDetail() {
@@ -571,6 +572,7 @@ export default function SessionDetail() {
 
           {/* 3. Live Games */}
           <SessionGamesPanel sessionId={sessionId} />
+          {s.cohort_id && <CohortDroneMatchPanel cohortId={s.cohort_id} />}
 
           {/* 4. Student LMS progress */}
           <Card>
