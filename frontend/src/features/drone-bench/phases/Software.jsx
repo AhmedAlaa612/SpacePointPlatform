@@ -194,7 +194,7 @@ export default function Software({ state, dispatch }) {
         else if (ev.k === "w") say("WARN: " + ev.v, "warn"); else if (ev.k === "halt") { say("The sketch stopped.", "err"); stop(true); } } });
     run.hook = Rn => { const now = performance.now(); if (now - lastCheck < 300) return; lastCheck = now;
       const rr = Rn.L.checks.map(([, f]) => { try { return !!f(Rn); } catch (e) { return false; } }); Rn.res = rr; setRes(rr);
-      const k = codeKey(Rn.L); if (rr.every(Boolean) && !passedRef.current[k]) { passedRef.current = { ...passedRef.current, [k]: true, [Rn.L.id]: true }; setSoft({ passed: passedRef.current });
+      const k = codeKey(Rn.L); if (rr.every(Boolean) && !passedRef.current[k]) { passedRef.current = { ...passedRef.current, [k]: true }; setSoft({ passed: passedRef.current });
         dispatch({ type: "award", key: "s_" + k, pts: 100, why: `${Rn.L.sk}.ino passes on the simulator (${KITS[kit].name})` }); notify(`${Rn.L.sk}.ino passes. +100`, "ok", 3600); } };
     if (l.script) TX.current.arm = false; R.current = run; setRunning(true); setRes(null); run.start(); log("info", `Uploaded ${l.sk}.ino to the simulator`); };
   const pick = patch => { if (R.current) stop(true); setRes(null); setErrLine(0); setSoft(patch); setPane("center"); };

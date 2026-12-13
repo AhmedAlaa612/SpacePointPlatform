@@ -1191,3 +1191,27 @@ SpacePoint RocketLab 3D is an interactive, browser-native rocket design and 3D f
 
 - **Invariant**: In [`RoadmapBoard.tsx`](file:///c:/Users/ahmed/Downloads/spaceportal/spacepoint-stripe-test/frontend/src/pages/learn/board/RoadmapBoard.tsx), `teamReady` is `requiredTeamItems.every((i) => i.status === "done")` (without requiring `requiredTeamItems.length > 0`).
 - **Why**: If a cohort's checklist has only optional team-scoped items (e.g., an optional `Poster Submission`) and all required items are individual-scoped, `requiredTeamItems` is empty (`[]`). Using `requiredTeamItems.every((i) => i.status === "done")` evaluates to `true` whenever there are zero pending required team items, matching the backend's `services/lms/program.py::team_final_submit_readiness` and allowing teams on a team to lock their final submission whether or not they submitted the optional team item.
+
+---
+
+## 28. Drone Bench Mission & Standalone Drone Soccer Arena (`/learn/drone-soccer`)
+
+### Backend Architecture
+- **Models** (`backend/app/models/missions/drone.py`, migration `e7f8a9b0c1d2_drone_match_title_and_max_per_side.py`):
+  - `DroneBenchRun`: Per-attempt simulation state (`active_kit` `aio | bl | br`, `active_step`, JSON `state`, `pcb_waived`, `confirmed_steps`, persisted `flights` summaries). `ensure_drone_run` uses `db.begin_nested()` SAVEPOINT + `IntegrityError` fallback.
+  - `DroneFlightLog`: Logged flight sortie results and downsampled telemetry (`mission_id_key`, `kit`, `passed`, `score`, `duration_s`, `metrics`, `telemetry_summary`). Re-logging a sortie awards only the positive score delta over `prev_best` (`routers/missions/drone.py`).
+  - `DroneSoccerMatch` / `DroneSoccerMatchPlayer`: Cohort-scoped multiplayer matches supporting `team_vs_team` and `individual_pickup` (`join_code`, `title`, `max_per_side` `1..5`, `status` `lobby | live | over`, `duration_s`, `score_a`, `score_b`, `created_by`).
+- **Routers**:
+  - `backend/app/routers/missions/drone.py` (`/missions/drone/*`): State load/sync (`PATCH` preserves server-recorded `state["flights"]`), step confirmation (`confirm_drone_step`), and mission completion (`complete_drone_mission_endpoint`). `services/missions/verifiers/drone.py::evaluate_drone_state` auto-satisfies `software.f07` for the `br` kit (which has no camera/VTX).
+  - `backend/app/routers/missions/drone_matches.py` (`/missions/drone/matches/*`): Cohort students can create `individual_pickup` rooms (max 1 active room per student per cohort, configurable `max_per_side` `1v1..3v3`), join with team capacity validation (`409` when full), start/end their own matches, and fetch live `/overview` and `/cohort/{id}/standings` (`points_win`/`points_draw`/`points_loss`, queryable in batch with no N+1 queries). Cohort instructors and ops can manage any match in their accessible cohorts.
+  - `backend/app/routers/missions/drone_ws.py` (`/ws/drone-matches/{match_id}`): Authenticated WebSocket relay broadcasting roster/score events, high-frequency pose updates, and `peer_left` cleanup on disconnect.
+- **Student Navigation Schema**: `backend/app/schemas/lms_navigation.py` and `frontend/src/lib/studentNavigation.ts` include `"drone-soccer"` as a default visible student destination.
+
+### Frontend Surfaces
+- **Drone Bench Mission Runner** (`frontend/src/pages/learn/DroneMissionPage.tsx`, `frontend/src/features/drone-bench/`): Hardware/software/flight progression bench with queued autosave flushing before step confirmation, kit-scoped lesson keys (`extractVerified.js`, `Software.jsx`, `Mechanical.jsx`), and Red (`#E11D48`) vs Blue (`#2563EB`) multiplayer team colors.
+- **Standalone Drone Soccer 3-View Experience** (`frontend/src/pages/learn/LearnDroneSoccer.tsx`, route `/learn/drone-soccer`):
+  1. **Design View**: Soccer drone parts (`SOC_PARTS`), mass compliance (`<= 110 g`), callsign, assist/speed tuning.
+  2. **Lobby & Standings View** (when launched with cohort context `?cohort=...` from a cohort checklist item): 1v1–3v3 game creation, join by 6-char code, Red vs Blue team & Striker/Defender roster selection, open games list, and live cohort standings table.
+  3. **Game View**: Full-width 3D simulator with centered scoreboard + clock (`db-scoreboard`), win/loss/draw end-of-match summary, and one-click return to lobby. Launching without `?cohort=` opens standalone Solo mode (`Design -> Game View`) without any cohort switcher.
+- **LMS Program Checklist Step** (`LmsChecklistAuthoring.tsx`, `TaskDrawer.tsx`): Quick-add **Drone Soccer** item (`item_type="external_link"`, `external_url="/learn/drone-soccer"`) automatically attaches the learner's active checklist `cohort_id` (`?cohort=...&program=...&itemId=...`) when opened from `RoadmapBoard` -> `TaskDrawer`.
+- **Staff / Instructor Live Match & Standings Panel** (`frontend/src/pages/lms-authoring/components/CohortDroneMatchPanel.tsx`, mounted inside `LmsProgressAndMissions.tsx`): Allows cohort instructors/ops to open `1v1..3v3` rooms, monitor all active Red vs Blue matches with countdowns, start/end matches, inspect rosters, and view live cohort standings.

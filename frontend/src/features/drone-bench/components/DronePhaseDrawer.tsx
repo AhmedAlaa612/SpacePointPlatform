@@ -84,18 +84,19 @@ export function DronePhaseDrawer({
 
   const header = (
     <div className="w-full px-5 sm:px-6 py-2.5 flex items-center justify-between gap-3 shrink-0 border-b border-border/70 bg-card">
-      <div className="flex items-center gap-3 min-w-0 flex-1">
+      <div className="flex items-center gap-3 min-w-0 flex-1 flex-wrap">
         <span className="inline-flex items-center gap-2 text-sm sm:text-base font-extrabold uppercase tracking-[0.06em] text-primary whitespace-nowrap shrink-0">
           <Cpu className="size-4 shrink-0" />
-          Drone Bench &middot; {phaseTitle}
+          <span>Drone Bench</span>
         </span>
+        <span className="text-sm font-bold text-foreground">{phaseTitle}</span>
 
         <select
           disabled={!canEdit}
           value={kit}
           onChange={(e) => onSelectKit(e.target.value)}
           aria-label="Active drone architecture"
-          className="h-9 max-w-[230px] sm:max-w-[260px] truncate px-3 rounded-xl border border-border bg-background text-xs sm:text-sm font-semibold text-foreground disabled:opacity-60"
+          className="h-9 px-3 rounded-[10px] border border-border bg-background text-xs sm:text-sm font-semibold text-foreground disabled:opacity-60"
         >
           {kitOptions.map((k) => (
             <option key={k.id} value={k.id}>
@@ -105,7 +106,7 @@ export function DronePhaseDrawer({
         </select>
 
         {pcbWaived && phaseId === "pcb" && (
-          <span className="px-2.5 py-1 rounded-xl bg-emerald-500/15 text-emerald-500 text-xs font-semibold shrink-0">
+          <span className="px-2.5 py-1 rounded-[10px] bg-green-500/15 text-green-600 text-xs font-semibold shrink-0">
             AIO Integrated (Waived)
           </span>
         )}
@@ -115,9 +116,9 @@ export function DronePhaseDrawer({
         <button
           type="button"
           onClick={onOpenLive}
-          className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer ${
             liveOn
-              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-500"
+              ? "border-green-500/40 bg-green-500/15 text-green-600"
               : "border-border bg-background hover:bg-muted text-foreground"
           }`}
         >
@@ -125,7 +126,7 @@ export function DronePhaseDrawer({
           <span>{liveOn ? "Live IMU" : "Live drone"}</span>
         </button>
 
-        <div className="hidden sm:flex items-center gap-3 px-3 h-9 rounded-xl border border-border bg-background text-xs font-mono">
+        <div className="hidden sm:flex items-center gap-3 px-3 h-9 rounded-[10px] border border-border bg-background text-xs font-mono tabular-nums">
           <span>
             <strong className="text-foreground">{score}</strong>{" "}
             <span className="text-muted-foreground">pts</span>
@@ -141,7 +142,7 @@ export function DronePhaseDrawer({
           type="button"
           onClick={onClose}
           aria-label={`Close ${kitMeta.name} phase workspace`}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
         >
           <X size={18} strokeWidth={2.5} />
         </button>
@@ -180,7 +181,7 @@ export function DronePhaseDrawer({
         >
           {isConfirmed ? (
             <>
-              <CheckCircle2 className="size-5 mr-2 text-emerald-500" />
+              <CheckCircle2 className="size-5 mr-2 text-green-600" />
               Completed
             </>
           ) : confirming ? (
@@ -211,8 +212,8 @@ export function DronePhaseDrawer({
         )}
         {footer}
       </div>
-      <div className="md:hidden fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-[22px] bg-card px-4 pt-3 pb-4 gap-3 max-h-[90vh]">
-        <div className="mx-auto h-1.5 w-12 rounded-full bg-border shrink-0" />
+      <div className="md:hidden fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-[10px] bg-card px-4 pt-3 pb-4 gap-3 max-h-[90vh]">
+        <div className="mx-auto h-1.5 w-12 rounded-[10px] bg-border shrink-0" />
         {header}
         <div className="flex-1 min-h-0 overflow-y-auto pb-3">{children}</div>
         {footer}

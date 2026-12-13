@@ -3,7 +3,7 @@ import { MSTEPS, stepDone as mechStepDone } from "./engine/mech.js";
 import { USTEPS } from "./engine/micro/micro.js";
 import { BF_ITEMS, EXP_DIR } from "./engine/soft/bf.js";
 import { simulate } from "./engine/elec.js";
-import { lessonsFor, codeKey } from "./engine/soft/lessons.js";
+import { lessonsFor } from "./engine/soft/lessons.js";
 
 /**
  * Computes canonical verified sub-step flags from internal Drone Bench engine
@@ -34,7 +34,12 @@ export function buildVerifiedSnapshot(state) {
     esim = state.elec ? simulate(state.elec) : null;
   } catch (e) {}
   const B = state.bf || {};
-  const motorTestOk = !!(B.motorsOk || state.elec?.completed?.test);
+  const activeKit = state.kit || "aio";
+  const motorTestOk = !!(
+    B.motorsOk ||
+    state.elec?.completed?.test ||
+    state.diy?.[activeKit]?.completed?.test
+  );
 
   for (const kit of ["aio", "bl"]) {
     const m = state.mech?.[kit];
@@ -72,10 +77,14 @@ export function buildVerifiedSnapshot(state) {
   for (const kit of ["aio", "bl", "br"]) {
     const diy = kit !== "aio";
     for (const l of lessonsFor(kit)) {
-      const key = `${kit}_${l.id}`;
+      const keyUnderscore = `${kit}_${l.id}`;
+      const keyColon = `${kit}:${l.id}`;
       verified.software[kit][l.id] = Boolean(
-        passed[key] || passed[codeKey(l)] || (!diy && passed[l.id]),
+        passed[keyUnderscore] || passed[keyColon] || (!diy && passed[l.id]),
       );
+    }
+    if (kit === "br") {
+      verified.software[kit].f07 = true;
     }
     if (!diy) {
       const mAio = state.mech?.aio;

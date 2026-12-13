@@ -141,10 +141,8 @@ export function DroneRunDetail({
  return (
     <div className="flex flex-col gap-4 p-4 rounded-[10px] border border-border bg-card text-foreground">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-[10px] bg-primary/15 text-primary flex items-center justify-center">
-            <Cpu className="size-4" />
-          </div>
+        <div className="flex items-center gap-2.5">
+          <Cpu className="size-4 text-primary shrink-0" />
           <div>
             <h4 className="text-sm font-bold">{data.bench_name || "Drone Bench"}</h4>
             <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] font-semibold">
@@ -152,11 +150,11 @@ export function DroneRunDetail({
  Kit: {data.active_kit}
               </span>
               {data.pcb_waived && (
-                <span className="px-2 py-0.5 rounded-[10px] bg-emerald-500/15 text-emerald-500">
+                <span className="px-2 py-0.5 rounded-[10px] bg-green-500/15 text-green-600">
  AIO PCB Waived
                 </span>
               )}
-              <span className="px-2 py-0.5 rounded-[10px] bg-muted text-foreground">
+              <span className="px-2 py-0.5 rounded-[10px] bg-muted text-foreground tabular-nums">
  Score: {data.points_earned} pts
               </span>
             </div>
@@ -165,7 +163,7 @@ export function DroneRunDetail({
         <span
  className={`px-2.5 py-1 rounded-[10px] text-xs font-semibold uppercase ${
  data.attempt_status === "passed"
-              ? "bg-emerald-500/15 text-emerald-500"
+              ? "bg-green-500/15 text-green-600"
               : "bg-primary/15 text-primary"
  }`}
         >
@@ -189,7 +187,7 @@ export function DroneRunDetail({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold">{step.label}</span>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-mono text-muted-foreground">
+                  <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
                     {doneCount}/{step.substeps.length}
                   </span>
                   {gated ? (
@@ -197,7 +195,7 @@ export function DroneRunDetail({
                       <Lock className="size-3" /> Locked
                     </span>
                   ) : confirmed ? (
-                    <span className="px-2 py-0.5 rounded-[10px] bg-emerald-500/15 text-emerald-500 text-[10px] font-semibold inline-flex items-center gap-1">
+                    <span className="px-2 py-0.5 rounded-[10px] bg-green-500/15 text-green-600 text-[10px] font-semibold inline-flex items-center gap-1">
                       <Check className="size-3" /> Confirmed
                     </span>
                   ) : valid ? (
@@ -220,7 +218,7 @@ export function DroneRunDetail({
  key={sk}
  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[10px] text-[11px] border ${
  ok
-                          ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-500 font-medium"
+                          ? "border-green-500/30 bg-green-500/15 text-green-600 font-medium"
                           : "bg-card border-border text-muted-foreground"
  }`}
                     >
@@ -236,7 +234,7 @@ export function DroneRunDetail({
       </div>
 
       <div className="flex flex-col gap-2">
-        <h5 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+        <h5 className="text-xs font-bold uppercase tracking-wider text-muted-foreground tabular-nums">
  Flight Lab Telemetry Logs ({data.flight_logs.length})
         </h5>
         {data.flight_logs.length === 0 ? (
@@ -263,7 +261,7 @@ export function DroneRunDetail({
                     <td className="py-2 px-3 uppercase font-mono">{log.kit}</td>
                     <td className="py-2 px-3">
                       {log.passed ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-500 font-semibold">
+                        <span className="inline-flex items-center gap-1 text-green-600 font-semibold">
                           <Check className="size-3.5" /> Passed
                         </span>
                       ) : (
@@ -272,9 +270,9 @@ export function DroneRunDetail({
                         </span>
                       )}
                     </td>
-                    <td className="py-2 px-3 font-mono">{log.score}</td>
-                    <td className="py-2 px-3 font-mono">{log.duration_s.toFixed(1)} s</td>
-                    <td className="py-2 px-3 font-mono">{log.telemetry_summary.length}</td>
+                    <td className="py-2 px-3 font-mono tabular-nums">{log.score}</td>
+                    <td className="py-2 px-3 font-mono tabular-nums">{log.duration_s.toFixed(1)} s</td>
+                    <td className="py-2 px-3 font-mono tabular-nums">{log.telemetry_summary.length}</td>
                   </tr>
                 ))}
               </tbody>

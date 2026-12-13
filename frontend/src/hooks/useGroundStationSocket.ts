@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { apiBaseUrl, tokens } from "@/api/client"
+import { toWsBaseUrl, tokens } from "@/api/client"
 
 /** Ground Station live WS client — connects to `/ws/ground-station/{deviceId}`,
  * JWT over the query string (a browser WebSocket() can't send an
@@ -38,7 +38,7 @@ export function useGroundStationSocket(deviceId: string | null, onMessage: (msg:
       const token = tokens.access
       if (!token) return
 
-      const wsUrl = `${apiBaseUrl.replace(/^http/, "ws")}/ws/ground-station/${deviceId}?token=${encodeURIComponent(token)}`
+      const wsUrl = `${toWsBaseUrl()}/ws/ground-station/${deviceId}?token=${encodeURIComponent(token)}`
       const socket = new WebSocket(wsUrl)
       ws = socket
 

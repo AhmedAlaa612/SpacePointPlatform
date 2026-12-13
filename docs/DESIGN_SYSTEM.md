@@ -13,22 +13,35 @@
 4. **Large, High-Legibility Typography:** Clean sans-serif font stack (`Inter`, `Outfit` display headers, or system sans) with clear hierarchy, generous breathing room, and strong optical contrast. Always apply `tabular-nums` on KPI counts, percentages, prices, table numbers, and pagination counters so digits align cleanly and never jitter.
 5. **Direct-on-Background Forms:** When creating or editing an item, place form fields and text directly on the canvas background — avoid nesting cards inside cards.
 6. **No Text Truncation (`...`):** Never use `truncate`, `text-ellipsis`, or `line-clamp` that cuts off labels, titles, headers, or metadata with `...` (`text-overflow: ellipsis`). Size grids cleanly or allow natural line wrapping so every label remains readable in full.
+7. **No Icons Inside Boxes:** Wrapping icons inside decorative colored or bordered boxes, tiles, squircles, or circles (for example `w-8 h-8 rounded-[10px] bg-primary/15 flex items-center justify-center`) is forbidden. Render bare icons inline alongside text or omit decorative header icons.
 
 ---
 
-## 2. Color System (Strict Palette)
+## 2. Color System (Strict Tailwind Palette)
 
-The color palette is strictly restrained to **Purple, Black, White, and Grayscale**. The only permitted exceptions are **Rose** (destructive/critical alerts) and **Green** (active/success states). **Blue, sky, cyan, yellow, amber, orange, and teal colors (e.g., Tailwind `sky-*`, `blue-*`, `amber-*`, `orange-*`, `teal-*`) must NEVER be used** — including for info banners, sync badges, or status cards.
+All portal UI colors **must** use the Tailwind tokens defined in `frontend/tailwind.config.js` and `frontend/src/index.css` — **never** invent raw hex codes like `#7C3AED` or `#6D28D9` (or Tailwind `violet-*` / `indigo-*` / `sky-*` / `blue-*` / `amber-*` / `orange-*` / `teal-*`).
 
-| Token | Hex / Value | Usage |
-|---|---|---|
-| **Purple Primary** | `#7C3AED` / `#6D28D9` / `#653F84` | Primary action buttons, active tabs/controls, focused states, brand accents |
-| **Purple Dark** | `#4C1D95` | Pressed buttons, deep brand emphasis |
-| **Purple Light / Tint** | `#F5F3FF` (Light) / `#2E1065` (Dark) | Subtle active chip tints, selected row highlights |
-| **Black & Slate** | `#09090B` / `#18181B` / `#27272A` | Dark surfaces, primary text, crisp high-contrast borders |
-| **White & Neutral** | `#FFFFFF` / `#F4F4F5` / `#E4E4E7` | Light surfaces, cards, subtle borders, secondary text |
-| **Alert — Rose** | `#E11D48` / `#BE123C` / `#FFE4E6` | Critical alerts, error badges, destructive actions, cancel buttons |
-| **Alert — Green** | `#16A34A` / `#15803D` / `#DCFCE7` | Success badges, active/running/completed indicators |
+The palette is strictly **Purple, Black, White, and Grayscale**, with **Rose** (destructive/critical alerts) and **Green** (active/success states) as the only permitted status exceptions. *(Game-domain exception: in the Drone Soccer arena, scoreboard, and match rosters, **Red Team** `#E11D48` vs **Blue Team** `#2563EB` are permitted solely as team identifiers while surrounding portal chrome remains SpacePoint purple/neutral.)*
+
+### Brand Purple Levels & Tailwind Mappings
+
+| Palette Name | Hex / HSL | Tailwind Token / Class | Usage |
+|---|---|---|---|
+| **Soft Periwinkle / Heliotrope** | `#A880FF` / `#A680FF` (`258 100% 75%`) | `bg-primary` / `text-primary` / `border-primary` / `heliotrope` / `space-accent` (`#A77DFF`) / `space-hover` (`#C0A0FF`) | Primary action buttons (paired with `text-primary-foreground` `#140D21`), active tabs, focus rings, accents |
+| **Velvet Orchid / Affair** | `#653F84` / `#643F83` | `affair` (`bg-affair`, `text-affair`) / `--sp-cta-bg` | Deep purple CTAs (white text), wireframe/hero buttons, live-tile ink |
+| **Midnight Violet** | `#2D203C` / `#231134` (`--sp-header-bg`) | Dark purple surface (`space-800` `#1A0F26`) | Dark surfaces, header/hero containers, dark cards |
+| **Snuff (Soft Lilac)** | `#D6C7E1` | `snuff` (`text-snuff`, `border-snuff`) | Subtle lilac borders, muted accents on dark surfaces |
+
+### Semantic Surfaces & Status Tokens (`frontend/src/index.css`)
+
+| Role | Light (`:root`) | Dark (`.dark`) | Tailwind Class |
+|---|---|---|---|
+| **Canvas Background** | `#F9F7FC` (`258 40% 98%`) | `#05030A` (`space-900`) | `bg-background` / `text-foreground` |
+| **Card / Surface** | `#FFFFFF` | `#1A0F26` (`space-800`) | `bg-card` / `text-card-foreground` |
+| **Secondary / Muted** | `#F1EEF7` (`258 40% 95%`) | `#261934` (`269 35% 15%`) | `bg-secondary` / `bg-muted` / `text-muted-foreground` |
+| **Borders & Inputs** | `#E4DFF0` (`258 35% 90%`) | `#2E203C` (`268 30% 18%`) | `border-border` / `border-input` |
+| **Alert — Rose** | `#E11D48` / `#BE123C` / `#FFE4E6` | `bg-destructive` / `text-rose-500` | Critical alerts, errors, destructive/cancel actions |
+| **Alert — Green** | `#16A34A` / `#15803D` / `#DCFCE7` | `text-green-600` / `bg-green-500/15` | Success badges, active/live/completed indicators |
 
 ---
 

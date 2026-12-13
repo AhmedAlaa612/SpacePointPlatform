@@ -71,7 +71,7 @@ function CgPlot({ c, ok }) { const S = 1.4, cx = 110, cy = 110, pt = (x, y) => [
 export default function Mechanical({ state, dispatch }) {
   const kit = state.kit, notify = useToasts(), B = state.bf || {};
   /* Betaflight setup in the Software phase (state.bf) and the Electrical motor test approve the propellers and the preflight */
-  const ctx = useMemo(() => ({ kit, motorTestOk: !!(B.motorsOk || state.elec?.completed?.test), propsOut: !!B.propsOut, bfBound: !!B.bound, bfFailsafe: !!B.fsTested }), [kit, B.motorsOk, B.propsOut, B.bound, B.fsTested, state.elec?.completed?.test]);
+  const ctx = useMemo(() => ({ kit, motorTestOk: !!(B.motorsOk || state.elec?.completed?.test || state.diy?.[kit]?.completed?.test), propsOut: !!B.propsOut, bfBound: !!B.bound, bfFailsafe: !!B.fsTested }), [kit, B.motorsOk, B.propsOut, B.bound, B.fsTested, state.elec?.completed?.test, state.diy]);
   const m = state.mech[kit] || null; const [tab, setTab] = useState("steps"); const [pane, setPane] = useState("center"); const [calOn, setCalOn] = useState(false); const [armReset, setArmReset] = useState(false); const view = useRef(null);
   useEffect(() => { if (!m) dispatch({ type: "mech", kit, m: mechFresh() }); }, [kit, m, dispatch]);
   const act = useCallback(a => { if (!m) return; const r = mechAct(m, a, ctx); r.msgs.forEach(x => notify(x.text, x.kind, x.kind === "err" ? 4600 : 3000));

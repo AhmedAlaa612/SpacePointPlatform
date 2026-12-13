@@ -9,7 +9,7 @@ export function mspFrame(cmd, payload = []) { const n = payload.length; let c = 
 export function liveSupport() { if (typeof navigator === "undefined" || !("serial" in navigator)) return "nobrowser";
   try { const fp = document.permissionsPolicy || document.featurePolicy; if (fp && fp.allowsFeature && !fp.allowsFeature("serial")) return "blocked"; } catch (e) {} return "ok"; }
 export const LIVE_MSG = { nobrowser: "This browser has no Web Serial. Use Chrome or Edge on a Windows, Mac, Linux or ChromeOS computer (not Safari, Firefox, iPad or phone).",
-  blocked: "The browser isn't letting this page open a USB port from where it is running (inside claude.ai). The demo source still works; for the real link, open this page from a SpacePoint web address or locally." };
+  blocked: "The browser blocked USB serial access on this page. Use Chrome or Edge over HTTPS (or localhost) and allow serial port permission; the demo source still works." };
 
 export class LiveLink {
   constructor() { Object.assign(this, { on: false, src: null, port: null, reader: null, att: null, motors: null, hz: 0, n: 0, t0: 0, fc: "", buf: [], text: "", yaw0: 0, log: [], inv: {}, msg: "", subs: new Set() });

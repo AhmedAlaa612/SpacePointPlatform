@@ -135,6 +135,9 @@ async def drone_match_socket(
         pass
     finally:
         unregister_local_socket(mid, websocket)
+        await publish_drone_match_event(
+            redis_client, mid, "peer_left", {"user_id": str(user.id)}, skip_ws=websocket
+        )
         for task in tasks:
             if not task.done():
                 task.cancel()

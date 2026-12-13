@@ -158,6 +158,8 @@ async def _engine():
         await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_program_opening_role ON program_openings (program_id, role_id) WHERE program_id IS NOT NULL;"))
         await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_program_opening_variation_role ON program_openings (variation_id, role_id) WHERE variation_id IS NOT NULL;"))
         await conn.execute(text("ALTER TABLE session_materials ADD COLUMN IF NOT EXISTS variation_id UUID REFERENCES program_variations(id) ON DELETE CASCADE;"))
+        await conn.execute(text("ALTER TABLE drone_soccer_matches ADD COLUMN IF NOT EXISTS title VARCHAR(120);"))
+        await conn.execute(text("ALTER TABLE drone_soccer_matches ADD COLUMN IF NOT EXISTS max_per_side INTEGER NOT NULL DEFAULT 3;"))
         await conn.execute(text("ALTER TABLE session_materials DROP CONSTRAINT IF EXISTS ck_material_exactly_one_owner;"))
         await conn.execute(text(
             "ALTER TABLE session_materials ADD CONSTRAINT ck_material_exactly_one_owner CHECK ("

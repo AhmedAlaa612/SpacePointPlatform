@@ -1,7 +1,29 @@
 import axios, { type InternalAxiosRequestConfig } from "axios";
 import type { AuthTokens } from "@/types/shared";
 
-export const apiBaseUrl: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+const configuredApiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+const isLocalTarget =
+  !configuredApiUrl || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configuredApiUrl);
+const isRemoteBrowserHost =
+  import.meta.env.DEV &&
+  typeof window !== "undefined" &&
+  !["localhost", "127.0.0.1"].includes(window.location.hostname);
+
+export const apiBaseUrl: string =
+  isRemoteBrowserHost && isLocalTarget ? "/__api" : configuredApiUrl || "http://localhost:8000";
+
+export function toWsBaseUrl(base: string = apiBaseUrl): string {
+  const trimmed = base.replace(/\/$/, "");
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed.replace(/^http/i, "ws");
+  }
+  if (typeof window !== "undefined") {
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${window.location.host}${trimmed.startsWith("/") ? trimmed : `/${trimmed}`}`;
+  }
+  return `ws://localhost:8000${trimmed}`;
+}
+
 const baseURL = apiBaseUrl;
 
 export const api = axios.create({ baseURL });

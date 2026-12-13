@@ -1,4 +1,4 @@
-import { api, apiBaseUrl, tokens } from "./client";
+import { api, toWsBaseUrl, tokens } from "./client";
 
 export type DroneMatchMode = "team_vs_team" | "individual_pickup";
 export type DroneMatchStatus = "lobby" | "live" | "over";
@@ -19,8 +19,11 @@ export interface DroneMatchPlayer {
 export interface DroneMatchOut {
   id: string;
   cohort_id: string;
+  created_by: string | null;
   join_code: string;
   mode: DroneMatchMode;
+  title: string | null;
+  max_per_side: number;
   status: DroneMatchStatus;
   duration_s: number;
   score_a: number;
@@ -28,15 +31,67 @@ export interface DroneMatchOut {
   started_at: string | null;
   ended_at: string | null;
   created_at: string;
+  can_manage: boolean;
   players: DroneMatchPlayer[];
+}
+
+export interface DroneMatchStandingRowOut {
+  rank: number;
+  user_id: string;
+  callsign: string;
+  matches_played: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  goals_for: number;
+  goals_against: number;
+  points: number;
+}
+
+export interface DroneMatchStandingsOut {
+  cohort_id: string;
+  running_matches: number;
+  completed_matches: number;
+  points_win: number;
+  points_draw: number;
+  points_loss: number;
+  standings: DroneMatchStandingRowOut[];
+}
+
+export interface StudentMatchCohortOut {
+  id: string;
+  name: string;
+  program_name: string | null;
+}
+
+export interface StudentDroneMatchesOverviewOut {
+  cohorts: StudentMatchCohortOut[];
+  matches: DroneMatchOut[];
 }
 
 export async function createDroneMatchApi(body: {
   cohort_id: string;
   mode: DroneMatchMode;
   duration_s: number;
+  title?: string;
+  max_per_side?: number;
 }): Promise<DroneMatchOut> {
   const { data } = await api.post<DroneMatchOut>("/missions/drone/matches", body);
+  return data;
+}
+
+export async function getStudentDroneMatchesOverviewApi(): Promise<StudentDroneMatchesOverviewOut> {
+  const { data } = await api.get<StudentDroneMatchesOverviewOut>("/missions/drone/matches/overview");
+  return data;
+}
+
+export async function getCohortDroneMatchStandingsApi(
+  cohortId: string,
+  params?: { points_win?: number; points_draw?: number; points_loss?: number },
+): Promise<DroneMatchStandingsOut> {
+  const { data } = await api.get<DroneMatchStandingsOut>(`/missions/drone/matches/cohort/${cohortId}/standings`, {
+    params,
+  });
   return data;
 }
 
@@ -85,6 +140,6 @@ export async function endDroneMatchApi(matchId: string): Promise<DroneMatchOut> 
 export function createDroneMatchWs(matchId: string): WebSocket | null {
   const token = tokens.access;
   if (!token) return null;
-  const wsUrl = `${apiBaseUrl.replace(/^http/, "ws")}/ws/drone-matches/${matchId}?token=${encodeURIComponent(token)}`;
+  const wsUrl = `${toWsBaseUrl()}/ws/drone-matches/${matchId}?token=${encodeURIComponent(token)}`;
   return new WebSocket(wsUrl);
 }

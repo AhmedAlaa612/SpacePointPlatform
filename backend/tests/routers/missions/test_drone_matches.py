@@ -204,3 +204,136 @@ async def test_drone_soccer_match_lifecycle_and_flight_log(db, client):
     body = run_state.json()
     assert body["substeps_done"]["flight_lab"]["soccer_mp"] is True
     assert any(log["mission_id_key"] == "soccer_mp" and log["score"] == 1 for log in body["flight_logs"])
+
+    # Staff overview endpoint returns cohorts and matches
+    staff_ov = await client.get("/missions/drone/matches/overview", headers=_headers(staff))
+    assert staff_ov.status_code == 200
+    staff_ov_data = staff_ov.json()
+    assert any(c["id"] == str(cohort.id) for c in staff_ov_data["cohorts"])
+    assert any(m["id"] == match_id for m in staff_ov_data["matches"])
+
+
+@pytest.mark.asyncio
+async def test_student_pickup_match_limits_goal_auth_and_standings(db, client):
+    cohort = await _cohort(db)
+    s1 = await _student(db, cohort_id=cohort.id, name="Ace One")
+    s2 = await _student(db, cohort_id=cohort.id, name="Ace Two")
+    s3 = await _student(db, cohort_id=cohort.id, name="Extra Pilot")
+    await db.commit()
+
+    # 1. Student creates a 1v1 individual_pickup match
+    create_res = await client.post(
+        "/missions/drone/matches",
+        headers=_headers(s1),
+        json={
+            "cohort_id": str(cohort.id),
+            "mode": "individual_pickup",
+            "duration_s": 120,
+            "max_per_side": 1,
+            "title": "1v1 Duel",
+        },
+    )
+    assert create_res.status_code == 201, create_res.text
+    created = create_res.json()
+    match_id = created["id"]
+    assert created["can_manage"] is True
+    assert created["max_per_side"] == 1
+    assert created["title"] == "1v1 Duel"
+
+    # Student cannot create a second active pickup match simultaneously in the same cohort
+    dup_res = await client.post(
+        "/missions/drone/matches",
+        headers=_headers(s1),
+        json={
+            "cohort_id": str(cohort.id),
+            "mode": "individual_pickup",
+            "duration_s": 120,
+            "max_per_side": 1,
+        },
+    )
+    assert dup_res.status_code == 409
+
+    # 2. Team capacity limit (max_per_side=1) is enforced
+    j1 = await client.post(
+        f"/missions/drone/matches/{match_id}/join",
+        headers=_headers(s1),
+        json={"side": "A", "role": "S", "callsign": "Ace One"},
+    )
+    assert j1.status_code == 200
+
+    j3_full = await client.post(
+        f"/missions/drone/matches/{match_id}/join",
+        headers=_headers(s3),
+        json={"side": "A", "role": "D", "callsign": "Extra Pilot"},
+    )
+    assert j3_full.status_code == 409
+
+    j2 = await client.post(
+        f"/missions/drone/matches/{match_id}/join",
+        headers=_headers(s2),
+        json={"side": "B", "role": "S", "callsign": "Ace Two"},
+    )
+    assert j2.status_code == 200
+
+    # Overview lists cohort and active match for student
+    ov = await client.get("/missions/drone/matches/overview", headers=_headers(s1))
+    assert ov.status_code == 200
+    ov_data = ov.json()
+    assert any(c["id"] == str(cohort.id) for c in ov_data["cohorts"])
+    assert any(m["id"] == match_id for m in ov_data["matches"])
+
+    # 3. Match creator starts match; only striker on matching side can score
+    st = await client.post(f"/missions/drone/matches/{match_id}/start", headers=_headers(s1))
+    assert st.status_code == 200
+    assert st.json()["status"] == "live"
+
+    wrong_side = await client.post(
+        f"/missions/drone/matches/{match_id}/goal",
+        headers=_headers(s2),
+        json={"side": "A"},
+    )
+    assert wrong_side.status_code == 403
+
+    outsider_goal = await client.post(
+        f"/missions/drone/matches/{match_id}/goal",
+        headers=_headers(s3),
+        json={"side": "A"},
+    )
+    assert outsider_goal.status_code in (403, 404)
+
+    for _ in range(2):
+        res_a = await client.post(
+            f"/missions/drone/matches/{match_id}/goal",
+            headers=_headers(s1),
+            json={"side": "A"},
+        )
+        assert res_a.status_code == 200
+    res_b = await client.post(
+        f"/missions/drone/matches/{match_id}/goal",
+        headers=_headers(s2),
+        json={"side": "B"},
+    )
+    assert res_b.status_code == 200
+
+    # 4. Creator ends match -> standings reflect 2-1 win for Ace One
+    end_res = await client.post(f"/missions/drone/matches/{match_id}/end", headers=_headers(s1))
+    assert end_res.status_code == 200
+    assert end_res.json()["status"] == "over"
+
+    stand_res = await client.get(
+        f"/missions/drone/matches/cohort/{cohort.id}/standings",
+        headers=_headers(s1),
+    )
+    assert stand_res.status_code == 200
+    rows = stand_res.json()["standings"]
+    assert len(rows) == 2
+    assert rows[0]["callsign"] == "Ace One"
+    assert rows[0]["rank"] == 1
+    assert rows[0]["wins"] == 1
+    assert rows[0]["goals_for"] == 2
+    assert rows[0]["goals_against"] == 1
+    assert rows[0]["points"] == 3
+    assert rows[1]["callsign"] == "Ace Two"
+    assert rows[1]["rank"] == 2
+    assert rows[1]["losses"] == 1
+    assert rows[1]["points"] == 0

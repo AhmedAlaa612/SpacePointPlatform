@@ -79,6 +79,7 @@ export function LearnShell() {
     : pathname.startsWith("/learn/checklists") ? "checklists"
     : pathname.startsWith("/learn/my-courses") ? "my-courses"
     : pathname.startsWith("/learn/games") ? "games"
+    : pathname.startsWith("/learn/drone-soccer") ? "drone-soccer"
     : pathname.startsWith("/learn/arcade") ? "arcade"
     : pathname.startsWith("/learn/rocket-lab") ? "rocket-lab"
     : pathname.startsWith("/learn/leaderboard") ? "leaderboard"

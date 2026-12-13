@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.missions.drone import DroneBenchRun, DroneFlightLog
@@ -51,8 +52,16 @@ async def ensure_drone_run(db: AsyncSession, *, attempt: MissionAttempt) -> Dron
         pcb_waived=False,
         points_earned=0,
     )
-    db.add(run)
-    await db.flush()
+    try:
+        async with db.begin_nested():
+            db.add(run)
+            await db.flush()
+    except IntegrityError:
+        run = (
+            await db.execute(select(DroneBenchRun).where(DroneBenchRun.attempt_id == attempt.id))
+        ).scalars().first()
+        if run is None:
+            raise
     return run
 
 
@@ -161,10 +170,15 @@ def evaluate_drone_state(
     lesson_keys = ("f00", "f01", "f02", "f03", "f04", "f05", "f06", "f07", "f08", "f09")
     soft_sub: dict[str, bool] = {}
     for lid in lesson_keys:
-        if not diy and lid in ("f00", "f08"):
+        if (not diy and lid in ("f00", "f08")) or (active_kit == "br" and lid == "f07"):
             soft_sub[lid] = True
         else:
-            soft_sub[lid] = bool(sv.get(lid) or passed.get(f"{active_kit}_{lid}") or (not diy and passed.get(lid)))
+            soft_sub[lid] = bool(
+                sv.get(lid)
+                or passed.get(f"{active_kit}_{lid}")
+                or passed.get(f"{active_kit}:{lid}")
+                or (not diy and passed.get(lid))
+            )
     if not diy:
         bf_ok = bool(
             sv.get("setup_io")

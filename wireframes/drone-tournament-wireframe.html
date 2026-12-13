@@ -1,0 +1,2130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SpacePoint — Drone Soccer Tournament &amp; Step 7 Arena Wireframe</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #F9F7FC;
+      --surface: #FFFFFF;
+      --surface-subtle: #FAFAFA;
+      --border: #E4DFF0;
+      --border-strong: #D4D4D8;
+      --text: #09090B;
+      --text-soft: #27272A;
+      --text-muted: #71717A;
+      --purple: #653F84;
+      --purple-hover: #2D203C;
+      --purple-light: #A680FF;
+      --purple-dark: #2D203C;
+      --purple-tint: #F1EEF7;
+      --purple-border: #D6C7E1;
+      --dark-bg: #05030A;
+      --dark-surface: #1A0F26;
+      --dark-border: #2D203C;
+      --green: #16A34A;
+      --green-dark: #15803D;
+      --green-bg: #DCFCE7;
+      --green-border: #BBF7D0;
+      --rose: #E11D48;
+      --rose-dark: #BE123C;
+      --rose-bg: #FFE4E6;
+      --rose-border: #FECDD3;
+      --radius: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Top Wireframe Switcher */
+    .wf-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--dark-bg);
+      color: #FFFFFF;
+      border-bottom: 1px solid var(--dark-border);
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .wf-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+    }
+
+    .wf-brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius);
+      background: var(--purple);
+      color: #FFFFFF;
+      display: grid;
+      place-items: center;
+    }
+
+    .wf-switch-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .wf-seg {
+      display: inline-flex;
+      background: var(--dark-surface);
+      border: 1px solid var(--dark-border);
+      border-radius: var(--radius);
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .wf-seg button {
+      border: 0;
+      background: transparent;
+      color: #A1A1AA;
+      padding: 7px 14px;
+      border-radius: var(--radius);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .wf-seg button[aria-pressed="true"] {
+      background: var(--purple);
+      color: #FFFFFF;
+    }
+
+    .wf-seg button:hover:not([aria-pressed="true"]) {
+      color: #FFFFFF;
+    }
+
+    /* Main Container */
+    .page-shell {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    /* Cohort Header + SubNavTabs */
+    .cohort-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    .cohort-title-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .eyebrow-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .h1-xl {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+    }
+
+    .h2-lg {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    .h3-md {
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .subnav-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+
+    .subnav-tab {
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 14px;
+      padding: 10px 14px;
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+      border-radius: var(--radius) var(--radius) 0 0;
+    }
+
+    .subnav-tab.active {
+      color: var(--purple);
+      border-bottom-color: var(--purple);
+    }
+
+    /* Buttons & Controls */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 38px;
+      padding: 0 14px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--bg);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-sm {
+      height: 32px;
+      padding: 0 11px;
+      font-size: 12px;
+    }
+
+    .btn-primary {
+      background: var(--purple);
+      border-color: var(--purple);
+      color: #FFFFFF;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--purple-hover);
+      border-color: var(--purple-hover);
+    }
+
+    .btn-dark {
+      background: var(--dark-bg);
+      border-color: var(--dark-bg);
+      color: #FFFFFF;
+    }
+
+    .btn-dark:hover:not(:disabled) {
+      background: var(--dark-surface);
+    }
+
+    .btn-green {
+      background: var(--green);
+      border-color: var(--green);
+      color: #FFFFFF;
+    }
+
+    .btn-green:hover:not(:disabled) {
+      background: var(--green-dark);
+      border-color: var(--green-dark);
+    }
+
+    .btn-rose {
+      background: var(--rose);
+      border-color: var(--rose);
+      color: #FFFFFF;
+    }
+
+    .btn-rose:hover:not(:disabled) {
+      background: var(--rose-dark);
+      border-color: var(--rose-dark);
+    }
+
+    .btn-rose-outline {
+      background: var(--rose-bg);
+      border-color: var(--rose-border);
+      color: var(--rose-dark);
+    }
+
+    .btn-rose-outline:hover:not(:disabled) {
+      background: var(--rose);
+      border-color: var(--rose);
+      color: #FFFFFF;
+    }
+
+    .input, .select {
+      height: 38px;
+      padding: 0 12px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .input-sm, .select-sm {
+      height: 32px;
+      padding: 0 10px;
+      font-size: 12px;
+    }
+
+    .input:focus, .select:focus {
+      outline: 2px solid var(--purple);
+      outline-offset: 1px;
+    }
+
+    /* Chips / Badges */
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius);
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-soft);
+      white-space: nowrap;
+    }
+
+    .chip-purple {
+      background: var(--purple-tint);
+      border-color: var(--purple-border);
+      color: var(--purple-dark);
+    }
+
+    .chip-green {
+      background: var(--green-bg);
+      border-color: var(--green-border);
+      color: var(--green-dark);
+    }
+
+    .chip-rose {
+      background: var(--rose-bg);
+      border-color: var(--rose-border);
+      color: var(--rose-dark);
+    }
+
+    .chip-dark {
+      background: var(--dark-bg);
+      border-color: var(--dark-bg);
+      color: #FFFFFF;
+    }
+
+    .code-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius);
+      background: var(--dark-bg);
+      color: #FFFFFF;
+      font-family: ui-monospace, "JetBrains Mono", monospace;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.1em;
+    }
+
+    /* Cards & Surface Layouts */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+
+    .section-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .row-between {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .row-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* Direct-on-background Form (no nested cards) */
+    .direct-form {
+      padding: 18px 0;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      align-items: end;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    /* Pool Grid */
+    .pool-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .pool-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      font-weight: 600;
+      font-size: 13px;
+    }
+
+    /* Ops Grid Layout */
+    .ops-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.9fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 1060px) {
+      .ops-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Match Cards */
+    .round-block {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .match-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+      gap: 12px;
+    }
+
+    .match-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .match-card.selected {
+      border-color: var(--purple);
+      box-shadow: 0 0 0 1px var(--purple);
+    }
+
+    .match-card.cancelled {
+      background: var(--surface-subtle);
+      opacity: 0.72;
+    }
+
+    .match-teams {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      gap: 10px;
+      align-items: center;
+      padding: 10px 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    .team-side {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .team-side.right {
+      text-align: right;
+    }
+
+    .team-name {
+      font-weight: 700;
+      font-size: 14px;
+    }
+
+    .team-score {
+      font-size: 22px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .vs-badge {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--text-muted);
+      padding: 3px 8px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    /* Live Console Hero */
+    .arena-hero {
+      background: var(--dark-bg);
+      color: #FFFFFF;
+      border-radius: var(--radius);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .arena-scoreboard {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      gap: 16px;
+      align-items: center;
+      text-align: center;
+      padding: 8px 0;
+    }
+
+    .arena-score-num {
+      font-size: 52px;
+      font-weight: 800;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .arena-clock {
+      font-size: 40px;
+      font-weight: 800;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .clock-bar {
+      width: 150px;
+      height: 8px;
+      background: var(--dark-border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      margin: 0 auto;
+    }
+
+    .clock-bar-fill {
+      height: 100%;
+      background: var(--purple);
+      border-radius: var(--radius);
+    }
+
+    .goal-pads {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .goal-pad {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--surface);
+    }
+
+    .roster-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    @media (max-width: 720px) {
+      .roster-grid, .goal-pads {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .roster-col {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .roster-col.purple {
+      border-top: 4px solid var(--purple);
+    }
+
+    .roster-col.rose {
+      border-top: 4px solid var(--rose);
+    }
+
+    .pilot-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+    }
+
+    table.sp-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    table.sp-table th {
+      text-align: left;
+      padding: 10px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+    }
+
+    table.sp-table td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+    }
+
+    table.sp-table tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .num-col {
+      text-align: right;
+    }
+
+    /* Student View — Step 7 Drone Soccer Arena */
+    .bench-steps {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+
+    .step-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 14px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-soft);
+      cursor: pointer;
+    }
+
+    .step-pill.done {
+      border-color: var(--green-border);
+      background: var(--green-bg);
+      color: var(--green-dark);
+    }
+
+    .step-pill.active {
+      border-color: var(--purple);
+      background: var(--purple);
+      color: #FFFFFF;
+    }
+
+    .step-num {
+      width: 22px;
+      height: 22px;
+      border-radius: var(--radius);
+      background: rgba(9, 9, 11, 0.08);
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .step-pill.active .step-num {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .student-arena-layout {
+      display: grid;
+      grid-template-columns: 310px minmax(0, 1fr) 340px;
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    @media (max-width: 1180px) {
+      .student-arena-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .mass-meter {
+      height: 10px;
+      border-radius: var(--radius);
+      background: var(--border);
+      overflow: hidden;
+    }
+
+    .mass-meter-fill {
+      height: 100%;
+      border-radius: var(--radius);
+    }
+
+    .sim-stage {
+      background: var(--dark-bg);
+      border-radius: var(--radius);
+      border: 1px solid var(--dark-border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 490px;
+      overflow: hidden;
+      color: #FFFFFF;
+    }
+
+    .sim-hud {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--dark-surface);
+      border-bottom: 1px solid var(--dark-border);
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sim-viewport {
+      flex: 1;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      position: relative;
+    }
+
+    .sim-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 16px;
+      background: var(--dark-surface);
+      border-top: 1px solid var(--dark-border);
+      font-size: 12px;
+      color: #D4D4D8;
+    }
+
+    .kbd {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: var(--radius);
+      border: 1px solid #3F3F46;
+      background: var(--dark-bg);
+      color: #FFFFFF;
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: var(--radius);
+      display: inline-block;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <!-- Wireframe Mode Switcher -->
+  <header class="wf-topbar">
+    <div class="wf-brand">
+      <div class="wf-brand-mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
+          <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+          <path d="M4 22h16"/>
+          <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+          <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+          <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+        </svg>
+      </div>
+      <span>SpacePoint Drone Soccer Tournament Wireframe</span>
+    </div>
+
+    <div class="wf-switch-group">
+      <div class="wf-seg" role="group" aria-label="Surface Switcher">
+        <button id="btnViewStaff" aria-pressed="true" onclick="setSurface('staff')">Ops &amp; Instructor View</button>
+        <button id="btnViewStudent" aria-pressed="false" onclick="setSurface('student')">Student Step 7 View</button>
+      </div>
+
+      <div id="roleSwitcherWrap" class="wf-seg" role="group" aria-label="Staff Role Preview">
+        <button id="roleOps" aria-pressed="true" onclick="setStaffRole('ops')">Ops</button>
+        <button id="roleInstructor" aria-pressed="false" onclick="setStaffRole('instructor')">Instructor</button>
+        <button id="roleJudge" aria-pressed="false" onclick="setStaffRole('judge')">Judge</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-shell">
+    <!-- ==================== OPS / INSTRUCTOR / JUDGE VIEW ==================== -->
+    <section id="staffView" class="section-stack">
+      <div class="cohort-head">
+        <div class="cohort-title-wrap">
+          <div class="eyebrow-row">
+            <span class="chip chip-purple" id="staffSurfaceBadge">LMS Authoring</span>
+            <span class="chip" id="staffRoleChip">Signed in as Ops</span>
+          </div>
+          <h1 class="h1-xl">Fall Drone Engineering Cohort</h1>
+        </div>
+
+        <div class="row-wrap">
+          <button class="btn" onclick="setSurface('student')">Preview Student Arena</button>
+        </div>
+      </div>
+
+      <!-- Cohort LMS Authoring SubNavTabs -->
+      <nav class="subnav-tabs" aria-label="Cohort LMS Authoring Tabs" id="staffSubNav">
+        <button class="subnav-tab">Checklist</button>
+        <button class="subnav-tab">Missions</button>
+        <button class="subnav-tab">Components</button>
+        <button class="subnav-tab">Hints</button>
+        <button class="subnav-tab">Submission Windows</button>
+        <button class="subnav-tab">Progress</button>
+        <button class="subnav-tab">Analysis</button>
+        <button class="subnav-tab active">Tournament</button>
+      </nav>
+
+      <!-- Tournament Header & Controls -->
+      <div class="row-between">
+        <div class="row-wrap">
+          <h2 class="h2-lg" id="tournTitle">Drone Soccer Cup</h2>
+          <span class="chip chip-purple" id="tournFormatChip">League</span>
+          <span class="chip chip-dark" id="tournModeChip">Virtual Drone Soccer</span>
+          <span class="chip tabular" id="tournDurChip">3 min matches</span>
+          <span class="chip chip-green" id="poolStatusChip">Pool Open</span>
+        </div>
+
+        <div class="row-wrap" id="staffToolbarActions">
+          <button class="btn" id="btnTogglePool" onclick="togglePoolLock()">Lock Pool</button>
+          <button class="btn btn-primary" id="btnToggleNewTourn" onclick="toggleNewTournamentForm()">New Tournament</button>
+        </div>
+      </div>
+
+      <!-- Direct-on-background New Tournament Form -->
+      <div id="newTournamentForm" class="direct-form hidden">
+        <div class="field">
+          <label for="ntName">Tournament Name</label>
+          <input id="ntName" class="input" value="Spring Drone Cup" />
+        </div>
+        <div class="field">
+          <label for="ntFormat">Format</label>
+          <select id="ntFormat" class="select">
+            <option value="league">League</option>
+            <option value="cup">Knockout Cup</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ntArena">Arena Mode</label>
+          <select id="ntArena" class="select">
+            <option value="virtual_drone_soccer">Virtual Drone Soccer</option>
+            <option value="physical">Physical Arena</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ntDuration">Match Duration</label>
+          <select id="ntDuration" class="select">
+            <option value="120">2 min</option>
+            <option value="180" selected>3 min</option>
+            <option value="300">5 min</option>
+          </select>
+        </div>
+        <div class="row-wrap">
+          <button class="btn btn-primary" onclick="applyNewTournament()">Create</button>
+          <button class="btn" onclick="toggleNewTournamentForm(false)">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Team Pool Card -->
+      <div class="card">
+        <div class="row-between">
+          <div class="row-wrap">
+            <h3 class="h3-md">Team Pool</h3>
+            <span class="chip tabular" id="poolCountChip">6 teams joined</span>
+          </div>
+
+          <div class="row-wrap" id="poolControls">
+            <select id="addPoolSelect" class="select select-sm">
+              <option value="">Add cohort team to pool</option>
+            </select>
+            <button class="btn btn-sm" onclick="addTeamToPool()">Add Team</button>
+            <button class="btn btn-sm btn-primary" onclick="generateNextRound()">Generate Next Round</button>
+          </div>
+        </div>
+
+        <div id="poolGrid" class="pool-grid"></div>
+      </div>
+
+      <!-- Main Split: Rounds/Standings on Left, Live Console & Pilot Roster on Right -->
+      <div class="ops-grid">
+        <div class="section-stack">
+          <!-- Round Fixtures -->
+          <div id="roundsContainer" class="section-stack"></div>
+
+          <!-- Direct-on-background Match Edit Panel -->
+          <div id="editMatchPanel" class="direct-form hidden">
+            <div class="field">
+              <label for="emTeamA">Purple Side (Team 1)</label>
+              <select id="emTeamA" class="select"></select>
+            </div>
+            <div class="field">
+              <label for="emTeamB">Crimson Side (Team 2)</label>
+              <select id="emTeamB" class="select"></select>
+            </div>
+            <div class="field">
+              <label for="emDuration">Duration (seconds)</label>
+              <select id="emDuration" class="select">
+                <option value="60">60 s</option>
+                <option value="120">120 s</option>
+                <option value="180">180 s</option>
+                <option value="300">300 s</option>
+              </select>
+            </div>
+            <div class="row-wrap">
+              <button class="btn btn-primary" onclick="saveMatchEdit()">Save Match</button>
+              <button class="btn" onclick="closeEditMatch()">Close</button>
+            </div>
+          </div>
+
+          <!-- League Standings Table -->
+          <div class="card">
+            <div class="row-between" style="margin-bottom: 14px;">
+              <h3 class="h3-md">Standings</h3>
+              <button class="btn btn-sm" onclick="alertSyncRubric()">Sync to Rubric</button>
+            </div>
+            <div class="table-wrap">
+              <table class="sp-table">
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>Team</th>
+                    <th class="num-col">P</th>
+                    <th class="num-col">W</th>
+                    <th class="num-col">D</th>
+                    <th class="num-col">L</th>
+                    <th class="num-col">GF</th>
+                    <th class="num-col">GA</th>
+                    <th class="num-col">GD</th>
+                    <th class="num-col">Pts</th>
+                  </tr>
+                </thead>
+                <tbody id="standingsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Match Console & Pilot Roster Control -->
+        <div class="section-stack" id="liveConsoleColumn">
+          <div id="liveConsoleCard" class="card section-stack"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STUDENT VIEW: STEP 7 DRONE SOCCER ARENA ==================== -->
+    <section id="studentView" class="section-stack hidden">
+      <div class="cohort-head">
+        <div class="cohort-title-wrap">
+          <div class="eyebrow-row">
+            <span class="chip chip-purple">Drone Bench</span>
+            <span class="chip">Fall Drone Engineering Cohort</span>
+            <span class="chip chip-green" id="studentTeamChip">Falcon Robotics</span>
+          </div>
+          <h1 class="h1-xl">Drone Soccer Arena</h1>
+        </div>
+
+        <div class="row-wrap">
+          <span class="chip tabular">420 pts</span>
+          <span class="chip tabular">6 of 7 Steps Confirmed</span>
+        </div>
+      </div>
+
+      <!-- 7-Step Horizontal Roadmap (Drone Soccer separated from Flight Lab) -->
+      <div class="bench-steps" role="navigation" aria-label="Drone Bench Steps">
+        <div class="step-pill done"><span class="step-num">1</span><span>Foundations</span></div>
+        <div class="step-pill done"><span class="step-num">2</span><span>Electrical</span></div>
+        <div class="step-pill done"><span class="step-num">3</span><span>PCB Design</span></div>
+        <div class="step-pill done"><span class="step-num">4</span><span>Mechanical</span></div>
+        <div class="step-pill done"><span class="step-num">5</span><span>Software</span></div>
+        <div class="step-pill done"><span class="step-num">6</span><span>Flight Lab</span></div>
+        <div class="step-pill active"><span class="step-num">7</span><span>Drone Soccer Arena</span></div>
+      </div>
+
+      <!-- Tournament Pool & Assigned Match Strip -->
+      <div class="card row-between" id="studentTournamentBanner"></div>
+
+      <!-- 3-Column Arena Workspace -->
+      <div class="student-arena-layout">
+        <!-- Left: Drone Design & Solo Practice -->
+        <div class="card section-stack">
+          <div class="row-between">
+            <h3 class="h3-md">Soccer Drone</h3>
+            <span id="stuLegalChip" class="chip chip-green">LEGAL</span>
+          </div>
+
+          <div class="field">
+            <label for="stuCage">Ball Cage</label>
+            <select id="stuCage" class="select" onchange="updateStudentDroneSpec()">
+              <option value="cf">Carbon-fibre 20 cm (24 g)</option>
+              <option value="pc">Polycarbonate 20 cm (34 g)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="stuMotor">Motors (x4)</label>
+            <select id="stuMotor" class="select" onchange="updateStudentDroneSpec()">
+              <option value="1103">1103 11000KV 2S (15.2 g)</option>
+              <option value="1104" selected>1104 7500KV 2S (19.2 g)</option>
+              <option value="1204">1204 5000KV 3S (25.6 g)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="stuBat">Battery Pack</label>
+            <select id="stuBat" class="select" onchange="updateStudentDroneSpec()">
+              <option value="2s300">2S 300 mAh (19 g)</option>
+              <option value="2s450" selected>2S 450 mAh (28 g)</option>
+              <option value="3s450">3S 450 mAh (40 g)</option>
+            </select>
+          </div>
+
+          <div class="section-stack" style="gap: 8px;">
+            <div class="row-between">
+              <span style="font-size: 13px; font-weight: 600;">All-Up Mass</span>
+              <span id="stuMassVal" class="tabular" style="font-weight: 800;">97 g / 110 g</span>
+            </div>
+            <div class="mass-meter">
+              <div id="stuMassFill" class="mass-meter-fill" style="width: 88%; background: var(--green);"></div>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="sp-table">
+              <tbody id="stuSpecBody"></tbody>
+            </table>
+          </div>
+
+          <div class="section-stack" style="gap: 8px;">
+            <h3 class="h3-md">Solo Practice</h3>
+            <div class="row-wrap">
+              <button class="btn btn-sm" style="flex: 1;" onclick="setPracticeMode('striker')">Striker Practice</button>
+              <button class="btn btn-sm" style="flex: 1;" onclick="setPracticeMode('defenders')">Beat Defenders</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center: Flat 3D Arena Preview -->
+        <div class="sim-stage">
+          <div class="sim-hud" id="simHud"></div>
+
+          <div class="sim-viewport">
+            <svg id="arenaSvg" viewBox="0 0 680 390" width="100%" height="100%" role="img" aria-label="Drone Soccer Arena">
+              <rect x="20" y="20" width="640" height="350" rx="10" fill="#1A0F26" stroke="#2D203C" stroke-width="2"/>
+              <rect x="20" y="20" width="320" height="350" rx="10" fill="#A680FF" fill-opacity="0.10"/>
+              <rect x="340" y="20" width="320" height="350" rx="10" fill="#E11D48" fill-opacity="0.10"/>
+              <line x1="340" y1="20" x2="340" y2="370" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="8 6"/>
+
+              <!-- Purple Goal Ring -->
+              <circle cx="88" cy="195" r="46" fill="none" stroke="#A680FF" stroke-width="6"/>
+              <text x="88" y="262" text-anchor="middle" fill="#D6C7E1" font-size="11" font-weight="700" font-family="Inter, sans-serif">PURPLE RING</text>
+
+              <!-- Crimson Goal Ring -->
+              <circle cx="592" cy="195" r="46" fill="none" stroke="#E11D48" stroke-width="6"/>
+              <text x="592" y="262" text-anchor="middle" fill="#FECDD3" font-size="11" font-weight="700" font-family="Inter, sans-serif">CRIMSON RING</text>
+
+              <!-- Drones rendered by JS -->
+              <g id="arenaDronesLayer"></g>
+            </svg>
+          </div>
+
+          <div class="sim-footer">
+            <div class="row-wrap">
+              <span><span class="kbd">T</span> Take off</span>
+              <span><span class="kbd">Arrows</span> Move</span>
+              <span><span class="kbd">W</span> <span class="kbd">S</span> Altitude</span>
+              <span><span class="kbd">A</span> <span class="kbd">D</span> Yaw</span>
+              <span><span class="kbd">L</span> Land</span>
+            </div>
+            <span id="simStatusLabel" class="chip chip-green">Strike Ready</span>
+          </div>
+        </div>
+
+        <!-- Right: Tournament Match Lobby & Live Roster -->
+        <div class="card section-stack" id="studentLobbyCard"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /* =========================================================================
+       Shared In-Memory Tournament + Live Match State (Wireframe Interactive Demo)
+       ========================================================================= */
+    const ALL_COHORT_TEAMS = [
+      { id: "t1", name: "Falcon Robotics" },
+      { id: "t2", name: "Orbit Nine" },
+      { id: "t3", name: "Apex Flyers" },
+      { id: "t4", name: "Nova Quad" },
+      { id: "t5", name: "Vega Squad" },
+      { id: "t6", name: "Zenith Aero" },
+      { id: "t7", name: "Atlas Drones" },
+      { id: "t8", name: "Kestrel Lab" }
+    ];
+
+    const state = {
+      surface: "staff",
+      staffRole: "ops",
+      studentTeamId: "t1",
+      studentUserId: "p1",
+      studentCallsign: "Sara-01",
+      studentJoinedMatchId: "m1",
+      practiceMode: null,
+      showNewTourn: false,
+      editingMatchId: null,
+      tournament: {
+        id: "trn-1",
+        name: "Drone Soccer Cup",
+        format: "league",
+        arenaMode: "virtual_drone_soccer",
+        durationSeconds: 180,
+        poolLocked: false,
+        poolTeamIds: ["t1", "t2", "t3", "t4", "t5", "t6"]
+      },
+      selectedMatchId: "m1",
+      matches: [
+        {
+          id: "m1",
+          roundNumber: 1,
+          roundLabel: "Round 1",
+          teamAId: "t1",
+          teamBId: "t2",
+          scoreA: 2,
+          scoreB: 1,
+          status: "live", // draft | lobby | live | paused | completed | cancelled
+          joinCode: "SP74KT",
+          durationSeconds: 180,
+          remainingSeconds: 102,
+          pilots: [
+            { id: "p1", callsign: "Sara-01", teamId: "t1", side: "A", role: "S", mass: 97, legal: true, isYou: true },
+            { id: "p2", callsign: "Omar-K", teamId: "t1", side: "A", role: "D", mass: 104, legal: true, isYou: false },
+            { id: "p3", callsign: "Lina-V", teamId: "t2", side: "B", role: "S", mass: 99, legal: true, isYou: false },
+            { id: "p4", callsign: "Zayd-R", teamId: "t2", side: "B", role: "D", mass: 114, legal: false, isYou: false }
+          ]
+        },
+        {
+          id: "m2",
+          roundNumber: 1,
+          roundLabel: "Round 1",
+          teamAId: "t3",
+          teamBId: "t4",
+          scoreA: 0,
+          scoreB: 0,
+          status: "lobby",
+          joinCode: "DR92MX",
+          durationSeconds: 180,
+          remainingSeconds: 180,
+          pilots: [
+            { id: "p5", callsign: "Tariq-A", teamId: "t3", side: "A", role: "S", mass: 96, legal: true, isYou: false },
+            { id: "p6", callsign: "Huda-N", teamId: "t4", side: "B", role: "S", mass: 102, legal: true, isYou: false }
+          ]
+        },
+        {
+          id: "m3",
+          roundNumber: 1,
+          roundLabel: "Round 1",
+          teamAId: "t5",
+          teamBId: "t6",
+          scoreA: 3,
+          scoreB: 2,
+          status: "completed",
+          joinCode: "VG41QP",
+          durationSeconds: 180,
+          remainingSeconds: 0,
+          pilots: []
+        },
+        {
+          id: "m4",
+          roundNumber: 2,
+          roundLabel: "Round 2",
+          teamAId: "t1",
+          teamBId: "t3",
+          scoreA: 0,
+          scoreB: 0,
+          status: "draft",
+          joinCode: null,
+          durationSeconds: 180,
+          remainingSeconds: 180,
+          pilots: []
+        },
+        {
+          id: "m5",
+          roundNumber: 2,
+          roundLabel: "Round 2",
+          teamAId: "t2",
+          teamBId: "t5",
+          scoreA: 0,
+          scoreB: 0,
+          status: "draft",
+          joinCode: null,
+          durationSeconds: 180,
+          remainingSeconds: 180,
+          pilots: []
+        }
+      ]
+    };
+
+    const teamName = (id) => ALL_COHORT_TEAMS.find((t) => t.id === id)?.name || "TBD";
+
+    const fmtClock = (s) => {
+      const n = Math.max(0, Math.floor(s));
+      const m = Math.floor(n / 60);
+      const sec = n % 60;
+      return String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
+    };
+
+    const randomCode = () => {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      let out = "";
+      for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      return out;
+    };
+
+    /* Live timer tick for any active match */
+    setInterval(() => {
+      let changed = false;
+      for (const m of state.matches) {
+        if (m.status === "live" && m.remainingSeconds > 0) {
+          m.remainingSeconds -= 1;
+          changed = true;
+          if (m.remainingSeconds === 0) {
+            m.status = "completed";
+          }
+        }
+      }
+      if (changed) render();
+    }, 1000);
+
+    /* Surface & Role Switchers */
+    function setSurface(surface) {
+      state.surface = surface;
+      document.getElementById("btnViewStaff").setAttribute("aria-pressed", String(surface === "staff"));
+      document.getElementById("btnViewStudent").setAttribute("aria-pressed", String(surface === "student"));
+      document.getElementById("staffView").classList.toggle("hidden", surface !== "staff");
+      document.getElementById("studentView").classList.toggle("hidden", surface !== "student");
+      document.getElementById("roleSwitcherWrap").classList.toggle("hidden", surface !== "staff");
+      render();
+    }
+
+    function setStaffRole(role) {
+      state.staffRole = role;
+      ["ops", "instructor", "judge"].forEach((r) => {
+        const el = document.getElementById("role" + r.charAt(0).toUpperCase() + r.slice(1));
+        el.setAttribute("aria-pressed", String(r === role));
+      });
+      render();
+    }
+
+    /* Tournament & Pool Actions */
+    function toggleNewTournamentForm(force) {
+      state.showNewTourn = force !== undefined ? force : !state.showNewTourn;
+      render();
+    }
+
+    function applyNewTournament() {
+      const name = document.getElementById("ntName").value.trim();
+      const format = document.getElementById("ntFormat").value;
+      const arenaMode = document.getElementById("ntArena").value;
+      const durationSeconds = Number(document.getElementById("ntDuration").value);
+      if (name) state.tournament.name = name;
+      state.tournament.format = format;
+      state.tournament.arenaMode = arenaMode;
+      state.tournament.durationSeconds = durationSeconds;
+      state.showNewTourn = false;
+      render();
+    }
+
+    function togglePoolLock() {
+      state.tournament.poolLocked = !state.tournament.poolLocked;
+      render();
+    }
+
+    function addTeamToPool() {
+      const sel = document.getElementById("addPoolSelect");
+      const tid = sel.value;
+      if (!tid || state.tournament.poolTeamIds.includes(tid)) return;
+      state.tournament.poolTeamIds.push(tid);
+      render();
+    }
+
+    function removeTeamFromPool(tid) {
+      if (state.tournament.poolLocked) return;
+      state.tournament.poolTeamIds = state.tournament.poolTeamIds.filter((x) => x !== tid);
+      render();
+    }
+
+    function generateNextRound() {
+      const pool = [...state.tournament.poolTeamIds];
+      if (pool.length < 2) return;
+      const maxRound = state.matches.reduce((acc, m) => Math.max(acc, m.roundNumber), 0);
+      const nextRound = maxRound + 1;
+      for (let i = 0; i + 1 < pool.length; i += 2) {
+        const idx = (i + nextRound) % pool.length;
+        const idx2 = (i + 1 + nextRound) % pool.length;
+        const teamAId = pool[idx];
+        const teamBId = pool[idx2 === idx ? (idx + 1) % pool.length : idx2];
+        state.matches.push({
+          id: "m" + (state.matches.length + 1),
+          roundNumber: nextRound,
+          roundLabel: "Round " + nextRound,
+          teamAId,
+          teamBId,
+          scoreA: 0,
+          scoreB: 0,
+          status: "draft",
+          joinCode: null,
+          durationSeconds: state.tournament.durationSeconds,
+          remainingSeconds: state.tournament.durationSeconds,
+          pilots: []
+        });
+      }
+      render();
+    }
+
+    /* Match Lifecycle Actions */
+    function selectMatch(id) {
+      state.selectedMatchId = id;
+      render();
+    }
+
+    function confirmMatchLobby(id) {
+      const m = state.matches.find((x) => x.id === id);
+      if (!m) return;
+      m.status = "lobby";
+      if (!m.joinCode) m.joinCode = randomCode();
+      state.selectedMatchId = id;
+      render();
+    }
+
+    function confirmRound(roundNum) {
+      for (const m of state.matches) {
+        if (m.roundNumber === roundNum && m.status === "draft") {
+          m.status = "lobby";
+          if (!m.joinCode) m.joinCode = randomCode();
+        }
+      }
+      render();
+    }
+
+    function cancelMatch(id) {
+      const m = state.matches.find((x) => x.id === id);
+      if (!m) return;
+      m.status = "cancelled";
+      render();
+    }
+
+    function openEditMatch(id) {
+      state.editingMatchId = id;
+      render();
+    }
+
+    function closeEditMatch() {
+      state.editingMatchId = null;
+      render();
+    }
+
+    function saveMatchEdit() {
+      const m = state.matches.find((x) => x.id === state.editingMatchId);
+      if (!m) return;
+      const a = document.getElementById("emTeamA").value;
+      const b = document.getElementById("emTeamB").value;
+      const dur = Number(document.getElementById("emDuration").value);
+      if (a && b && a !== b) {
+        m.teamAId = a;
+        m.teamBId = b;
+      }
+      m.durationSeconds = dur;
+      if (m.status === "draft" || m.status === "lobby") {
+        m.remainingSeconds = dur;
+      }
+      state.editingMatchId = null;
+      render();
+    }
+
+    function startMatch(id) {
+      const m = state.matches.find((x) => x.id === id);
+      if (!m) return;
+      if (!m.joinCode) m.joinCode = randomCode();
+      m.status = "live";
+      state.selectedMatchId = id;
+      render();
+    }
+
+    function pauseMatch(id) {
+      const m = state.matches.find((x) => x.id === id);
+      if (!m) return;
+      m.status = "paused";
+      render();
+    }
+
+    function addExtraTime(id, sec) {
+      const m = state.matches.find((x) => x.id === id);
+      if (!m) return;
+      m.durationSeconds += sec;
+      m.remainingSeconds += sec;
+      render();
+    }
+
+    function goalAction(id, side, delta) {
+      const m = state.matches.find((x) => x.id === id);
+      if (!m) return;
+      if (side === "A") m.scoreA = Math.max(0, m.scoreA + delta);
+      else m.scoreB = Math.max(0, m.scoreB + delta);
+      render();
+    }
+
+    function endMatch(id) {
+      const m = state.matches.find((x) => x.id === id);
+      if (!m) return;
+      m.status = "completed";
+      m.remainingSeconds = 0;
+      render();
+    }
+
+    /* Pilot Team & Role Overrides (Ops / Instructor / Judge) */
+    function togglePilotRole(matchId, pilotId) {
+      const m = state.matches.find((x) => x.id === matchId);
+      if (!m) return;
+      const p = m.pilots.find((x) => x.id === pilotId);
+      if (!p) return;
+      p.role = p.role === "S" ? "D" : "S";
+      render();
+    }
+
+    function swapPilotSide(matchId, pilotId) {
+      const m = state.matches.find((x) => x.id === matchId);
+      if (!m) return;
+      const p = m.pilots.find((x) => x.id === pilotId);
+      if (!p) return;
+      p.side = p.side === "A" ? "B" : "A";
+      render();
+    }
+
+    function removePilot(matchId, pilotId) {
+      const m = state.matches.find((x) => x.id === matchId);
+      if (!m) return;
+      m.pilots = m.pilots.filter((x) => x.id !== pilotId);
+      if (pilotId === state.studentUserId && state.studentJoinedMatchId === matchId) {
+        state.studentJoinedMatchId = null;
+      }
+      render();
+    }
+
+    /* Student Actions */
+    function toggleStudentPool() {
+      const tid = state.studentTeamId;
+      if (state.tournament.poolLocked) return;
+      if (state.tournament.poolTeamIds.includes(tid)) {
+        state.tournament.poolTeamIds = state.tournament.poolTeamIds.filter((x) => x !== tid);
+      } else {
+        state.tournament.poolTeamIds.push(tid);
+      }
+      render();
+    }
+
+    function joinMatchByCode(codeOverride) {
+      const input = document.getElementById("stuJoinCodeInput");
+      const code = (codeOverride || (input ? input.value : "")).trim().toUpperCase();
+      const m = state.matches.find((x) => x.joinCode === code && x.status !== "cancelled" && x.status !== "completed");
+      if (!m) return;
+      state.practiceMode = null;
+      state.studentJoinedMatchId = m.id;
+      const side = m.teamBId === state.studentTeamId ? "B" : "A";
+      const existing = m.pilots.find((x) => x.id === state.studentUserId);
+      const mass = calcStudentMass();
+      if (!existing) {
+        m.pilots.unshift({
+          id: state.studentUserId,
+          callsign: state.studentCallsign,
+          teamId: state.studentTeamId,
+          side,
+          role: "S",
+          mass,
+          legal: mass <= 110,
+          isYou: true
+        });
+      }
+      render();
+    }
+
+    function leaveStudentMatch() {
+      const m = state.matches.find((x) => x.id === state.studentJoinedMatchId);
+      if (m) {
+        m.pilots = m.pilots.filter((x) => x.id !== state.studentUserId);
+      }
+      state.studentJoinedMatchId = null;
+      render();
+    }
+
+    function setStudentRole(role) {
+      const m = state.matches.find((x) => x.id === state.studentJoinedMatchId);
+      if (!m) return;
+      const p = m.pilots.find((x) => x.id === state.studentUserId);
+      if (p) p.role = role;
+      render();
+    }
+
+    function updateStudentCallsign(val) {
+      state.studentCallsign = val.slice(0, 24);
+      const m = state.matches.find((x) => x.id === state.studentJoinedMatchId);
+      if (m) {
+        const p = m.pilots.find((x) => x.id === state.studentUserId);
+        if (p) p.callsign = state.studentCallsign || "Pilot";
+      }
+      render();
+    }
+
+    function calcStudentMass() {
+      const cageG = document.getElementById("stuCage")?.value === "pc" ? 34 : 24;
+      const motorV = document.getElementById("stuMotor")?.value || "1104";
+      const motorG = motorV === "1103" ? 15.2 : motorV === "1204" ? 25.6 : 19.2;
+      const batV = document.getElementById("stuBat")?.value || "2s450";
+      const batG = batV === "2s300" ? 19 : batV === "3s450" ? 40 : 28;
+      return Math.round(cageG + motorG + batG + 16);
+    }
+
+    function updateStudentDroneSpec() {
+      const mass = calcStudentMass();
+      const legal = mass <= 110;
+      const m = state.matches.find((x) => x.id === state.studentJoinedMatchId);
+      if (m) {
+        const p = m.pilots.find((x) => x.id === state.studentUserId);
+        if (p) {
+          p.mass = mass;
+          p.legal = legal;
+        }
+      }
+      render();
+    }
+
+    function setPracticeMode(mode) {
+      state.practiceMode = state.practiceMode === mode ? null : mode;
+      render();
+    }
+
+    function alertSyncRubric() {
+      // Visual wireframe feedback via subtle DOM status update
+      render();
+    }
+
+    /* Standings Computation */
+    function computeStandings() {
+      const rows = new Map();
+      for (const tid of state.tournament.poolTeamIds) {
+        rows.set(tid, { teamId: tid, name: teamName(tid), p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0 });
+      }
+      for (const m of state.matches) {
+        if (m.status !== "completed") continue;
+        const a = rows.get(m.teamAId);
+        const b = rows.get(m.teamBId);
+        if (a) {
+          a.p += 1; a.gf += m.scoreA; a.ga += m.scoreB;
+          if (m.scoreA > m.scoreB) { a.w += 1; a.pts += 3; }
+          else if (m.scoreA === m.scoreB) { a.d += 1; a.pts += 1; }
+          else { a.l += 1; }
+        }
+        if (b) {
+          b.p += 1; b.gf += m.scoreB; b.ga += m.scoreA;
+          if (m.scoreB > m.scoreA) { b.w += 1; b.pts += 3; }
+          else if (m.scoreB === m.scoreA) { b.d += 1; b.pts += 1; }
+          else { b.l += 1; }
+        }
+      }
+      return [...rows.values()].sort((x, y) => (y.pts - x.pts) || ((y.gf - y.ga) - (x.gf - x.ga)) || (y.gf - x.gf));
+    }
+
+    function statusChipHtml(status) {
+      if (status === "live") return '<span class="chip chip-green"><span class="status-dot" style="background: var(--green);"></span>LIVE</span>';
+      if (status === "paused") return '<span class="chip chip-purple">PAUSED</span>';
+      if (status === "lobby") return '<span class="chip chip-purple">LOBBY READY</span>';
+      if (status === "completed") return '<span class="chip chip-dark">FINAL</span>';
+      if (status === "cancelled") return '<span class="chip chip-rose">CANCELLED</span>';
+      return '<span class="chip">DRAFT</span>';
+    }
+
+    /* =========================================================================
+       Render
+       ========================================================================= */
+    function render() {
+      renderStaff();
+      renderStudent();
+    }
+
+    function renderStaff() {
+      const role = state.staffRole;
+      const isJudge = role === "judge";
+      document.getElementById("staffSurfaceBadge").textContent = isJudge ? "Judge Arena" : "LMS Authoring";
+      document.getElementById("staffRoleChip").textContent =
+        role === "ops" ? "Signed in as Ops" : role === "instructor" ? "Signed in as Instructor" : "Signed in as Judge";
+
+      document.getElementById("staffSubNav").classList.toggle("hidden", isJudge);
+      document.getElementById("staffToolbarActions").classList.toggle("hidden", isJudge);
+      document.getElementById("poolControls").classList.toggle("hidden", isJudge);
+      document.getElementById("newTournamentForm").classList.toggle("hidden", isJudge || !state.showNewTourn);
+
+      document.getElementById("tournTitle").textContent = state.tournament.name;
+      document.getElementById("tournFormatChip").textContent = state.tournament.format === "cup" ? "Knockout Cup" : "League";
+      document.getElementById("tournModeChip").textContent =
+        state.tournament.arenaMode === "virtual_drone_soccer" ? "Virtual Drone Soccer" : "Physical Arena";
+      document.getElementById("tournDurChip").textContent = Math.round(state.tournament.durationSeconds / 60) + " min matches";
+
+      const poolChip = document.getElementById("poolStatusChip");
+      poolChip.textContent = state.tournament.poolLocked ? "Pool Locked" : "Pool Open";
+      poolChip.className = "chip " + (state.tournament.poolLocked ? "chip-dark" : "chip-green");
+      document.getElementById("btnTogglePool").textContent = state.tournament.poolLocked ? "Reopen Pool" : "Lock Pool";
+
+      // Pool grid & add select
+      document.getElementById("poolCountChip").textContent = state.tournament.poolTeamIds.length + " teams joined";
+      const poolGrid = document.getElementById("poolGrid");
+      poolGrid.innerHTML = state.tournament.poolTeamIds.map((tid) => `
+        <div class="pool-pill">
+          <span>${teamName(tid)}</span>
+          ${!isJudge && !state.tournament.poolLocked ? `<button class="btn btn-sm" onclick="removeTeamFromPool('${tid}')">Remove</button>` : ""}
+        </div>
+      `).join("");
+
+      const addSel = document.getElementById("addPoolSelect");
+      const available = ALL_COHORT_TEAMS.filter((t) => !state.tournament.poolTeamIds.includes(t.id));
+      addSel.innerHTML = '<option value="">Add cohort team to pool</option>' + available.map((t) => `<option value="${t.id}">${t.name}</option>`).join("");
+
+      // Group matches by round
+      const rounds = new Map();
+      for (const m of state.matches) {
+        if (!rounds.has(m.roundNumber)) rounds.set(m.roundNumber, []);
+        rounds.get(m.roundNumber).push(m);
+      }
+
+      const roundsContainer = document.getElementById("roundsContainer");
+      roundsContainer.innerHTML = [...rounds.entries()].map(([rNum, list]) => {
+        const hasDrafts = list.some((m) => m.status === "draft");
+        return `
+          <div class="round-block">
+            <div class="row-between">
+              <div class="row-wrap">
+                <h3 class="h3-md">Round ${rNum}</h3>
+                <span class="chip tabular">${list.length} matches</span>
+              </div>
+              ${hasDrafts && !isJudge ? `<button class="btn btn-sm btn-primary" onclick="confirmRound(${rNum})">Confirm Round ${rNum} &amp; Open Lobbies</button>` : ""}
+            </div>
+            <div class="match-list">
+              ${list.map((m) => {
+                const selected = m.id === state.selectedMatchId;
+                const cancelled = m.status === "cancelled";
+                const canControl = m.status !== "cancelled";
+                return `
+                  <div class="match-card ${selected ? "selected" : ""} ${cancelled ? "cancelled" : ""}">
+                    <div class="row-between">
+                      ${statusChipHtml(m.status)}
+                      <div class="row-wrap">
+                        ${m.joinCode ? `<span class="code-pill">${m.joinCode}</span>` : `<span class="chip">Unconfirmed</span>`}
+                        <span class="chip tabular">${fmtClock(m.remainingSeconds)}</span>
+                      </div>
+                    </div>
+
+                    <div class="match-teams">
+                      <div class="team-side">
+                        <span style="font-size: 11px; font-weight: 700; color: var(--purple);">PURPLE</span>
+                        <span class="team-name">${teamName(m.teamAId)}</span>
+                        <span class="team-score">${m.scoreA}</span>
+                      </div>
+                      <span class="vs-badge">VS</span>
+                      <div class="team-side right">
+                        <span style="font-size: 11px; font-weight: 700; color: var(--rose);">CRIMSON</span>
+                        <span class="team-name">${teamName(m.teamBId)}</span>
+                        <span class="team-score">${m.scoreB}</span>
+                      </div>
+                    </div>
+
+                    <div class="row-between">
+                      <span class="chip tabular">${m.pilots.length} pilots connected</span>
+                      <div class="row-wrap">
+                        ${m.status === "draft" ? `
+                          ${!isJudge ? `<button class="btn btn-sm btn-primary" onclick="confirmMatchLobby('${m.id}')">Confirm</button>` : ""}
+                          <button class="btn btn-sm" onclick="openEditMatch('${m.id}')">Edit</button>
+                          <button class="btn btn-sm btn-rose-outline" onclick="cancelMatch('${m.id}')">Cancel</button>
+                        ` : m.status === "lobby" ? `
+                          <button class="btn btn-sm btn-green" onclick="startMatch('${m.id}')">Start</button>
+                          <button class="btn btn-sm" onclick="selectMatch('${m.id}')">Console</button>
+                          <button class="btn btn-sm" onclick="openEditMatch('${m.id}')">Edit</button>
+                          <button class="btn btn-sm btn-rose-outline" onclick="cancelMatch('${m.id}')">Cancel</button>
+                        ` : canControl ? `
+                          <button class="btn btn-sm btn-dark" onclick="selectMatch('${m.id}')">Live Console</button>
+                        ` : ""}
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      // Edit match panel
+      const editPanel = document.getElementById("editMatchPanel");
+      const em = state.matches.find((x) => x.id === state.editingMatchId);
+      if (em) {
+        editPanel.classList.remove("hidden");
+        const opts = state.tournament.poolTeamIds.map((tid) => `<option value="${tid}">${teamName(tid)}</option>`).join("");
+        const selA = document.getElementById("emTeamA");
+        const selB = document.getElementById("emTeamB");
+        selA.innerHTML = opts; selA.value = em.teamAId;
+        selB.innerHTML = opts; selB.value = em.teamBId;
+        document.getElementById("emDuration").value = String(em.durationSeconds);
+      } else {
+        editPanel.classList.add("hidden");
+      }
+
+      // Live Console Card
+      const liveM = state.matches.find((x) => x.id === state.selectedMatchId) || state.matches[0];
+      const liveCard = document.getElementById("liveConsoleCard");
+      if (!liveM) {
+        liveCard.innerHTML = '<div class="h3-md">Select a match</div>';
+      } else {
+        const pct = liveM.durationSeconds > 0 ? Math.min(100, (liveM.remainingSeconds / liveM.durationSeconds) * 100) : 0;
+        const purplePilots = liveM.pilots.filter((p) => p.side === "A");
+        const crimsonPilots = liveM.pilots.filter((p) => p.side === "B");
+        const locked = liveM.status === "completed" || liveM.status === "cancelled";
+
+        const renderPilotRow = (p) => `
+          <div class="pilot-row">
+            <div class="row-wrap">
+              <span style="font-weight: 700;">${p.callsign}</span>
+              <span class="chip tabular ${p.legal ? "chip-green" : "chip-rose"}">${p.mass} g ${p.legal ? "Legal" : "Over"}</span>
+            </div>
+            <div class="row-wrap">
+              <button class="btn btn-sm ${p.role === "S" ? "btn-primary" : ""}" onclick="togglePilotRole('${liveM.id}', '${p.id}')" ${locked ? "disabled" : ""}>
+                ${p.role === "S" ? "Striker" : "Defender"}
+              </button>
+              <button class="btn btn-sm" onclick="swapPilotSide('${liveM.id}', '${p.id}')" ${locked ? "disabled" : ""}>Swap Team</button>
+              <button class="btn btn-sm btn-rose-outline" onclick="removePilot('${liveM.id}', '${p.id}')" ${locked ? "disabled" : ""}>Kick</button>
+            </div>
+          </div>
+        `;
+
+        liveCard.innerHTML = `
+          <div class="row-between">
+            <h3 class="h3-md">Live Match Console</h3>
+            <div class="row-wrap">
+              <span class="chip">${liveM.roundLabel}</span>
+              ${liveM.joinCode ? `<span class="code-pill">${liveM.joinCode}</span>` : ""}
+            </div>
+          </div>
+
+          <div class="arena-hero">
+            <div class="row-between">
+              ${statusChipHtml(liveM.status)}
+              <span class="chip chip-dark tabular">${liveM.pilots.length} pilots</span>
+            </div>
+
+            <div class="arena-scoreboard">
+              <div>
+                <div style="font-size: 11px; font-weight: 700; color: #D6C7E1; letter-spacing: 0.06em;">PURPLE</div>
+                <div style="font-weight: 700; font-size: 16px; margin: 4px 0 8px;">${teamName(liveM.teamAId)}</div>
+                <div class="arena-score-num">${liveM.scoreA}</div>
+              </div>
+
+              <div class="section-stack" style="gap: 10px; align-items: center;">
+                <span class="chip chip-dark" style="border-color: #3F3F46;">VS</span>
+                <div class="arena-clock">${fmtClock(liveM.remainingSeconds)}</div>
+                <div class="clock-bar"><div class="clock-bar-fill" style="width: ${pct}%;"></div></div>
+              </div>
+
+              <div>
+                <div style="font-size: 11px; font-weight: 700; color: #FECDD3; letter-spacing: 0.06em;">CRIMSON</div>
+                <div style="font-weight: 700; font-size: 16px; margin: 4px 0 8px;">${teamName(liveM.teamBId)}</div>
+                <div class="arena-score-num">${liveM.scoreB}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="row-wrap">
+            ${liveM.status === "draft" ? `
+              <button class="btn btn-primary" style="flex: 1;" onclick="confirmMatchLobby('${liveM.id}')">Confirm &amp; Open Lobby</button>
+            ` : liveM.status === "live" ? `
+              <button class="btn" style="flex: 1;" onclick="pauseMatch('${liveM.id}')">Pause</button>
+            ` : !locked ? `
+              <button class="btn btn-green" style="flex: 1;" onclick="startMatch('${liveM.id}')">${liveM.status === "paused" ? "Resume" : "Start Match"}</button>
+            ` : ""}
+            <button class="btn" onclick="addExtraTime('${liveM.id}', 60)" ${locked ? "disabled" : ""}>+1 Min</button>
+            <button class="btn btn-dark" onclick="endMatch('${liveM.id}')" ${locked ? "disabled" : ""}>End Match</button>
+            <button class="btn btn-rose-outline" onclick="cancelMatch('${liveM.id}')" ${locked ? "disabled" : ""}>Cancel</button>
+          </div>
+
+          <div class="goal-pads">
+            <div class="goal-pad">
+              <div class="row-between">
+                <span style="font-weight: 700; color: var(--purple);">Purple Goal</span>
+                <span class="chip tabular">${liveM.scoreA}</span>
+              </div>
+              <div class="row-wrap">
+                <button class="btn btn-primary btn-sm" style="flex: 1;" onclick="goalAction('${liveM.id}', 'A', 1)" ${locked ? "disabled" : ""}>+1 Goal</button>
+                <button class="btn btn-sm" onclick="goalAction('${liveM.id}', 'A', -1)" ${locked ? "disabled" : ""}>Undo</button>
+              </div>
+            </div>
+
+            <div class="goal-pad">
+              <div class="row-between">
+                <span style="font-weight: 700; color: var(--rose);">Crimson Goal</span>
+                <span class="chip tabular">${liveM.scoreB}</span>
+              </div>
+              <div class="row-wrap">
+                <button class="btn btn-rose btn-sm" style="flex: 1;" onclick="goalAction('${liveM.id}', 'B', 1)" ${locked ? "disabled" : ""}>+1 Goal</button>
+                <button class="btn btn-sm" onclick="goalAction('${liveM.id}', 'B', -1)" ${locked ? "disabled" : ""}>Undo</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-stack" style="gap: 10px;">
+            <div class="row-between">
+              <h3 class="h3-md">Pilot Roster &amp; Role Control</h3>
+              <button class="btn btn-sm" onclick="openEditMatch('${liveM.id}')" ${locked ? "disabled" : ""}>Edit Matchup</button>
+            </div>
+            <div class="roster-grid">
+              <div class="roster-col purple">
+                <div class="row-between">
+                  <span style="font-weight: 700; color: var(--purple);">${teamName(liveM.teamAId)}</span>
+                  <span class="chip tabular">${purplePilots.length}</span>
+                </div>
+                ${purplePilots.length ? purplePilots.map(renderPilotRow).join("") : '<span class="chip">No pilots connected</span>'}
+              </div>
+
+              <div class="roster-col rose">
+                <div class="row-between">
+                  <span style="font-weight: 700; color: var(--rose);">${teamName(liveM.teamBId)}</span>
+                  <span class="chip tabular">${crimsonPilots.length}</span>
+                </div>
+                ${crimsonPilots.length ? crimsonPilots.map(renderPilotRow).join("") : '<span class="chip">No pilots connected</span>'}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      // Standings
+      const standings = computeStandings();
+      document.getElementById("standingsBody").innerHTML = standings.map((r, i) => `
+        <tr>
+          <td style="font-weight: 700;">${i + 1}</td>
+          <td style="font-weight: 600;">${r.name}</td>
+          <td class="num-col">${r.p}</td>
+          <td class="num-col">${r.w}</td>
+          <td class="num-col">${r.d}</td>
+          <td class="num-col">${r.l}</td>
+          <td class="num-col">${r.gf}</td>
+          <td class="num-col">${r.ga}</td>
+          <td class="num-col">${r.gf - r.ga >= 0 ? "+" : ""}${r.gf - r.ga}</td>
+          <td class="num-col" style="font-weight: 800; color: var(--purple);">${r.pts}</td>
+        </tr>
+      `).join("");
+    }
+
+    function renderStudent() {
+      const inPool = state.tournament.poolTeamIds.includes(state.studentTeamId);
+      const myMatches = state.matches.filter(
+        (m) => (m.teamAId === state.studentTeamId || m.teamBId === state.studentTeamId) && m.status !== "cancelled"
+      );
+      const nextMatch = myMatches.find((m) => m.status === "live" || m.status === "paused" || m.status === "lobby") || myMatches[0] || null;
+      const joinedMatch = state.matches.find((m) => xMatchIdEqual(m.id, state.studentJoinedMatchId)) || null;
+
+      function xMatchIdEqual(a, b) { return a && b && a === b; }
+
+      // Tournament Pool Banner
+      const banner = document.getElementById("studentTournamentBanner");
+      banner.innerHTML = `
+        <div class="row-wrap">
+          <span class="h3-md">${state.tournament.name}</span>
+          <span class="chip ${inPool ? "chip-green" : ""}">${inPool ? "Team In Pool" : "Not In Pool"}</span>
+          ${nextMatch ? `
+            <span class="chip chip-purple">${nextMatch.roundLabel}</span>
+            <span class="chip">${teamName(nextMatch.teamAId)} vs ${teamName(nextMatch.teamBId)}</span>
+            ${nextMatch.joinCode ? `<span class="code-pill">${nextMatch.joinCode}</span>` : `<span class="chip">Awaiting Confirmation</span>`}
+          ` : '<span class="chip">No fixture assigned</span>'}
+        </div>
+
+        <div class="row-wrap">
+          <button class="btn btn-sm" onclick="toggleStudentPool()" ${state.tournament.poolLocked ? "disabled" : ""}>
+            ${state.tournament.poolLocked ? "Pool Locked" : inPool ? "Leave Pool" : "Join Pool"}
+          </button>
+          ${nextMatch && nextMatch.joinCode && state.studentJoinedMatchId !== nextMatch.id && nextMatch.status !== "completed" ? `
+            <button class="btn btn-sm btn-primary" onclick="joinMatchByCode('${nextMatch.joinCode}')">Quick Join ${nextMatch.joinCode}</button>
+          ` : ""}
+        </div>
+      `;
+
+      // Drone specs
+      const mass = calcStudentMass();
+      const legal = mass <= 110;
+      const pct = Math.min(100, Math.round((mass / 110) * 100));
+      const legalChip = document.getElementById("stuLegalChip");
+      legalChip.textContent = legal ? "LEGAL" : "OVER LIMIT";
+      legalChip.className = "chip " + (legal ? "chip-green" : "chip-rose");
+      document.getElementById("stuMassVal").textContent = `${mass} g / 110 g`;
+      const fill = document.getElementById("stuMassFill");
+      fill.style.width = pct + "%";
+      fill.style.background = legal ? "var(--green)" : "var(--rose)";
+
+      const motorV = document.getElementById("stuMotor")?.value || "1104";
+      const thrustPer = motorV === "1103" ? 58 : motorV === "1204" ? 110 : 82;
+      const totalThrust = thrustPer * 4;
+      const tw = (totalThrust / mass).toFixed(1);
+      const hov = Math.min(99, Math.round((mass / totalThrust) * 100));
+      document.getElementById("stuSpecBody").innerHTML = `
+        <tr><td>Peak Thrust</td><td class="num-col" style="font-weight: 700;">${totalThrust} g</td></tr>
+        <tr><td>Thrust / Weight</td><td class="num-col" style="font-weight: 700;">${tw} : 1</td></tr>
+        <tr><td>Hover Throttle</td><td class="num-col" style="font-weight: 700;">${hov}%</td></tr>
+      `;
+
+      // Center Arena HUD & Drones
+      const activeArenaMatch = !state.practiceMode ? (joinedMatch || nextMatch) : null;
+      const myPilot = joinedMatch?.pilots.find((p) => p.id === state.studentUserId) || null;
+      const hud = document.getElementById("simHud");
+
+      if (state.practiceMode) {
+        hud.innerHTML = `
+          <div class="row-wrap">
+            <span class="chip chip-purple">${state.practiceMode === "striker" ? "Striker Practice" : "Beat Defenders"}</span>
+            <span class="tabular">Goals 2</span>
+            <span class="tabular">02:18 left</span>
+          </div>
+          <span class="chip chip-dark">Solo Arena</span>
+        `;
+      } else if (activeArenaMatch) {
+        hud.innerHTML = `
+          <div class="row-wrap">
+            <span style="color: #D6C7E1;">${teamName(activeArenaMatch.teamAId)} ${activeArenaMatch.scoreA}</span>
+            <span style="color: #71717A;">vs</span>
+            <span style="color: #FECDD3;">${activeArenaMatch.scoreB} ${teamName(activeArenaMatch.teamBId)}</span>
+          </div>
+          <div class="row-wrap">
+            <span class="tabular" style="font-size: 14px; font-weight: 800;">${fmtClock(activeArenaMatch.remainingSeconds)}</span>
+            ${statusChipHtml(activeArenaMatch.status)}
+            ${myPilot ? `<span class="chip chip-dark">${myPilot.side === "A" ? "Purple" : "Crimson"} ${myPilot.role === "S" ? "Striker" : "Defender"}</span>` : ""}
+          </div>
+        `;
+      } else {
+        hud.innerHTML = '<span class="chip chip-dark">No Active Match</span>';
+      }
+
+      const simStatus = document.getElementById("simStatusLabel");
+      if (activeArenaMatch?.status === "paused") {
+        simStatus.textContent = "Paused by Judge";
+        simStatus.className = "chip chip-purple";
+      } else if (activeArenaMatch?.status === "cancelled") {
+        simStatus.textContent = "Match Cancelled";
+        simStatus.className = "chip chip-rose";
+      } else if (!legal) {
+        simStatus.textContent = "Over 110 g Limit";
+        simStatus.className = "chip chip-rose";
+      } else {
+        simStatus.textContent = "Strike Ready";
+        simStatus.className = "chip chip-green";
+      }
+
+      // Render drones inside SVG
+      const layer = document.getElementById("arenaDronesLayer");
+      const pilotsToDraw = activeArenaMatch ? activeArenaMatch.pilots : [
+        { callsign: state.studentCallsign, side: "A", role: "S", isYou: true }
+      ];
+      const positionsA = [[220, 145], [160, 240], [270, 220]];
+      const positionsB = [[460, 195], [520, 140], [490, 255]];
+      let aIdx = 0, bIdx = 0;
+      layer.innerHTML = pilotsToDraw.map((p) => {
+        const pos = p.side === "A" ? positionsA[aIdx++ % positionsA.length] : positionsB[bIdx++ % positionsB.length];
+        const col = p.side === "A" ? "#A680FF" : "#E11D48";
+        return `
+          <g transform="translate(${pos[0]}, ${pos[1]})">
+            <circle cx="0" cy="0" r="18" fill="${col}" fill-opacity="0.22" stroke="${col}" stroke-width="${p.isYou ? 3 : 2}"/>
+            ${p.role === "S" ? '<circle cx="0" cy="0" r="23" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-dasharray="4 3"/>' : ""}
+            <rect x="-7" y="-7" width="14" height="14" rx="4" fill="#FFFFFF"/>
+            <text x="0" y="-26" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="Inter, sans-serif">
+              ${p.callsign}${p.role === "S" ? " (S)" : " (D)"}
+            </text>
+          </g>
+        `;
+      }).join("");
+
+      // Right Column: Match Lobby
+      const lobbyCard = document.getElementById("studentLobbyCard");
+      const activeLobby = joinedMatch;
+      const purpleP = activeLobby ? activeLobby.pilots.filter((p) => p.side === "A") : [];
+      const crimsonP = activeLobby ? activeLobby.pilots.filter((p) => p.side === "B") : [];
+
+      lobbyCard.innerHTML = `
+        <div class="row-between">
+          <h3 class="h3-md">Tournament Match Lobby</h3>
+          ${activeLobby ? statusChipHtml(activeLobby.status) : '<span class="chip">Not Joined</span>'}
+        </div>
+
+        <div class="row-wrap">
+          <input id="stuJoinCodeInput" class="input" style="flex: 1; text-transform: uppercase; font-family: ui-monospace, monospace; font-weight: 700;"
+            value="${activeLobby?.joinCode || nextMatch?.joinCode || ""}" placeholder="Enter 6-char code" />
+          <button class="btn btn-primary" onclick="joinMatchByCode()">Join</button>
+          ${activeLobby ? `<button class="btn" onclick="leaveStudentMatch()">Leave</button>` : ""}
+        </div>
+
+        <div class="field">
+          <label for="stuCallsignInput">Callsign</label>
+          <input id="stuCallsignInput" class="input" value="${state.studentCallsign}" onchange="updateStudentCallsign(this.value)" />
+        </div>
+
+        <div class="row-between">
+          <span class="chip ${myPilot?.side === "B" ? "chip-rose" : "chip-purple"}">
+            ${myPilot ? (myPilot.side === "A" ? "Purple Side" : "Crimson Side") : "Team Auto-Assigned"}
+          </span>
+
+          <div class="row-wrap">
+            <button class="btn btn-sm ${myPilot?.role === "S" ? "btn-primary" : ""}" onclick="setStudentRole('S')" ${!myPilot ? "disabled" : ""}>Striker</button>
+            <button class="btn btn-sm ${myPilot?.role === "D" ? "btn-primary" : ""}" onclick="setStudentRole('D')" ${!myPilot ? "disabled" : ""}>Defender</button>
+          </div>
+        </div>
+
+        ${activeLobby ? `
+          <div class="roster-col purple">
+            <div class="row-between">
+              <span style="font-weight: 700; color: var(--purple);">${teamName(activeLobby.teamAId)}</span>
+              <span class="chip tabular">${purpleP.length}</span>
+            </div>
+            ${purpleP.map((p) => `
+              <div class="row-between" style="font-size: 13px;">
+                <span style="font-weight: ${p.isYou ? "700" : "500"};">${p.callsign} ${p.isYou ? "(You)" : ""}</span>
+                <div class="row-wrap">
+                  <span class="chip">${p.role === "S" ? "Striker" : "Defender"}</span>
+                  <span class="chip tabular ${p.legal ? "chip-green" : "chip-rose"}">${p.mass} g</span>
+                </div>
+              </div>
+            `).join("") || '<span class="chip">Waiting for pilots</span>'}
+          </div>
+
+          <div class="roster-col rose">
+            <div class="row-between">
+              <span style="font-weight: 700; color: var(--rose);">${teamName(activeLobby.teamBId)}</span>
+              <span class="chip tabular">${crimsonP.length}</span>
+            </div>
+            ${crimsonP.map((p) => `
+              <div class="row-between" style="font-size: 13px;">
+                <span style="font-weight: ${p.isYou ? "700" : "500"};">${p.callsign} ${p.isYou ? "(You)" : ""}</span>
+                <div class="row-wrap">
+                  <span class="chip">${p.role === "S" ? "Striker" : "Defender"}</span>
+                  <span class="chip tabular ${p.legal ? "chip-green" : "chip-rose"}">${p.mass} g</span>
+                </div>
+              </div>
+            `).join("") || '<span class="chip">Waiting for pilots</span>'}
+          </div>
+        ` : '<span class="chip">Enter a match join code above</span>'}
+      `;
+    }
+
+    render();
+  </script>
+</body>
+</html>

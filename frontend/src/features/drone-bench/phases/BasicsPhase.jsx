@@ -44,17 +44,17 @@ const SAFETY_CHECKS = [
 
 function QuadXDiagram() {
   const motors = [
-    { id: "M4", pos: "Front Left", cx: 70, cy: 52, dir: EXP_DIR.M4 || "CW", col: "#F97316" },
-    { id: "M2", pos: "Front Right", cx: 210, cy: 52, dir: EXP_DIR.M2 || "CCW", col: "#38BDF8" },
-    { id: "M3", pos: "Rear Left", cx: 70, cy: 148, dir: EXP_DIR.M3 || "CCW", col: "#38BDF8" },
-    { id: "M1", pos: "Rear Right", cx: 210, cy: 148, dir: EXP_DIR.M1 || "CW", col: "#F97316" },
+    { id: "M4", pos: "Front Left", cx: 70, cy: 52, dir: EXP_DIR.M4 || "CW", col: "#A880FF" },
+    { id: "M2", pos: "Front Right", cx: 210, cy: 52, dir: EXP_DIR.M2 || "CCW", col: "#653F84" },
+    { id: "M3", pos: "Rear Left", cx: 70, cy: 148, dir: EXP_DIR.M3 || "CCW", col: "#653F84" },
+    { id: "M1", pos: "Rear Right", cx: 210, cy: 148, dir: EXP_DIR.M1 || "CW", col: "#A880FF" },
   ];
   return (
-    <div className="rounded-xl border border-border bg-background/70 p-4 flex flex-col items-center">
+    <div className="rounded-[10px] border border-border bg-background/70 p-4 flex flex-col items-center">
       <svg viewBox="0 0 280 190" className="w-full max-w-[300px] h-[175px]" role="img" aria-label="Quad-X motor order and spin direction">
         <line x1="70" y1="52" x2="210" y2="148" className="stroke-border" strokeWidth="6" strokeLinecap="round" />
         <line x1="210" y1="52" x2="70" y2="148" className="stroke-border" strokeWidth="6" strokeLinecap="round" />
-        <rect x="118" y="80" width="44" height="40" rx="8" className="fill-card stroke-primary" strokeWidth="2" />
+        <rect x="118" y="80" width="44" height="40" rx="10" className="fill-card stroke-primary" strokeWidth="2" />
         <path d="M140 16 L130 34 L150 34 Z" className="fill-primary" />
         <text x="140" y="12" textAnchor="middle" className="fill-primary text-[10px] font-bold uppercase tracking-wider">
           Front
@@ -72,7 +72,7 @@ function QuadXDiagram() {
         ))}
       </svg>
       <div className="text-xs text-muted-foreground mt-1">
-        Betaflight Quad-X Standard (Props In): CW opposite corners cancel CCW yaw torque.
+        Betaflight Quad-X Standard (Props In)
       </div>
     </div>
   );
@@ -144,7 +144,7 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
   return (
     <div className="space-y-6 text-foreground">
       <div className="flex justify-center">
-        <div className="inline-flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-border bg-muted/60 p-1">
+        <div className="inline-flex flex-wrap items-center justify-center gap-1.5 rounded-[10px] border border-border bg-muted/60 p-1">
           {SUB_TABS.map((s) => {
             const active = tab === s.id;
             const done = !!completed[s.id];
@@ -153,11 +153,11 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
                 key={s.id}
                 type="button"
                 onClick={() => setTab(s.id)}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-[10px] text-sm font-semibold transition-colors cursor-pointer ${
                   active
                     ? "bg-primary text-primary-foreground shadow-sm"
                     : done
-                      ? "bg-emerald-500/15 text-emerald-500"
+                      ? "bg-green-500/15 text-green-600"
                       : "text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -175,13 +175,10 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
         <div className="border-t border-border/60 pt-5 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
             <div className="space-y-1">
-              <div className="text-xs font-bold uppercase tracking-wider text-primary">Module 1 of 4</div>
+              <div className="text-xs font-bold uppercase tracking-wider text-primary tabular-nums">Module 1 of 4</div>
               <h2 className="text-2xl font-display font-bold text-foreground">
                 Core Quadcopter Subsystems &amp; Pin Mapping
               </h2>
-              <p className="text-sm text-muted-foreground max-w-3xl">
-                Pair high-current battery propulsion with regulated 3.3 V / 5 V avionics. Inspect safe GPIO pins below before wiring.
-              </p>
             </div>
             <button
               type="button"
@@ -189,7 +186,7 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
                 markSubstep("components", true);
                 setTab("gotchas");
               }}
-              className="h-11 px-5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-semibold cursor-pointer"
+              className="h-11 px-5 rounded-[10px] bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-semibold cursor-pointer"
             >
               {completed.components ? "Components Verified" : "Complete Components Review"}
             </button>
@@ -197,7 +194,7 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-6 space-y-4">
-              <div className="rounded-xl border border-border bg-background/70 p-5 space-y-3">
+              <div className="rounded-[10px] border border-border bg-background/70 p-5 space-y-3">
                 <div className="flex items-center gap-2 text-sm font-bold text-foreground">
                   <Cpu className="size-4 text-primary" />
                   <span>ESP32-WROOM-32 Interactive DevKit</span>
@@ -207,21 +204,23 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-border bg-background/70 p-4 space-y-1.5">
+              <div className="rounded-[10px] border border-border bg-background/70 p-4 space-y-1.5">
                 <div className="text-sm font-bold text-foreground">
                   Selected Pin: {pinEntry ? pinEntry[1] : `GPIO${selectedPin}`}
                 </div>
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  Pin key <code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-xs">{selectedPin}</code>{" "}
-                  — check whether a pin is General I/O (safe for motor PWM), Input-Only (34-39, ideal for VBAT ADC1), Strapping (0, 2, 5, 12, 15 — avoid for ESCs), or UART0 USB Serial (1, 3).
-                </p>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <code className="px-1.5 py-0.5 rounded-[10px] bg-muted text-foreground font-mono">{selectedPin}</code>
+                  <span>PWM Safe: 4, 13, 14, 18, 19, 23, 25, 26, 27, 32, 33</span>
+                  <span>Input Only: 34-39</span>
+                  <span>Strapping: 0, 2, 5, 12, 15</span>
+                </div>
               </div>
             </div>
 
             <div className="lg:col-span-6 space-y-5">
               <QuadXDiagram />
 
-              <div className="rounded-xl border border-border bg-background/70 p-5 space-y-3">
+              <div className="rounded-[10px] border border-border bg-background/70 p-5 space-y-3">
                 <div className="text-xs font-bold uppercase tracking-wider text-primary">
                   Quad-X Rotation Reference (Props In)
                 </div>
@@ -249,15 +248,12 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
       {tab === "gotchas" && (
         <div className="max-w-4xl mx-auto border-t border-border/60 pt-5 space-y-6">
           <div className="space-y-1 border-b border-border/60 pb-4">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary tabular-nums">
               <ShieldAlert className="size-4" /> Module 2 of 4
             </div>
             <h2 className="text-2xl font-display font-bold text-foreground">
               Bench Safety &amp; Wiring Hazard Verification
             </h2>
-            <p className="text-sm text-muted-foreground">
-              Pass all three safety checks to unlock electrical bench operations cleanly.
-            </p>
           </div>
 
           <div className="space-y-4">
@@ -265,7 +261,7 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
               const chosen = quiz[item.id];
               const correct = chosen === item.ans;
               return (
-                <div key={item.id} className="rounded-xl border border-border bg-background/70 p-5 space-y-3">
+                <div key={item.id} className="rounded-[10px] border border-border bg-background/70 p-5 space-y-3">
                   <div className="text-base font-bold text-foreground">
                     {idx + 1}. {item.q}
                   </div>
@@ -277,10 +273,10 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
                           key={opt}
                           type="button"
                           onClick={() => handleQuizPick(item.id, oi)}
-                          className={`w-full text-left min-h-11 px-4 py-2.5 rounded-xl border text-sm font-medium transition-colors cursor-pointer ${
+                          className={`w-full text-left min-h-11 px-4 py-2.5 rounded-[10px] border text-sm font-medium transition-colors cursor-pointer ${
                             chosen !== undefined
                               ? oi === item.ans
-                                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-500 font-semibold"
+                                ? "border-green-500/50 bg-green-500/15 text-green-600 font-semibold"
                                 : active
                                   ? "border-destructive/50 bg-destructive/15 text-destructive"
                                   : "border-border bg-card text-muted-foreground"
@@ -294,8 +290,8 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
                   </div>
                   {chosen !== undefined && (
                     <div
-                      className={`text-sm font-semibold px-3.5 py-2 rounded-xl ${
-                        correct ? "bg-emerald-500/15 text-emerald-500" : "bg-destructive/15 text-destructive"
+                      className={`text-sm font-semibold px-3.5 py-2 rounded-[10px] ${
+                        correct ? "bg-green-500/15 text-green-600" : "bg-destructive/15 text-destructive"
                       }`}
                     >
                       {correct ? "Verified safe practice." : "Review hazard constraints and choose the safe engineering practice."}
@@ -314,7 +310,7 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
                   markSubstep("gotchas", true);
                   setTab("flight_theory");
                 }}
-                className="inline-flex items-center gap-2 h-11 px-6 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-semibold cursor-pointer"
+                className="inline-flex items-center gap-2 h-11 px-6 rounded-[10px] bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-semibold cursor-pointer"
               >
                 <span>Continue to Flight Physics</span>
                 <ArrowRight className="size-4" />
@@ -328,15 +324,12 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
         <div className="border-t border-border/60 pt-5 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
             <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary tabular-nums">
                 <Zap className="size-4" /> Module 3 of 4
               </div>
               <h2 className="text-2xl font-display font-bold text-foreground">
                 Multirotor Sizing, KV &amp; Thrust-to-Weight Lab
               </h2>
-              <p className="text-sm text-muted-foreground">
-                Tune motor KV, battery cells, mass, and per-motor thrust. Target &ge; 2.0:1 thrust margin for stable agile hover.
-              </p>
             </div>
             <button
               type="button"
@@ -344,18 +337,18 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
                 markSubstep("flight_theory", true);
                 setTab("kits");
               }}
-              className="h-11 px-5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-semibold cursor-pointer"
+              className="h-11 px-5 rounded-[10px] bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-semibold cursor-pointer"
             >
               {completed.flight_theory ? "Physics Verified" : "Complete Flight Physics Lab"}
             </button>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-5 rounded-xl border border-border bg-background/70 p-5 space-y-5">
+            <div className="lg:col-span-5 rounded-[10px] border border-border bg-background/70 p-5 space-y-5">
               <div className="space-y-2">
                 <div className="flex justify-between text-sm font-semibold">
                   <span>Motor KV</span>
-                  <span className="font-mono font-bold text-primary">{kv} KV</span>
+                  <span className="font-mono font-bold text-primary tabular-nums">{kv} KV</span>
                 </div>
                 <input
                   type="range"
@@ -371,7 +364,7 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
               <div className="space-y-2">
                 <div className="flex justify-between text-sm font-semibold">
                   <span>Battery Series Cells</span>
-                  <span className="font-mono font-bold text-primary">
+                  <span className="font-mono font-bold text-primary tabular-nums">
                     {cells}S ({(cells * 3.7).toFixed(1)} V nominal)
                   </span>
                 </div>
@@ -389,7 +382,7 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
               <div className="space-y-2">
                 <div className="flex justify-between text-sm font-semibold">
                   <span>All-Up Mass</span>
-                  <span className="font-mono font-bold text-primary">{auw} g</span>
+                  <span className="font-mono font-bold text-primary tabular-nums">{auw} g</span>
                 </div>
                 <input
                   type="range"
@@ -405,7 +398,7 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
               <div className="space-y-2">
                 <div className="flex justify-between text-sm font-semibold">
                   <span>Max Thrust per Motor</span>
-                  <span className="font-mono font-bold text-primary">{thrustPerMotor} g</span>
+                  <span className="font-mono font-bold text-primary tabular-nums">{thrustPerMotor} g</span>
                 </div>
                 <input
                   type="range"
@@ -421,36 +414,36 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
 
             <div className="lg:col-span-7 space-y-4">
               <div className="grid grid-cols-2 gap-3.5">
-                <div className="rounded-xl border border-border bg-background/70 p-4">
+                <div className="rounded-[10px] border border-border bg-background/70 p-4">
                   <div className="text-xs text-muted-foreground">Unloaded Speed</div>
-                  <div className="text-2xl font-extrabold font-mono text-foreground mt-1">
+                  <div className="text-2xl font-extrabold font-mono text-foreground mt-1 tabular-nums">
                     {rpm.toLocaleString()} RPM
                   </div>
                 </div>
-                <div className="rounded-xl border border-border bg-background/70 p-4">
+                <div className="rounded-[10px] border border-border bg-background/70 p-4">
                   <div className="text-xs text-muted-foreground">Total Peak Thrust (4x)</div>
-                  <div className="text-2xl font-extrabold font-mono text-foreground mt-1">{totalThrust} g</div>
+                  <div className="text-2xl font-extrabold font-mono text-foreground mt-1 tabular-nums">{totalThrust} g</div>
                 </div>
                 <div
-                  className={`rounded-xl border p-4 ${
+                  className={`rounded-[10px] border p-4 ${
                     tw >= 2
-                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-500"
+                      ? "border-green-500/40 bg-green-500/15 text-green-600"
                       : "border-destructive/40 bg-destructive/15 text-destructive"
                   }`}
                 >
                   <div className="text-xs font-semibold">Thrust-to-Weight Ratio</div>
-                  <div className="text-2xl font-extrabold font-mono mt-1">{tw.toFixed(2)} : 1</div>
+                  <div className="text-2xl font-extrabold font-mono mt-1 tabular-nums">{tw.toFixed(2)} : 1</div>
                 </div>
-                <div className="rounded-xl border border-border bg-background/70 p-4">
+                <div className="rounded-[10px] border border-border bg-background/70 p-4">
                   <div className="text-xs text-muted-foreground">Estimated Hover Throttle</div>
-                  <div className="text-2xl font-extrabold font-mono text-primary mt-1">{hoverPct}%</div>
+                  <div className="text-2xl font-extrabold font-mono text-primary mt-1 tabular-nums">{hoverPct}%</div>
                 </div>
               </div>
 
               <div
-                className={`rounded-xl border px-4 py-3 text-sm font-medium ${
+                className={`rounded-[10px] border px-4 py-3 text-sm font-medium ${
                   tw >= 2
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-foreground"
+                    ? "border-green-500/30 bg-green-500/10 text-foreground"
                     : "border-destructive/30 bg-destructive/10 text-destructive"
                 }`}
               >
@@ -466,11 +459,8 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
       {tab === "kits" && (
         <div className="border-t border-border/60 pt-5 space-y-6">
           <div className="space-y-1 border-b border-border/60 pb-4">
-            <div className="text-xs font-bold uppercase tracking-wider text-primary">Module 4 of 4</div>
+            <div className="text-xs font-bold uppercase tracking-wider text-primary tabular-nums">Module 4 of 4</div>
             <h2 className="text-2xl font-display font-bold text-foreground">Select Target Airframe Architecture</h2>
-            <p className="text-sm text-muted-foreground">
-              Choose which hardware stack you want to wire, route, code, and test first. You can also switch architectures anytime from the board or drawer header.
-            </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -479,7 +469,7 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
               return (
                 <div
                   key={k.id}
-                  className={`rounded-xl border p-5 flex flex-col justify-between gap-4 transition-all ${
+                  className={`rounded-[10px] border p-5 flex flex-col justify-between gap-4 transition-all ${
                     selected
                       ? "border-primary bg-primary/10 ring-1 ring-primary/30"
                       : "border-border bg-background/70"
@@ -487,8 +477,8 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
                 >
                   <div className="space-y-3">
                     <span
-                      className={`inline-block px-2.5 py-1 rounded-lg text-xs font-bold uppercase ${
-                        k.id === "aio" ? "bg-emerald-500/15 text-emerald-500" : "bg-primary/15 text-primary"
+                      className={`inline-block px-2.5 py-1 rounded-[10px] text-xs font-bold uppercase ${
+                        k.id === "aio" ? "bg-green-500/15 text-green-600" : "bg-primary/15 text-primary"
                       }`}
                     >
                       {k.id === "aio" ? "Integrated FC" : "Custom ESP32 PCB"}
@@ -500,17 +490,17 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
                     <dl className="divide-y divide-border/60 text-sm pt-2">
                       <div className="py-2 flex justify-between">
                         <dt className="text-muted-foreground">All-Up Mass</dt>
-                        <dd className="font-mono font-bold text-foreground">{Math.round(k.veh.auw)} g</dd>
+                        <dd className="font-mono font-bold text-foreground tabular-nums">{Math.round(k.veh.auw)} g</dd>
                       </div>
                       <div className="py-2 flex justify-between">
                         <dt className="text-muted-foreground">Battery Pack</dt>
-                        <dd className="font-mono font-bold text-foreground">
+                        <dd className="font-mono font-bold text-foreground tabular-nums">
                           {k.veh.cells}S {k.veh.mah} mAh
                         </dd>
                       </div>
                       <div className="py-2 flex justify-between">
                         <dt className="text-muted-foreground">Thrust / Weight</dt>
-                        <dd className="font-mono font-bold text-primary">{k.veh.tw.toFixed(1)} : 1</dd>
+                        <dd className="font-mono font-bold text-primary tabular-nums">{k.veh.tw.toFixed(1)} : 1</dd>
                       </div>
                     </dl>
                   </div>
@@ -518,7 +508,7 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
                   <button
                     type="button"
                     onClick={() => handleSelectKit(k.id)}
-                    className={`w-full h-11 rounded-xl text-sm font-semibold border transition-colors cursor-pointer ${
+                    className={`w-full h-11 rounded-[10px] text-sm font-semibold border transition-colors cursor-pointer ${
                       selected
                         ? "bg-primary border-primary text-primary-foreground"
                         : "bg-card border-border text-foreground hover:bg-muted"
@@ -536,7 +526,7 @@ export default function BasicsPhase({ state, dispatch, onNextPhase }) {
               <button
                 type="button"
                 onClick={() => (onNextPhase ? onNextPhase() : dispatch({ type: "phase", phase: "elec" }))}
-                className="inline-flex items-center gap-2 h-11 px-6 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-semibold cursor-pointer"
+                className="inline-flex items-center gap-2 h-11 px-6 rounded-[10px] bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-semibold cursor-pointer"
               >
                 <span>Proceed to Electrical Bench</span>
                 <ArrowRight className="size-4" />

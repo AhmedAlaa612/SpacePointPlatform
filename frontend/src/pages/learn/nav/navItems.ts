@@ -30,6 +30,7 @@ export const NAV_ITEMS: {
   { key: "checklists", label: "Programs", to: "/learn/checklists", icon: ClipboardCheck },
   { key: "missions", label: "Missions", to: "/learn/missions", icon: Target },
   { key: "games", label: "Live Quiz", to: "/learn/games", icon: Gamepad2 },
+  { key: "drone-soccer", label: "Drone Soccer", to: "/learn/drone-soccer", icon: Target },
   { key: "arcade", label: "Arcade", to: "/learn/arcade", icon: Gamepad2 },
   { key: "rocket-lab", label: "RocketLab", to: "/learn/rocket-lab", icon: Rocket },
   { key: "leaderboard", label: "Leaderboard", to: "/learn/leaderboard", icon: Trophy },

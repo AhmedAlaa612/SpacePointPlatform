@@ -195,6 +195,7 @@ import DesignBriefingPage from "@/pages/learn/DesignBriefingPage";
 import GroundStationAttemptPage from "@/pages/learn/GroundStationAttemptPage";
 import LearnArcade from "@/pages/learn/LearnArcade";
 import LearnArcadeGame from "@/pages/learn/LearnArcadeGame";
+import LearnDroneSoccer from "@/pages/learn/LearnDroneSoccer";
 import LearnRocketLab from "@/pages/learn/LearnRocketLab";
 import LearnBooks from "@/pages/learn/LearnBooks";
 import LearnBookDetail from "@/pages/learn/LearnBookDetail";
@@ -1591,6 +1592,17 @@ const learnGamesRoute = createRoute({
   component: LearnGames,
 });
 
+const learnDroneSoccerRoute = createRoute({
+  getParentRoute: () => learnLayoutRoute,
+  path: "/drone-soccer",
+  component: LearnDroneSoccer,
+  validateSearch: (search: Record<string, unknown>): { cohort?: string; program?: string; itemId?: string } => ({
+    cohort: typeof search.cohort === "string" && search.cohort ? search.cohort : undefined,
+    program: typeof search.program === "string" && search.program ? search.program : undefined,
+    itemId: typeof search.itemId === "string" && search.itemId ? search.itemId : undefined,
+  }),
+});
+
 const learnGamePlayRoute = createRoute({
   getParentRoute: () => learnLayoutRoute,
   path: "/games/$runId",
@@ -1670,7 +1682,7 @@ const routeTree = rootRoute.addChildren([
     learnCheckoutSuccessRoute,
     learnPathsRoute, learnPathRoute, learnChecklistsRoute, learnChecklistRoute, learnCohortQuizRoute, learnHintStationRoute,
     learnProfileRoute, learnProgramRoute, learnLeaderboardRoute,
-    learnGamesRoute, learnGamePlayRoute,
+    learnGamesRoute, learnGamePlayRoute, learnDroneSoccerRoute,
     learnArcadeRoute, learnArcadeGameRoute,
     learnRocketLabRoute,
     learnBooksRoute, learnBookDetailRoute, learnBookReaderRoute,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { apiBaseUrl, tokens } from "@/api/client"
+import { toWsBaseUrl, tokens } from "@/api/client"
 import type { LeaderboardEntry, PublicQuestion, QuestionResult } from "@/api/games_live"
 
 /** Live game WS client (Live Games Phase 2C, 8-5 transport / 8-7 first
@@ -48,7 +48,7 @@ export function useGameRunSocket(runId: string | null, onMessage: (msg: GameMess
       const token = tokens.access
       if (!token) return
 
-      const wsUrl = `${apiBaseUrl.replace(/^http/, "ws")}/ws/games/runs/${runId}?token=${encodeURIComponent(token)}`
+      const wsUrl = `${toWsBaseUrl()}/ws/games/runs/${runId}?token=${encodeURIComponent(token)}`
       const socket = new WebSocket(wsUrl)
       ws = socket
 

@@ -37,7 +37,7 @@ function coachFor(run, status, touch, match) {
 }
 
 export default function FlightSimulator({ soccer, kit = "aio", mission = "hover", assist = "pos", speed = "slow", wind = "off", camera = "chase", coach = true,
-  showTouch, onAssistChange, onCameraChange, onFinish, onStart, autoFocus = true, className = "", match = null, startSignal = 0, tuning = null, preds = null, replayAt = null }) {
+  showTouch, onAssistChange, onCameraChange, onFinish, onStart, onExitMatch, autoFocus = true, className = "", match = null, startSignal = 0, tuning = null, preds = null, replayAt = null }) {
   const run = useRef(null), view = useRef(null), mini = useRef(null), att = useRef(null), raf = useRef(0), root = useRef(null);
   const [status, setStatus] = useState("ready"); const [result, setResult] = useState(null); const [, setTick] = useState(0); const [touch] = useState(() => showTouch ?? isTouchDevice());
   const cam = useRef(camera); cam.current = camera;
@@ -87,21 +87,74 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
 
   const r = run.current, M = MISSIONS[mission] || MISSIONS.hover, c = coach && r ? coachFor(r, status, touch, match) : null;
   const mh = isMp && match ? match.hud() : null;
+  const isSoccer = !!M.soccer;
   const s = r?.sim, airborne = s && !s.ground;
-  return <div className={"db-sim " + className} ref={root} tabIndex={-1} data-status={status} data-mp={isMp ? "1" : undefined}>
+  return <div className={"db-sim " + className} ref={root} tabIndex={-1} data-status={status} data-mp={isMp ? "1" : undefined} data-soccer={isSoccer ? "1" : undefined}>
     <FlightView3D ref={view} kit={kit} mission={mission} socd={M.soccer ? soccer || {} : null} defs={M.defs || 0} team={isMp ? (match?.s.team || "A") : null} match={isMp ? match : null} />
     {rp && r?.log.length > 0 && status !== "flying" ? (() => { const L = r.log; let i = L.findIndex(q => q.t > rp.t); i = i < 0 ? L.length - 1 : Math.max(0, i - 1); const a = L[i], ev = r.events.filter(e => e.t <= rp.t + 0.05).slice(-1)[0];
-      return <><div className="db-status"><b>Replay</b><span>{rp.t.toFixed(2)} s</span><span>Alt <b>{a.y.toFixed(2)} m</b> · ↑ {a.vy.toFixed(2)} m/s</span><span>roll {a.roll.toFixed(0)}° · pitch {a.pitch.toFixed(0)}° · yaw {a.yaw.toFixed(0)}°</span>
-        <span>M1–M4 {[a.m1, a.m2, a.m3, a.m4].map(v => Math.round(v * 100)).join(" / ")} %</span><span>Battery <b>{a.Vc.toFixed(2)} V</b>/cell · {Math.round((a.soc ?? 1) * 100)} % · {a.I.toFixed(1)} A</span></div>
-        {ev && <div className="db-coach"><small>Replay · {ev.t.toFixed(1)} s</small><p>{ev.m}</p></div>}</>; })() : r && <div className="db-status" aria-live="off">
+      return <><div className="db-status tabular-nums"><b>Replay</b><span>{rp.t.toFixed(2)} s</span><span>Alt <b>{a.y.toFixed(2)} m</b> ({a.vy.toFixed(2)} m/s)</span><span>roll {a.roll.toFixed(0)}° pitch {a.pitch.toFixed(0)}° yaw {a.yaw.toFixed(0)}°</span>
+        <span>M1–M4 {[a.m1, a.m2, a.m3, a.m4].map(v => Math.round(v * 100)).join(" / ")} %</span><span>Battery <b>{a.Vc.toFixed(2)} V</b>/cell ({Math.round((a.soc ?? 1) * 100)} % / {a.I.toFixed(1)} A)</span></div>
+        {ev && <div className="db-coach"><small>Replay ({ev.t.toFixed(1)} s)</small><p>{ev.m}</p></div>}</>; })() : r && isSoccer && r.sk ? (
+      <>
+        <div className="db-scoreboard tabular-nums" aria-live="off">
+          {mh ? (
+            <>
+              <div className="db-sb-team">
+                <span className="db-sb-label" style={{ color: MP_TEAM.A.c }}>RED</span>
+                <b className="db-sb-score" style={{ color: MP_TEAM.A.c }}>{mh.A}</b>
+              </div>
+              <div className="db-sb-mid">
+                <b className="db-sb-clock">
+                  {!mh.host ? "WAIT" : mh.starts ? `T-${mh.starts}` : `${Math.floor(mh.left / 60)}:${String(Math.floor(mh.left % 60)).padStart(2, "0")}`}
+                </b>
+                <span className="db-sb-sub">
+                  <span style={{ color: MP_TEAM[mh.team].c }}>{MP_TEAM[mh.team].n} {mh.role === "S" ? "Striker" : "Defender"}</span>
+                  {status === "flying" && r.sk.role === "S" && (
+                    <b style={{ color: r.sk.ready ? "#16A34A" : "#E11D48" }}>
+                      {r.sk.ready ? "STRIKE READY" : "RETURN TO HALF"}
+                    </b>
+                  )}
+                </span>
+              </div>
+              <div className="db-sb-team">
+                <b className="db-sb-score" style={{ color: MP_TEAM.B.c }}>{mh.B}</b>
+                <span className="db-sb-label" style={{ color: MP_TEAM.B.c }}>BLUE</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="db-sb-team">
+                <span className="db-sb-label" style={{ color: "#A880FF" }}>GOALS</span>
+                <b className="db-sb-score" style={{ color: "#A880FF" }}>{r.sk.goals}</b>
+              </div>
+              <div className="db-sb-mid">
+                <b className="db-sb-clock">
+                  {Math.floor(Math.max(0, r.sk.setT - r.t) / 60)}:{String(Math.floor(Math.max(0, r.sk.setT - r.t) % 60)).padStart(2, "0")}
+                </b>
+                <span className="db-sb-sub">
+                  <b style={{ color: r.sk.ready ? "#16A34A" : "#E11D48" }}>
+                    {r.sk.ready ? "STRIKE READY" : "RETURN TO HALF"}
+                  </b>
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+        <div className="db-telem-mini tabular-nums" aria-live="off">
+          <span>Bat <b>{(r.volts / r.V.cells).toFixed(2)}V</b> ({(r.soc * 100).toFixed(0)}%)</span>
+          <span>Alt <b>{s.p[1].toFixed(1)}m</b></span>
+          <span>{Math.hypot(s.v[0], s.v[2]).toFixed(1)} m/s</span>
+          <span className="db-mode">{ASSIST[assist].name}</span>
+          {r.paused && <span className="db-warn">PAUSED</span>}
+        </div>
+      </>
+    ) : r && <div className="db-status tabular-nums" aria-live="off">
       <b>{r.t.toFixed(1)} s</b><span>{M.name}</span>
       {mission === "gates" && <span>Gate {Math.min(3, r.gate + 1)} of 3</span>}
-      {mh && <span><b style={{ color: MP_TEAM.A.c }}>{MP_TEAM.A.n} {mh.A}</b> – <b style={{ color: MP_TEAM.B.c }}>{mh.B} {MP_TEAM.B.n}</b> · {!mh.host ? <b>waiting for a host</b> : mh.starts ? <b>starts in {mh.starts}</b> : <><b>{Math.floor(mh.left / 60)}:{String(Math.floor(mh.left % 60)).padStart(2, "0")}</b> left</>} · you: {MP_TEAM[mh.team].n} {mh.role === "S" ? <span className="inline-flex items-center gap-0.5">striker <Star size={11} /></span> : "defender"}{status === "flying" && r.sk?.role === "S" && <> | <b style={{ color: r.sk.ready ? "#10B981" : "#F43F5E" }}>{r.sk.ready ? "strike ready" : "return to your half"}</b></>}</span>}
-      {r.sk && !mh && <span className="inline-flex items-center gap-1"><Target size={12} /> <b>{r.sk.goals}</b> | <b>{Math.floor(Math.max(0, r.sk.setT - r.t) / 60)}:{String(Math.floor(Math.max(0, r.sk.setT - r.t) % 60)).padStart(2, "0")}</b> left | <b style={{ color: r.sk.ready ? "#10B981" : "#F43F5E" }}>{r.sk.ready ? "strike ready" : "return to your half"}</b></span>}
-      <span>Battery <b>{(r.volts / r.V.cells).toFixed(2)} V</b>/cell · {(r.soc * 100).toFixed(0)} %</span>
+      <span>Battery <b>{(r.volts / r.V.cells).toFixed(2)} V</b>/cell ({(r.soc * 100).toFixed(0)} %)</span>
       <span>Alt <b>{s.p[1].toFixed(2)} m</b></span><span>{Math.hypot(s.v[0], s.v[2]).toFixed(1)} m/s</span>
       {r.wind.W.v > 0 && <span>Wind {Math.hypot(r.wind.cur[0], r.wind.cur[2]).toFixed(1)} m/s</span>}
-      <span className={"db-mode " + assist}>{ASSIST[assist].name} · {SPEED[speed].name}</span>{r.paused && <span className="db-warn">PAUSED</span>}
+      <span className={"db-mode " + assist}>{ASSIST[assist].name} ({SPEED[speed].name})</span>{r.paused && <span className="db-warn">PAUSED</span>}
     </div>}
     {c && !rp && <div className="db-coach" role="status"><small>{c.h}</small><p>{c.t}</p></div>}
     <MiniMap ref={mini} mission={mission} />
@@ -109,21 +162,61 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
     {status === "ready" && <div className="db-ready">{isMp ? <><p className="db-mpwait">{(match && match.canStart()) || "Match live: ready to join."}</p>
         {match && !match.canStart() && <button className="db-btn primary big" onClick={start}><Play size={16} /> Join match</button>}</>
       : <button className="db-btn primary big" onClick={start}><Play size={16} /> Start mission</button>}{blocked && !isMp && <p className="db-warn">{blocked}</p>}<p>{M.d}</p></div>}
-    {status === "ended" && result && !rp && <div className="db-ready"><p className={"db-result " + (result.pass ? "ok" : "no")}>{result.pass ? <span className="inline-flex items-center gap-1"><Check size={14} /> Mission passed ({result.key})</span> : r.done}</p>
-      {isMp ? (match && !match.canStart() ? <div className="db-row"><button className="db-btn primary big" onClick={start}><Play size={16} /> Rejoin match</button></div> : <p className="db-small">Stand by in lobby for next kick-off.</p>) : <div className="db-row"><button className="db-btn primary" onClick={start}>Fly again</button><button className="db-btn" onClick={() => setRp({ t: r.log[0]?.t || 0, playing: true, speed: 1 })}><Play size={13} /> Replay in 3D</button></div>}</div>}
+    {status === "ended" && result && !rp && (
+      isMp ? (
+        <div className="db-ready">
+          <div className="db-endcard tabular-nums">
+            <div className="db-end-title" style={{ color: result.result === "won" ? "#16A34A" : result.result === "lost" ? "#E11D48" : "#D6C7E1" }}>
+              {result.result === "won" ? "YOU WON" : result.result === "lost" ? "YOU LOST" : result.result === "draw" ? "DRAW" : "MATCH ENDED"}
+            </div>
+            <div className="db-end-score">
+              <span style={{ color: MP_TEAM.A.c }}>{MP_TEAM.A.n} {result.scoreA ?? mh?.A ?? 0}</span>
+              <span className="db-muted">–</span>
+              <span style={{ color: MP_TEAM.B.c }}>{result.scoreB ?? mh?.B ?? 0} {MP_TEAM.B.n}</span>
+            </div>
+            <button
+              type="button"
+              className="db-btn primary"
+              onClick={() => {
+                if (onExitMatch) onExitMatch();
+                else void match?.leaveRoom?.();
+              }}
+            >
+              Back to Lobby
+            </button>
+          </div>
+        </div>
+      ) : r?.sk ? (
+        <div className="db-ready">
+          <div className="db-endcard tabular-nums">
+            <div className="db-end-title" style={{ color: "#A880FF" }}>SET COMPLETE</div>
+            <div className="db-end-score">{r.sk.goals} {r.sk.goals === 1 ? "Goal" : "Goals"}</div>
+            <div className="db-row justify-center">
+              <button type="button" className="db-btn primary" onClick={start}>Play again</button>
+              <button type="button" className="db-btn" onClick={() => setRp({ t: r.log[0]?.t || 0, playing: true, speed: 1 })}><Play size={13} /> Replay in 3D</button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="db-ready"><p className={"db-result " + (result.pass ? "ok" : "no")}>{result.pass ? <span className="inline-flex items-center gap-1"><Check size={14} /> Mission passed ({result.key})</span> : r.done}</p>
+          <div className="db-row"><button className="db-btn primary" onClick={start}>Fly again</button><button className="db-btn" onClick={() => setRp({ t: r.log[0]?.t || 0, playing: true, speed: 1 })}><Play size={13} /> Replay in 3D</button></div></div>
+      )
+    )}
     {status === "flying" && touch && <TouchSticks run={run}>
       <button className={"db-btn " + (airborne ? "land" : "takeoff")} onClick={() => r.autoFly(airborne ? "land" : "takeoff")}>{airborne ? "LAND" : "TAKE OFF"}</button>
       <button className="db-btn ghost sm" onClick={() => r.toggleArm()}>{r.armed ? "DISARM" : "ARM"}</button></TouchSticks>}
-    <div className="db-ctl">
-      {!touch && !rp && <span className="db-keys"><kbd>T</kbd> take off | <kbd>L</kbd> land | <kbd>Arrows</kbd> move | <kbd>A</kbd><kbd>D</kbd> turn | <kbd>W</kbd><kbd>S</kbd> alt | <kbd>H</kbd> mode | <kbd>P</kbd> pause</span>}
-      {rp && r?.log.length > 0 && status !== "flying" && (() => { const L = r.log, t0 = L[0].t, t1 = L[L.length - 1].t; return <span className="db-rpbar">
-        <button className="db-btn sm" aria-label={rp.playing ? "Pause the replay" : "Play the replay"} onClick={() => setRp({ ...rp, t: rp.t >= t1 - 0.01 ? t0 : rp.t, playing: !rp.playing })}>{rp.playing ? <Pause size={13} /> : <Play size={13} />}</button>
-        <input type="range" aria-label="Replay time" min={t0} max={t1} step="0.01" value={rp.t} onChange={e => setRp({ ...rp, t: +e.target.value, playing: false })} />
-        <span className="db-muted">{rp.t.toFixed(1)} / {t1.toFixed(1)} s</span>{[0.25, 0.5, 1, 2].map(v => <button key={v} className="db-btn sm ghost" aria-pressed={rp.speed === v} onClick={() => setRp({ ...rp, speed: v })}>{v}x</button>)}
-        <button className="db-btn sm" onClick={() => setRp(null)}><Square size={12} /> Close replay</button></span>; })()}
-      <span className="db-sp" />
-      <button className="db-btn ghost sm" onClick={cycleCam}><Camera size={13} /> {CAM_NAME[camera]}</button>
-      {status === "flying" && (isMp ? <button className="db-btn sm" onClick={end}><Square size={12} /> Leave match</button> : <><button className="db-btn ghost sm" onClick={restart}><RotateCcw size={12} /> Restart</button><button className="db-btn sm" onClick={end}><Square size={12} /> End flight</button></>)}
-    </div>
+    {( (!touch && !rp) || (rp && r?.log.length > 0 && status !== "flying") || !isSoccer || (status === "flying" && (!isMp || !onExitMatch)) ) && (
+      <div className="db-ctl">
+        {!touch && !rp && <span className="db-keys"><kbd>T</kbd> take off | <kbd>L</kbd> land | <kbd>Arrows</kbd> move | <kbd>A</kbd><kbd>D</kbd> turn | <kbd>W</kbd><kbd>S</kbd> alt | <kbd>H</kbd> mode | <kbd>P</kbd> pause</span>}
+        {rp && r?.log.length > 0 && status !== "flying" && (() => { const L = r.log, t0 = L[0].t, t1 = L[L.length - 1].t; return <span className="db-rpbar">
+          <button className="db-btn sm" aria-label={rp.playing ? "Pause the replay" : "Play the replay"} onClick={() => setRp({ ...rp, t: rp.t >= t1 - 0.01 ? t0 : rp.t, playing: !rp.playing })}>{rp.playing ? <Pause size={13} /> : <Play size={13} />}</button>
+          <input type="range" aria-label="Replay time" min={t0} max={t1} step="0.01" value={rp.t} onChange={e => setRp({ ...rp, t: +e.target.value, playing: false })} />
+          <span className="db-muted">{rp.t.toFixed(1)} / {t1.toFixed(1)} s</span>{[0.25, 0.5, 1, 2].map(v => <button key={v} className="db-btn sm ghost" aria-pressed={rp.speed === v} onClick={() => setRp({ ...rp, speed: v })}>{v}x</button>)}
+          <button className="db-btn sm" onClick={() => setRp(null)}><Square size={12} /> Close replay</button></span>; })()}
+        <span className="db-sp" />
+        {!isSoccer && <button className="db-btn ghost sm" onClick={cycleCam}><Camera size={13} /> {CAM_NAME[camera]}</button>}
+        {status === "flying" && (isMp ? (!onExitMatch && <button className="db-btn sm" onClick={end}><Square size={12} /> Leave match</button>) : <><button className="db-btn ghost sm" onClick={restart}><RotateCcw size={12} /> Restart</button><button className="db-btn sm" onClick={end}><Square size={12} /> End flight</button></>)}
+      </div>
+    )}
   </div>;
 }

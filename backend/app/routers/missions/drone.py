@@ -173,7 +173,23 @@ async def patch_drone_attempt_state(
     if body.points_earned is not None:
         run.points_earned = max(int(run.points_earned or 0), int(body.points_earned))
     if body.state is not None:
-        merged = {**(run.state or {}), **body.state}
+        prev_state = run.state or {}
+        prev_flights = dict(prev_state.get("flights") or {})
+        incoming_flights = dict(body.state.get("flights") or {})
+        merged_flights = {**incoming_flights}
+        for fk, fval in prev_flights.items():
+            inc = merged_flights.get(fk)
+            if isinstance(fval, dict) and isinstance(inc, dict):
+                merged_flights[fk] = {
+                    **inc,
+                    **fval,
+                    "passed": bool(fval.get("passed") or inc.get("passed")),
+                    "best_score": max(int(fval.get("best_score") or 0), int(inc.get("best_score") or 0)),
+                    "attempts": max(int(fval.get("attempts") or 0), int(inc.get("attempts") or 0)),
+                }
+            elif fk not in merged_flights:
+                merged_flights[fk] = fval
+        merged = {**prev_state, **body.state, "flights": merged_flights}
         run.state = merged
     run.updated_by = current.id
     await sync_and_evaluate_drone_run(db, run=run)
@@ -211,13 +227,15 @@ async def log_drone_flight(
     )
     db.add(log)
     await db.flush()
-    if body.score > 0:
-        run.points_earned = int(run.points_earned or 0) + int(body.score)
     flights = dict((run.state or {}).get("flights") or {})
     prev = flights.get(body.mission_id_key) or {}
+    prev_best = int(prev.get("best_score") or 0)
+    score_val = max(0, int(body.score))
+    if score_val > prev_best:
+        run.points_earned = int(run.points_earned or 0) + (score_val - prev_best)
     flights[body.mission_id_key] = {
         "passed": bool(prev.get("passed") or body.passed or body.mission_id_key in ("free", "soccer_mp")),
-        "best_score": max(int(prev.get("best_score") or 0), int(body.score)),
+        "best_score": max(prev_best, score_val),
         "attempts": int(prev.get("attempts") or 0) + 1,
     }
     run.state = {**(run.state or {}), "flights": flights}
@@ -251,4 +269,4 @@ async def complete_drone_mission_endpoint(
     attempt = await _own_drone_attempt(db, attempt_id, current)
     decided, run = await complete_drone_mission(db, attempt=attempt)
     await db.commit()
-    return await build_drone_state_out(db, attempt=decided, run=run)
+    return await build_drone_state_out(db, attempt=decided, run=run, viewer_user_id=current.id)

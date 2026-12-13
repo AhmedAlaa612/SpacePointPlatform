@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Plus, X, GripVertical, ImagePlus, Users, ExternalLink, Copy, Rocket } from "lucide-react"
+import { Plus, X, GripVertical, ImagePlus, Users, ExternalLink, Copy, Rocket, Target } from "lucide-react"
 import { EmptyState, Spinner } from "@/components/ui/primitives"
 import { ImageCropModal } from "@/components/ui/ImageCropModal"
 import { ObserverTeamModal } from "@/components/lms/ObserverTeamModal"
@@ -656,6 +656,22 @@ export function ChecklistItemsEditor({
                       className={addStepButtonCls}
                     >
                       <Rocket size={13} /> RocketLab
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingInitial({
+                          item_type: "external_link",
+                          title: "Drone Soccer",
+                          description: "Design your soccer drone and play cohort Drone Soccer matches.",
+                          external_url: "/learn/drone-soccer",
+                          scope: "individual",
+                        })
+                        setAddingType("external_link")
+                      }}
+                      className={addStepButtonCls}
+                    >
+                      <Target size={13} /> Drone Soccer
                     </button>
                   </Fragment>
                 )

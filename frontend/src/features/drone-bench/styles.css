@@ -1,5 +1,5 @@
 /* Drone Bench (React) · SpacePoint Design System (Tailwind CSS theme variables). Every class is prefixed db-. */
-.db-app {
+.db-app, .db-surface {
   --db-bg: hsl(var(--background));
   --db-card: hsl(var(--card));
   --db-line: hsl(var(--border));
@@ -12,12 +12,12 @@
   --db-accent-fg: hsl(var(--primary-foreground));
   --db-accent-2: hsl(var(--primary) / 0.85);
   --db-crimson: hsl(var(--destructive));
-  --db-ok: #10B981;
+  --db-ok: #16A34A;
   --db-err: hsl(var(--destructive));
   --db-dark: #07040d;
-  font-family: Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--db-ink); background: var(--db-bg);
-  display: flex; flex-direction: column; height: 100%; min-height: 560px; font-size: 14px; line-height: 1.45; }
-.db-app *, .db-app *::before, .db-app *::after { box-sizing: border-box; }
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--db-ink); background: var(--db-bg); font-size: 14px; line-height: 1.45; }
+.db-app { display: flex; flex-direction: column; height: 100%; min-height: 560px; }
+.db-app *, .db-app *::before, .db-app *::after, .db-surface *, .db-surface *::before, .db-surface *::after { box-sizing: border-box; }
 
 /* top bar */
 .db-top { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--db-line); background: var(--db-card); flex-wrap: wrap; }
@@ -54,7 +54,7 @@
 .db-ck { width: 24px; height: 24px; border-radius: 10px; display: grid; place-items: center; border: 1px solid var(--db-line); font-size: 11px; color: var(--db-muted); flex: none; }
 .db-eyebrow { font-size: 11.5px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--db-accent); font-weight: 700; margin: 0; }
 .db-note h2 { font-family: "Space Grotesk", Inter, sans-serif; font-size: 22px; font-weight: 700; margin: 4px 0 12px; }
-.db-card { background: var(--db-card); border: 1px solid var(--db-line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+.db-card { background: var(--db-card); border: 1px solid var(--db-line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
 .db-small { font-size: 13.5px; color: var(--db-soft); margin: 8px 0; line-height: 1.5; } .db-muted { color: var(--db-muted); }
 .db-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0 12px; }
 .db-table td { border-bottom: 1px solid var(--db-line); padding: 7px 4px; vertical-align: top; } .db-table td:last-child { text-align: right; font-family: ui-monospace, monospace; }
@@ -78,7 +78,23 @@
 .db-status { position: absolute; left: 10px; right: 10px; top: 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 10px; border-radius: 10px;
   background: rgba(9,9,11,.82); font: 12px ui-monospace, "JetBrains Mono", monospace; color: #E4E4D8; pointer-events: none; }
 .db-status b { color: #fff; } .db-warn { color: var(--db-err); font-weight: 700; } .db-mode { margin-left: auto; color: var(--db-accent); }
+.db-scoreboard { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 18px; padding: 10px 20px; border-radius: 10px;
+  background: rgba(5, 3, 10, 0.92); border: 1px solid rgba(255, 255, 255, 0.14); pointer-events: none; z-index: 4; }
+.db-sb-team { display: flex; align-items: center; gap: 10px; }
+.db-sb-label { font: 700 12px Inter, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; }
+.db-sb-score { font: 800 28px/1 ui-monospace, "JetBrains Mono", monospace; }
+.db-sb-mid { display: flex; flex-direction: column; align-items: center; padding: 0 12px; border-left: 1px solid rgba(255,255,255,0.12); border-right: 1px solid rgba(255,255,255,0.12); min-width: 112px; }
+.db-sb-clock { font: 800 24px/1.1 ui-monospace, "JetBrains Mono", monospace; color: #FFFFFF; }
+.db-sb-sub { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; margin-top: 3px; white-space: nowrap; }
+.db-telem-mini { position: absolute; right: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px; border-radius: 10px;
+  background: rgba(5, 3, 10, 0.84); border: 1px solid rgba(255,255,255,0.1); font: 11px ui-monospace, "JetBrains Mono", monospace; color: #D4D4D8; pointer-events: none; z-index: 3; }
+.db-telem-mini b { color: #FFFFFF; }
+.db-endcard { background: rgba(5, 3, 10, 0.94); border: 1px solid rgba(255,255,255,0.16); border-radius: 10px; padding: 20px 28px; display: flex; flex-direction: column; align-items: center; gap: 12px; min-width: 280px; }
+.db-end-title { font: 800 22px/1.1 "Space Grotesk", Inter, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; }
+.db-end-score { display: flex; align-items: center; gap: 12px; font: 800 28px/1.1 ui-monospace, "JetBrains Mono", monospace; color: #FFFFFF; }
 .db-coach { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); max-width: min(560px, 80%); background: hsl(var(--card) / 0.94); border-radius: 10px; padding: 8px 14px; pointer-events: none; border: 1px solid hsl(var(--primary) / 0.45); }
+.db-sim[data-soccer="1"] .db-mini { top: 12px; }
+.db-sim[data-soccer="1"] .db-coach { top: 94px; }
 .db-coach small { font: 600 11px ui-monospace, monospace; letter-spacing: 1.5px; text-transform: uppercase; color: var(--db-accent); } .db-coach p { margin: 2px 0 0; font-size: 14px; color: var(--db-ink); }
 .db-mini { position: absolute; left: 10px; top: 52px; width: 150px; height: 150px; border-radius: 10px; border: 1px solid rgba(255,255,255,.12); }
 .db-att { position: absolute; right: 10px; bottom: 52px; width: 260px; height: 92px; pointer-events: none; }
@@ -194,7 +210,7 @@
 
 /* drone soccer */
 .db-field { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; margin: 6px 0; } .db-field span { color: var(--db-muted); }
-.db-field select { font: inherit; font-size: 13px; padding: 6px; border-radius: 8px; border: 1px solid var(--db-line); background: var(--db-card); color: var(--db-ink); }
+.db-field select, .db-field input, .db-mpbox select { font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--db-line); background: var(--db-bg); color: var(--db-ink); }
 .db-massbar { height: 10px; border-radius: 6px; background: var(--db-line); overflow: hidden; margin-top: 8px; } .db-massbar i { display: block; height: 100%; background: var(--db-ok); }
 .db-massbar.over i { background: var(--db-err); } .db-hint.err { border-left-color: var(--db-err); }
 .db-listlink { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 10px; color: inherit; text-decoration: none; } .db-listlink:hover { background: var(--db-card); }
@@ -210,7 +226,7 @@
 .db-ok { color: var(--db-ok); font-weight: 700; }
 .db-mpwait { font-weight: 600; max-width: 420px; }
 .c3zone.db-mpl-A { background: hsl(var(--primary) / 0.92); color: var(--db-accent-fg); } .c3zone.db-mpl-B { background: hsl(var(--destructive) / 0.92); color: #fff; }
-@media (max-width: 760px) { .db-sim[data-mp="1"] .db-mini { top: 104px; } }
+@media (max-width: 760px) { .db-sim[data-mp="1"] .db-mini { top: 104px; } .db-sim[data-soccer="1"] .db-telem-mini { display: none; } .db-scoreboard { gap: 10px; padding: 8px 12px; } .db-sb-score { font-size: 22px; } .db-sb-clock { font-size: 18px; } }
 
 /* ===== Software phase ===== */
 .db-soft { grid-template-columns: clamp(195px, 14vw, 225px) minmax(0, 1fr) clamp(300px, 22vw, 350px); }
@@ -301,10 +317,10 @@
 .db-pf.n { background: var(--db-muted-bg); color: var(--db-muted); }
 .db-bfbody { overflow: auto; padding: 14px 16px; } .db-bfbody h3 { margin: 0 0 6px; font-family: "Space Grotesk", Inter, sans-serif; }
 .db-input { font: inherit; padding: 6px 9px; border: 1px solid var(--db-line); border-radius: 8px; background: var(--db-card); color: var(--db-ink); min-width: 220px; }
-.db-sticks { display: flex; align-items: center; gap: 18px; margin: 12px 0; } .db-swcol { display: flex; flex-direction: column; gap: 4px; } .db-swcol .db-chk { margin: 0; }
-.db-stick { position: relative; width: 120px; height: 120px; border-radius: 16px; background: #1b1f27; touch-action: none; cursor: pointer; flex: none; }
-.db-stick::before, .db-stick::after { content: ""; position: absolute; background: #333b4a; } .db-stick::before { left: 50%; top: 10px; bottom: 10px; width: 1px; } .db-stick::after { top: 50%; left: 10px; right: 10px; height: 1px; }
-.db-stick i { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: var(--db-accent); z-index: 1; }
+.db-bf .db-sticks { display: flex; align-items: center; gap: 18px; margin: 12px 0; } .db-swcol { display: flex; flex-direction: column; gap: 4px; } .db-swcol .db-chk { margin: 0; }
+.db-bf .db-stick { position: relative; width: 120px; height: 120px; border-radius: 10px; background: #1b1f27; touch-action: none; cursor: pointer; flex: none; }
+.db-bf .db-stick::before, .db-bf .db-stick::after { content: ""; position: absolute; background: #333b4a; } .db-bf .db-stick::before { left: 50%; top: 10px; bottom: 10px; width: 1px; } .db-bf .db-stick::after { top: 50%; left: 10px; right: 10px; height: 1px; }
+.db-bf .db-stick i { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: var(--db-accent); z-index: 1; }
 .db-bfbars { display: grid; gap: 4px; max-width: 420px; } .db-bar { display: grid; grid-template-columns: 70px 1fr 44px; gap: 8px; align-items: center; font-size: 12px; }
 .db-bar div { position: relative; height: 8px; background: var(--db-line); border-radius: 4px; } .db-bar i { position: absolute; top: -3px; width: 4px; height: 14px; margin-left: -2px; background: var(--db-accent); border-radius: 2px; }
 .db-bar b { font-family: ui-monospace, monospace; text-align: right; }

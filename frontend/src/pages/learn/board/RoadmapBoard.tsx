@@ -360,7 +360,8 @@ export default function RoadmapBoard() {
         />
       ) : (
         <TaskDrawer
-          key={openItem?.id ?? "closed"} item={openItem} items={items} assignmentId={assignmentId} teamName={checklist.team_name}
+          key={openItem?.id ?? "closed"} item={openItem} items={items} assignmentId={assignmentId}
+          cohortId={checklist.cohort_id ?? null} teamName={checklist.team_name}
           teamCode={checklist.team_code ?? null} teamMembers={checklist.team_members ?? []}
           teamMissionName={checklist.team_mission_name ?? null}
           teamMissionSummary={checklist.team_mission_summary ?? null}

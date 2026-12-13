@@ -87,8 +87,10 @@ DroneMatchRole = Literal["S", "D"]
 
 class DroneMatchCreateIn(BaseModel):
     cohort_id: UUID
+    title: str | None = Field(default=None, max_length=120)
     mode: DroneMatchMode = "team_vs_team"
     duration_s: int = Field(default=180, ge=60, le=300)
+    max_per_side: int = Field(default=3, ge=1, le=5)
 
 
 class DroneMatchJoinIn(BaseModel):
@@ -115,13 +117,51 @@ class DroneMatchPlayerOut(BaseModel):
 class DroneMatchOut(BaseModel):
     id: UUID
     cohort_id: UUID
+    created_by: UUID | None = None
+    title: str | None = None
     join_code: str
     mode: str
     status: str
     duration_s: int
+    max_per_side: int = 3
     score_a: int
     score_b: int
     started_at: datetime | None = None
     ended_at: datetime | None = None
     created_at: datetime
+    can_manage: bool = False
     players: list[DroneMatchPlayerOut] = []
+
+
+class DroneMatchStandingRowOut(BaseModel):
+    rank: int
+    user_id: UUID
+    callsign: str
+    matches_played: int
+    wins: int
+    draws: int
+    losses: int
+    goals_for: int
+    goals_against: int
+    points: int
+
+
+class DroneMatchStandingsOut(BaseModel):
+    cohort_id: UUID
+    running_matches: int
+    completed_matches: int
+    points_win: int
+    points_draw: int
+    points_loss: int
+    standings: list[DroneMatchStandingRowOut] = []
+
+
+class StudentMatchCohortOut(BaseModel):
+    id: UUID
+    name: str
+    program_name: str | None = None
+
+
+class StudentDroneMatchesOverviewOut(BaseModel):
+    cohorts: list[StudentMatchCohortOut] = []
+    matches: list[DroneMatchOut] = []

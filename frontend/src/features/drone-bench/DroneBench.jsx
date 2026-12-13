@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { CheckCircle2, Cpu, Lock, Radio } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { CheckCircle2, Cpu, Lock, Radio, Target } from "lucide-react";
 import { TileField } from "@/pages/learn/board/TileField";
 import { STEP_ICON } from "@/pages/learn/board/roadmap";
 import { PHASES, PHASE_TO_BACKEND, BACKEND_TO_PHASE, useBenchStore } from "./store.js";
@@ -79,8 +80,9 @@ function Bench({
   onWaivePcb,
   onRunComplete,
   onActiveStepChange,
-  teamMatchUrl,
   matchRoom,
+  cohorts = [],
+  cohortId = "",
   className = "",
 }) {
   const initialMerged = useMemo(() => {
@@ -150,6 +152,7 @@ function Bench({
 
   const syncTimer = useRef(null);
   const lastJsonRef = useRef("");
+  const latestPayloadRef = useRef(null);
   useEffect(() => {
     if (readOnly || !onStateChange) return;
     const payload = {
@@ -159,6 +162,7 @@ function Bench({
       pcb_waived: !!state.pcb_waived || !!pcbWaived,
       points_earned: Math.max(0, Number(state.score || 0)),
     };
+    latestPayloadRef.current = payload;
     const serialized = JSON.stringify(payload);
     if (serialized === lastJsonRef.current) return;
     clearTimeout(syncTimer.current);
@@ -168,6 +172,16 @@ function Bench({
     }, 650);
     return () => clearTimeout(syncTimer.current);
   }, [state, currentBackendStep, pcbWaived, readOnly, onStateChange]);
+
+  const flushSyncNow = async () => {
+    if (readOnly || !onStateChange || !latestPayloadRef.current) return;
+    clearTimeout(syncTimer.current);
+    const serialized = JSON.stringify(latestPayloadRef.current);
+    if (serialized !== lastJsonRef.current) {
+      lastJsonRef.current = serialized;
+      await onStateChange(latestPayloadRef.current);
+    }
+  };
 
   const isPhaseLocked = (phaseId) => {
     const bk = PHASE_TO_BACKEND[phaseId];
@@ -180,12 +194,13 @@ function Bench({
   const kitEditAllowed = !readOnly && attemptStatus === "in_progress";
 
   const handleRunComplete = (res, run) => {
-    if (res?.key) {
+    const missionKey = res?.mission || res?.key;
+    if (missionKey) {
       const flights = {
         ...(state.flights || {}),
-        [res.key]: {
-          passed: !!res.pass,
-          score: Number(res.pe ?? 0),
+        [missionKey]: {
+          passed: !!(state.flights?.[missionKey]?.passed || res.pass || missionKey === "free" || missionKey === "soccer_mp"),
+          score: Math.max(Number(state.flights?.[missionKey]?.score ?? 0), Number(res.pe ?? 0)),
           summary: res.summary || "",
         },
       };
@@ -200,16 +215,18 @@ function Bench({
     setOpenPhase(phaseId);
   };
 
-  const handleConfirmOpenStep = () => {
+  const handleConfirmOpenStep = async () => {
     if (!openPhase || !onConfirmStep) return;
-    onConfirmStep(PHASE_TO_BACKEND[openPhase] || openPhase);
-    setOpenPhase(null);
+    await flushSyncNow();
+    const ok = await onConfirmStep(PHASE_TO_BACKEND[openPhase] || openPhase);
+    if (ok !== false) setOpenPhase(null);
   };
 
-  const handleWaivePcbAndClose = () => {
+  const handleWaivePcbAndClose = async () => {
     if (!onWaivePcb) return;
-    onWaivePcb();
-    setOpenPhase(null);
+    await flushSyncNow();
+    const ok = await onWaivePcb();
+    if (ok !== false) setOpenPhase(null);
   };
 
   const tiles = visiblePhases.map((p) => {
@@ -224,7 +241,7 @@ function Bench({
         : isPcbAio
           ? pcbWaived
             ? "AIO integrated"
-            : "Optional · AIO"
+            : "Optional AIO"
           : null
       : null;
     return {
@@ -248,8 +265,10 @@ function Bench({
       <div className={"mx-auto max-w-[1100px] w-full px-5 sm:px-8 py-6 sm:py-8 flex flex-col gap-6 " + className}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-col gap-2.5">
-            <div className="w-fit flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide px-3 py-1.5 rounded-[10px] bg-primary/10 text-primary">
-              <Cpu className="size-3.5" /> Drone Bench &middot; {activeKitMeta.name}
+            <div className="w-fit flex items-center gap-2 text-xs font-semibold uppercase tracking-wide px-3 py-1.5 rounded-[10px] bg-primary/10 text-primary">
+              <Cpu className="size-3.5" />
+              <span>Drone Bench</span>
+              <span className="text-foreground">{activeKitMeta.name}</span>
             </div>
             <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight text-foreground">
               Quadcopter Engineering Bench
@@ -257,12 +276,20 @@ function Bench({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to="/learn/drone-soccer"
+              search={cohortId ? { cohort: cohortId } : {}}
+              className="inline-flex items-center gap-2 h-11 px-5 rounded-[10px] bg-primary text-primary-foreground hover:bg-primary/90 text-base font-bold transition-colors cursor-pointer"
+            >
+              <Target className="size-4 shrink-0" />
+              <span>Live Drone Soccer</span>
+            </Link>
             <button
               type="button"
               onClick={() => setLive(true)}
-              className={`inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 h-10 px-3.5 rounded-[10px] border text-sm font-semibold transition-colors cursor-pointer ${
                 liveSrc
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-500"
+                  ? "border-green-500/40 bg-green-500/15 text-green-600"
                   : "border-border bg-card hover:bg-muted text-foreground"
               }`}
             >
@@ -270,7 +297,7 @@ function Bench({
               <span>{liveSrc ? "Live IMU" : "Live drone"}</span>
             </button>
 
-            <div className="px-3.5 h-10 rounded-xl border border-border bg-card inline-flex items-center gap-2.5 text-sm font-mono">
+            <div className="px-3.5 h-10 rounded-[10px] border border-border bg-card inline-flex items-center gap-2.5 text-sm font-mono tabular-nums">
               <span>
                 <strong className="text-foreground">{state.score}</strong>{" "}
                 <span className="text-muted-foreground text-xs">pts</span>
@@ -283,11 +310,11 @@ function Bench({
             </div>
 
             {readOnly ? (
-              <div className="flex items-center gap-1.5 text-sm font-semibold text-emerald-500 px-2">
+              <div className="flex items-center gap-1.5 text-sm font-semibold text-green-600 px-2">
                 <CheckCircle2 className="size-5" /> Complete
               </div>
             ) : (
-              <div className="px-4 h-10 rounded-xl border border-border bg-card inline-flex items-center text-sm font-semibold text-foreground">
+              <div className="px-4 h-10 rounded-[10px] border border-border bg-card inline-flex items-center text-sm font-semibold text-foreground tabular-nums">
                 {confirmedCount} / {visiblePhases.length} Phases
               </div>
             )}
@@ -303,7 +330,7 @@ function Bench({
                 type="button"
                 disabled={!kitEditAllowed}
                 onClick={() => dispatch({ type: "kit", kit: k.id })}
-                className={`text-left p-4 rounded-xl border transition-all flex items-center gap-3.5 cursor-pointer disabled:cursor-not-allowed ${
+                className={`text-left p-4 rounded-[10px] border transition-all flex items-center gap-3.5 cursor-pointer disabled:cursor-not-allowed ${
                   active
                     ? "border-primary bg-primary/10 ring-1 ring-primary/30 text-foreground"
                     : "border-border bg-card hover:bg-muted/40 text-foreground"
@@ -312,13 +339,15 @@ function Bench({
                 <QuadKitGlyph kitId={k.id} active={active} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-bold truncate">{k.name}</span>
-                    <span className="text-[11px] font-mono px-2 py-0.5 rounded-lg bg-muted text-muted-foreground shrink-0">
+                    <span className="text-sm font-bold">{k.name}</span>
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded-[10px] bg-muted text-muted-foreground shrink-0">
                       {k.tag}
                     </span>
                   </div>
-                  <div className="text-xs text-muted-foreground mt-1">
-                    {Math.round(k.veh.auw)} g &middot; {k.veh.cells}S {k.veh.mah} mAh &middot; {k.veh.tw.toFixed(1)}:1 T/W
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mt-1 tabular-nums">
+                    <span>{Math.round(k.veh.auw)} g</span>
+                    <span>{k.veh.cells}S {k.veh.mah} mAh</span>
+                    <span>{k.veh.tw.toFixed(1)}:1 T/W</span>
                   </div>
                 </div>
               </button>
@@ -368,8 +397,9 @@ function Bench({
                 state={state}
                 dispatch={dispatch}
                 onRunComplete={handleRunComplete}
-                teamMatchUrl={teamMatchUrl}
                 matchRoom={matchRoom}
+                cohorts={cohorts}
+                cohortId={cohortId}
               />
             )}
             {openPhase === "mech" &&

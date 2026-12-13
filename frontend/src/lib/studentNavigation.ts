@@ -9,6 +9,7 @@ export const STUDENT_NAVIGATION_ITEMS = [
   "games",
   "arcade",
   "rocket-lab",
+  "drone-soccer",
   "leaderboard",
   "profile",
   "internship-apply",
@@ -22,7 +23,7 @@ export interface StudentNavigationConfig {
 }
 
 export const DEFAULT_STUDENT_NAVIGATION_CONFIG: StudentNavigationConfig = {
-  visible_items: ["home", "my-courses", "books", "checklists", "games", "leaderboard", "internship-apply"],
+  visible_items: ["home", "my-courses", "books", "checklists", "games", "drone-soccer", "leaderboard", "internship-apply"],
   show_active_program_shortcut: true,
 };
 

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { ArrowLeft, CheckCircle2, ChevronRight, Cpu, Lock } from "lucide-react";
 import DroneBench from "@/features/drone-bench/DroneBench.jsx";
 import { DRONE_FIELD_GUIDE_CHAPTERS } from "@/features/drone-bench/droneGuideData";
 import { createSpacePointMatchRoom } from "@/features/drone-bench/engine/spacepointRoom";
+import { getStudentDroneMatchesOverviewApi } from "@/api/droneMatches";
 import { useAuth } from "@/context/AuthContext";
 import "@/features/drone-bench/styles.css";
 import "@/features/drone-bench/lc-content.css";
@@ -85,19 +87,37 @@ export default function DroneMissionPage() {
  const [activeStepKey, setActiveStepKey] = useState<string>("basics");
  const [celebration, setCelebration] = useState<{ title: string; subtitle: string } | null>(null);
  const savingRef = useRef(false);
+ const pendingPayloadRef = useRef<{
+   active_kit: DroneKit;
+   active_step: string;
+   state: Record<string, unknown>;
+   pcb_waived: boolean;
+   points_earned: number;
+ } | null>(null);
+ const drainPromiseRef = useRef<Promise<boolean> | null>(null);
+ const runStateRef = useRef(runState);
+ runStateRef.current = runState;
  const { currentUser } = useAuth();
  const currentUserId = currentUser?.id;
  const currentUserCallsign = currentUser?.full_name || "Pilot";
  const currentCohortId = runState?.cohort_id;
+
+ const { data: matchOverview } = useQuery({
+   queryKey: ["student-drone-matches-overview"],
+   queryFn: getStudentDroneMatchesOverviewApi,
+   enabled: !!currentUserId,
+ });
+ const matchCohorts = useMemo(() => matchOverview?.cohorts || [], [matchOverview?.cohorts]);
 
  const matchRoom = useMemo(() => {
  if (!currentUserId) return undefined;
  return createSpacePointMatchRoom({
  userId: currentUserId,
  cohortId: currentCohortId,
+ cohorts: matchCohorts,
  defaultCallsign: currentUserCallsign,
  });
- }, [currentUserId, currentCohortId, currentUserCallsign]);
+ }, [currentUserId, currentCohortId, matchCohorts, currentUserCallsign]);
 
  const load = useCallback(() => {
  fetchDroneState(attemptId)
@@ -112,6 +132,48 @@ export default function DroneMissionPage() {
  load();
  }, [load]);
 
+ const flushPendingState = useCallback(async (): Promise<boolean> => {
+   if (drainPromiseRef.current) {
+     return drainPromiseRef.current;
+   }
+   const job = (async () => {
+     let ok = true;
+     while (pendingPayloadRef.current) {
+       const currentRun = runStateRef.current;
+       if (!currentRun || currentRun.attempt_status !== "in_progress") {
+         pendingPayloadRef.current = null;
+         break;
+       }
+       const nextPayload = pendingPayloadRef.current;
+       pendingPayloadRef.current = null;
+       savingRef.current = true;
+       setActionError("");
+       try {
+         const updated = await patchDroneState(attemptId, {
+           active_kit: nextPayload.active_kit,
+           active_step: nextPayload.active_step as DroneStepKey,
+           state: nextPayload.state,
+           pcb_waived: nextPayload.pcb_waived,
+           points_earned: nextPayload.points_earned,
+         });
+         setRunState(updated);
+       } catch (err) {
+         setActionError(errorDetail(err, "Failed to sync progress."));
+         ok = false;
+       } finally {
+         savingRef.current = false;
+       }
+     }
+     return ok;
+   })();
+   drainPromiseRef.current = job;
+   try {
+     return await job;
+   } finally {
+     drainPromiseRef.current = null;
+   }
+ }, [attemptId]);
+
  const handleStateChange = useCallback(
  async (payload: {
  active_kit: DroneKit;
@@ -120,32 +182,21 @@ export default function DroneMissionPage() {
  pcb_waived: boolean;
  points_earned: number;
  }) => {
- if (!runState || runState.attempt_status !== "in_progress" || savingRef.current) return;
- savingRef.current = true;
- setActionError("");
- try {
- const updated = await patchDroneState(attemptId, {
- active_kit: payload.active_kit,
- active_step: payload.active_step as DroneStepKey,
- state: payload.state,
- pcb_waived: payload.pcb_waived,
- points_earned: payload.points_earned,
- });
- setRunState(updated);
- } catch (err) {
- setActionError(errorDetail(err, "Failed to sync progress."));
- } finally {
- savingRef.current = false;
- }
+ const currentRun = runStateRef.current;
+ if (!currentRun || currentRun.attempt_status !== "in_progress") return;
+ pendingPayloadRef.current = payload;
+ await flushPendingState();
  },
-    [attemptId, runState],
+    [flushPendingState],
   );
 
- const handleWaivePcb = useCallback(async () => {
- if (!runState || runState.attempt_status !== "in_progress") return;
+ const handleWaivePcb = useCallback(async (): Promise<boolean> => {
+ const currentRun = runStateRef.current;
+ if (!currentRun || currentRun.attempt_status !== "in_progress") return false;
  setConfirmingStep("pcb");
  setActionError("");
  try {
+ await flushPendingState();
  const patched = await patchDroneState(attemptId, { pcb_waived: true });
  const confirmed = await confirmDroneStep(attemptId, "pcb");
  setRunState(confirmed.attempt_status ? confirmed : patched);
@@ -165,19 +216,24 @@ export default function DroneMissionPage() {
  subtitle: "Integrated CrazyF411 AIO board confirmed for your build.",
  });
  }
+ return true;
  } catch (err) {
  setActionError(errorDetail(err, "Failed to confirm AIO board."));
+ return false;
  } finally {
  setConfirmingStep(null);
  }
- }, [attemptId, runState]);
+ }, [attemptId, flushPendingState]);
 
  const handleConfirmStep = useCallback(
- async (stepKey: string) => {
- if (!runState || runState.attempt_status !== "in_progress") return;
+ async (stepKey: string): Promise<boolean> => {
+ const currentRun = runStateRef.current;
+ if (!currentRun || currentRun.attempt_status !== "in_progress") return false;
  setConfirmingStep(stepKey);
  setActionError("");
  try {
+ const synced = await flushPendingState();
+ if (!synced) return false;
  const next = await confirmDroneStep(attemptId, stepKey as DroneStepKey);
  const allConfirmed = ALL_STEP_KEYS.every(
           (k) => next.included_steps[k] === false || next.confirmed_steps.includes(k),
@@ -197,19 +253,21 @@ export default function DroneMissionPage() {
  subtitle: "Step verification recorded on your cohort checklist.",
  });
  }
+ return true;
  } catch (err) {
  setActionError(errorDetail(err, "Complete all required sub-steps before confirming."));
+ return false;
  } finally {
  setConfirmingStep(null);
  }
  },
-    [attemptId, runState],
+    [attemptId, flushPendingState],
   );
 
  const handleRunComplete = useCallback(
  async (res: Record<string, unknown>, rawRun?: Record<string, unknown>) => {
  if (!runState || runState.attempt_status !== "in_progress") return;
- const key = String(res.key || res.mission || "hover");
+ const key = String(res.mission || "hover");
  const kit = (res.kit as DroneKit) || runState.active_kit || "aio";
  const telemetry = downsampleTelemetry(rawRun?.log);
  const durationS = telemetry.length > 0 ? Number(telemetry[telemetry.length - 1].t ?? 0) : Number(res.time ?? 0);
@@ -301,18 +359,18 @@ export default function DroneMissionPage() {
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {runState.frozen_steps.length > 0 && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[10px] bg-secondary text-secondary-foreground text-xs font-medium">
               <Lock className="size-3.5" /> Checkpoint Locks Active
             </span>
           )}
           {passed ? (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[10px] bg-emerald-500/15 text-emerald-500 text-xs font-semibold">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[10px] bg-green-500/15 text-green-600 text-xs font-semibold">
               <CheckCircle2 className="size-3.5" /> Mission Completed
             </span>
           ) : (
-            <span className="px-2.5 py-1 rounded-[10px] bg-muted text-foreground text-xs font-semibold">
+            <span className="px-2.5 py-1 rounded-[10px] bg-muted text-foreground text-xs font-semibold tabular-nums">
               {runState.confirmed_steps.length} Confirmed
             </span>
           )}
@@ -331,7 +389,7 @@ export default function DroneMissionPage() {
 
       {actionError && (
         <div className="mx-auto max-w-[1100px] w-full px-4 mt-4">
-          <div className="px-4 py-3 rounded-xl border border-destructive/40 bg-destructive/15 text-destructive text-sm font-semibold">
+          <div className="px-4 py-3 rounded-[10px] border border-destructive/40 bg-destructive/15 text-destructive text-sm font-semibold">
             {actionError}
           </div>
         </div>
@@ -359,6 +417,8 @@ export default function DroneMissionPage() {
           onRunComplete={handleRunComplete}
           onActiveStepChange={setActiveStepKey}
           matchRoom={matchRoom}
+          cohorts={matchCohorts}
+          cohortId={currentCohortId || ""}
         />
       </div>
 

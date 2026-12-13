@@ -103,9 +103,11 @@ class DroneSoccerMatch(Base):
         nullable=True,
     )
     join_code: Mapped[str] = mapped_column(String(12), nullable=False, unique=True, index=True)
+    title: Mapped[str | None] = mapped_column(String(120), nullable=True)
     mode: Mapped[str] = mapped_column(String(32), nullable=False, default="team_vs_team")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="lobby")
     duration_s: Mapped[int] = mapped_column(Integer, nullable=False, default=180)
+    max_per_side: Mapped[int] = mapped_column(Integer, nullable=False, default=3, server_default="3")
     score_a: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     score_b: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -2,7 +2,8 @@
    Missions on the left; the simulator (or the flight data plots) in the centre; the six steps in the notebook.
    On a phone the three areas become tabs (Missions · Fly · Notebook). */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Play, Target } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Check, ExternalLink, Play, Target } from "lucide-react";
 import FlightSimulator from "../components/FlightSimulator.jsx";
 import FlightData from "../components/FlightData.jsx";
 import MatchLobby, { useMatch } from "../components/MatchLobby.jsx";
@@ -50,7 +51,7 @@ function MyDrone({ my, set, state, locked }) { const base = kitOf(state.kit).veh
       <p className="db-small db-muted">Empty boxes use the grey suggestion: your Mechanical build (mass with the battery placed) and the kit's motor data.</p>
       {v && <p className="db-small">Thrust : weight <b>{v.veh.tw.toFixed(1)} : 1</b> · hover ≈ {(v.veh.hoverThrEst * 100).toFixed(0)} % · ≈ {v.veh.ftEst.toFixed(1)} min{v.checks.map(c => <span key={c} className="db-bad"> · {c}</span>)}</p>}</>}</details>; }
 
-export default function FlightLab({ state, dispatch, onRunComplete, teamMatchUrl, matchRoom }) {
+export default function FlightLab({ state, dispatch, onRunComplete, matchRoom, cohorts = [], cohortId = "" }) {
   const f = state.flight, M = MISSIONS[f.mission] || MISSIONS.hover, set = patch => dispatch({ type: "flight", patch });
   const step = f.step || "plan", pid = f.pid || PID0, alt = f.alt || ALT0, my = f.my || { on: false }, preds = f.preds || {}, P = preds[f.mission] || {};
   const [pane, setPane] = useState("center"), [last, setLast] = useState(null), lastRun = useRef(null), [fv, setFv] = useState("3d"), [replayAt, setReplayAt] = useState(null);
@@ -58,8 +59,10 @@ export default function FlightLab({ state, dispatch, onRunComplete, teamMatchUrl
   const notify = useToasts(); const [startSignal, setStartSignal] = useState(0); const flyingRef = useRef(false); flyingRef.current = flying;
   const [mpOn, setMpOn] = useState(!!M.mp); useEffect(() => { if (M.mp) setMpOn(true); }, [M.mp]);
   const misRef = useRef(f.mission); misRef.current = f.mission;
-  const match = useMatch({ enabled: mpOn, settings: f.mp, getRoom: matchRoom, onSettings: mp => set({ mp }), onToast: t => notify(t, "ok", 2200),
-    onLive: () => { if (MISSIONS[misRef.current]?.mp && !flyingRef.current) { setStartSignal(n => n + 1); setPane("center"); notify(`Match on! You are ${MP_TEAM[match?.s.team || "A"].n} · ${match?.s.role === "D" ? "defender" : "striker"}.`, "ok", 2600); } } });
+  const matchRef = useRef(null);
+  const match = useMatch({ enabled: mpOn, settings: f.mp, getRoom: matchRoom, cohorts, cohortId, onSettings: mp => set({ mp }), onToast: t => notify(t, "ok", 2200),
+    onLive: () => { if (MISSIONS[misRef.current]?.mp && !flyingRef.current) { const cur = matchRef.current; setStartSignal(n => n + 1); setPane("center"); notify(`Match on! You are ${MP_TEAM[cur?.s.team || "A"].n} (${cur?.s.role === "D" ? "defender" : "striker"}).`, "ok", 2600); } } });
+  matchRef.current = match;
   useEffect(() => { if (match) match.setDesign(socCalc(socd)); }, [match, JSON.stringify(socd)]);   // eslint-disable-line
   const veh = useMemo(() => my.on && !M.soccer ? myVehicle(my, kitOf(state.kit)) : null, [my, M.soccer, state.kit]);
   const tuning = useMemo(() => ({ pid, alt, vib: f.vib || "low", glpf: f.glpf || 100, veh }), [pid, alt, f.vib, f.glpf, veh]);
@@ -73,25 +76,32 @@ export default function FlightLab({ state, dispatch, onRunComplete, teamMatchUrl
   const go = s => { set({ step: s }); if (s === "fly") { setFv("3d"); setPane("center"); } };
   const csv = () => { const r = lastRun.current; if (r) saveFile(`flight_${r.mission}_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`, r.csv()); };
   const R = last && last.mission === f.mission ? last : null;
-  const head = (i, t, lede) => <><p className="db-eyebrow">Step {i} of 6 · Flight Lab</p><h2>{t}</h2>{lede && <p className="db-small">{lede}</p>}</>;
+  const head = (i, t, lede) => <><p className="db-eyebrow tabular-nums">Step {i} of 6 | Flight Lab</p><h2>{t}</h2>{lede && <p className="db-small">{lede}</p>}</>;
 
   let note = null;
-  if (step === "plan") note = <>{head(1, "Plan the mission", <><b>{M.name}</b> · {M.d}</>)}<div className="db-card"><b>Pass criteria</b><br />{M.goal}</div>
+  if (step === "plan") note = <>{head(1, "Plan the mission", <><b>{M.name}</b> — {M.d}</>)}<div className="db-card"><b>Pass criteria</b><br />{M.goal}</div>
     {V && <><h3>Vehicle readiness</h3><table className="db-table"><tbody><tr><td>Vehicle</td><td>{V.name}</td></tr><tr><td>All-up weight</td><td>{(V.auw || 0).toFixed(0)} g</td></tr><tr><td>Thrust : weight</td><td>{(V.tw || 0).toFixed(1)} : 1</td></tr>
       <tr><td>Battery</td><td>{V.cells}S {V.mah} mAh {V.C}C</td></tr><tr><td>Estimated hover time</td><td>{(V.ftEst || 0).toFixed(1)} min</td></tr></tbody></table>
       <MyDrone my={my} set={v => set({ my: v })} state={state} locked={flying} /></>}
-    {M.mp && match && <MatchLobby match={match} locked={flying} />}
-    {M.mp && match?.state === "none" && teamMatchUrl && <p className="db-small">Or play it in the <a href={teamMatchUrl} target="_blank" rel="noopener">Drone Bench ↗</a>.</p>}
+    {M.mp && (
+      <div className="db-card rounded-[10px] flex items-center justify-between gap-2">
+        <span className="db-small m-0">Play standalone 1v1–3v3 pickup matches and cohort standings:</span>
+        <Link to="/learn/drone-soccer" className="db-btn sm primary shrink-0">
+          Open Arena <ExternalLink size={12} />
+        </Link>
+      </div>
+    )}
+    {M.mp && match && <MatchLobby match={match} locked={flying} cohortId={cohortId} />}
     {M.soccer && <SocDesign d={socd} locked={flying} onChange={d => set({ socd: d })} />}
     <h3>Controls</h3><p className="db-small">{M.auto ? "The autopilot flies this mission. You watch and then analyse." : "T takes off, L lands, the arrows move, A/D turn, W/S climb. On a touch screen the two sticks appear. The coach on the 3D view tells you what to do next."}</p>
     <div className="db-row"><button className="db-btn primary" onClick={() => go("predict")}>Next: predict →</button></div></>;
   if (step === "predict") note = <>{head(2, "Commit to a prediction", "Write your numbers before you fly. After the flight, Analyze compares them with the log.")}
     {(PREDS[f.mission] || []).length ? PREDS[f.mission].map(([k, n, u, hint]) => <label key={k} className="db-field"><span>{n} {u && <small>({u})</small>}</span><input type="number" step="any" value={P[k] ?? ""} onChange={e => set({ preds: { ...preds, [f.mission]: { ...P, [k]: e.target.value } } })} />{hint && <small className="db-muted">{hint}</small>}</label>) : <p className="db-muted">Free flight has no numeric target.</p>}
     <label className="db-field"><span>Hypothesis</span><textarea rows="3" placeholder="What will limit this flight, and why?" value={(f.hyp || {})[f.mission] || ""} onChange={e => set({ hyp: { ...(f.hyp || {}), [f.mission]: e.target.value } })} /></label>
-    {V && <details className="db-small"><summary>Hints from Real builds</summary><p>Estimated hover throttle {((V.hoverThrEst || 0) * 100).toFixed(0)} % of full thrust · hover current {(V.IhovEst || 0).toFixed(1)} A · hover time {(V.ftEst || 0).toFixed(1)} min (80 % of the pack).</p></details>}
-    <div className="db-row"><button className="db-btn primary" onClick={() => go("fly")}>Lock prediction · fly →</button></div></>;
+    {V && <details className="db-small"><summary>Hints from Real builds</summary><p>Estimated hover throttle {((V.hoverThrEst || 0) * 100).toFixed(0)} % of full thrust | hover current {(V.IhovEst || 0).toFixed(1)} A | hover time {(V.ftEst || 0).toFixed(1)} min (80 % of the pack).</p></details>}
+    <div className="db-row"><button className="db-btn primary" onClick={() => go("fly")}>Lock prediction &amp; fly →</button></div></>;
   if (step === "fly") note = <>{head(3, "Fly", flying ? "The flight is being logged. Finish the mission, or end the flight." : "Press Start. The flight is logged for Analyze.")}<div className="db-card"><b>{M.name}</b><br />{M.goal}</div>
-    {M.mp && match && <MatchLobby match={match} locked={flying} />}
+    {M.mp && match && <MatchLobby match={match} locked={flying} cohortId={cohortId} />}
     {!M.auto && <><h3>Flight mode <small>(H to switch)</small></h3><Seg label="Flight mode" value={f.assist} options={ASSIST} onChange={a => set({ assist: a })} /><p className="db-small">{ASSIST[f.assist].d}</p>
       <h3>Speed</h3><Seg label="Speed" value={f.speed} options={SPEED} onChange={v => set({ speed: v })} /><p className="db-small">{SPEED[f.speed].d}</p>
       {!M.soccer && <><h3>Wind <small>(set before the start)</small></h3><Seg label="Wind" value={f.wind} options={WIND} onChange={v => set({ wind: v })} /></>}</>}
@@ -122,7 +132,7 @@ export default function FlightLab({ state, dispatch, onRunComplete, teamMatchUrl
       <Slider label="Gyro filter cutoff" value={f.glpf || 100} min={30} max={300} step={5} fmt={v => v + " Hz"} onChange={v => set({ glpf: v })} />
       <p className="db-small db-muted">Vibration from unbalanced props reaches the gyro. The D-term amplifies it into jittery motors. A lower filter cutoff removes more noise but delays the signal, and too much delay makes the drone oscillate. Try High vibration with D at 200 %, then fix it.</p>
       <div className="db-row"><button className="db-btn sm" onClick={() => set({ pid: PID0, alt: ALT0, vib: "low", glpf: 100 })}>Reset gains</button></div>
-      <h3>Iteration history</h3><table className="db-table"><thead><tr><th>#</th><th>Mission</th><th>Vehicle</th><th>Angle / PID %</th><th>Result</th></tr></thead><tbody>{runs.length ? runs.map(r => <tr key={r.n}><td>{r.n}</td><td>{MISSIONS[r.mission]?.name}</td><td>{r.veh || "–"}</td><td>{r.pid ? `${Math.round((r.pid.a ?? 1) * 100)} (${Math.round(r.pid.p * 100)}/${Math.round(r.pid.i * 100)}/${Math.round(r.pid.d * 100)})` : "–"}</td><td>{r.pass ? <Check size={12} className="inline text-emerald-500" /> : ""} {r.key}</td></tr>) : <tr><td colSpan="5" className="db-muted">No flights yet</td></tr>}</tbody></table>
+      <h3>Iteration history</h3><table className="db-table"><thead><tr><th>#</th><th>Mission</th><th>Vehicle</th><th>Angle / PID %</th><th>Result</th></tr></thead><tbody>{runs.length ? runs.map(r => <tr key={r.n}><td>{r.n}</td><td>{MISSIONS[r.mission]?.name}</td><td>{r.veh || "–"}</td><td className="tabular-nums">{r.pid ? `${Math.round((r.pid.a ?? 1) * 100)} (${Math.round(r.pid.p * 100)}/${Math.round(r.pid.i * 100)}/${Math.round(r.pid.d * 100)})` : "–"}</td><td>{r.pass ? <Check size={12} className="inline text-green-600" /> : ""} {r.key}</td></tr>) : <tr><td colSpan="5" className="db-muted">No flights yet</td></tr>}</tbody></table>
       <div className="db-row"><button className="db-btn primary" onClick={() => go("fly")}>Fly again →</button><button className="db-btn" onClick={() => go("plan")}>New mission</button></div></>;
 
   return <div className="db-main db-flab" data-pane={pane}>
@@ -144,7 +154,7 @@ export default function FlightLab({ state, dispatch, onRunComplete, teamMatchUrl
       <ol className="db-lifecycle" aria-label="Flight lifecycle">{STEPS.map(([k, n, sub], i) => <li key={k}><button aria-current={step === k} onClick={() => go(k)} title={sub}><i>{i + 1}</i>{n}</button></li>)}</ol>
       {note}
       <h3>Your flights</h3>
-      <table className="db-table"><tbody>{runs.length ? runs.map(r => <tr key={r.n}><td>{r.n}</td><td>{MISSIONS[r.mission]?.name}</td><td>{r.pass ? <Check size={12} className="inline text-emerald-500" /> : ""} {r.key}</td></tr>) : <tr><td colSpan={3} className="db-muted">No flights yet</td></tr>}</tbody></table>
+      <table className="db-table"><tbody>{runs.length ? runs.map(r => <tr key={r.n}><td className="tabular-nums">{r.n}</td><td>{MISSIONS[r.mission]?.name}</td><td>{r.pass ? <Check size={12} className="inline text-green-600" /> : ""} {r.key}</td></tr>) : <tr><td colSpan={3} className="db-muted">No flights yet</td></tr>}</tbody></table>
     </aside>
     <nav className="db-tabs" aria-label="Flight Lab panes">{[["rail", "Missions"], ["center", "Fly"], ["note", "Notebook"]].map(([k, n]) => <button key={k} aria-current={pane === k} onClick={() => setPane(k)}>{n}</button>)}</nav>
   </div>;

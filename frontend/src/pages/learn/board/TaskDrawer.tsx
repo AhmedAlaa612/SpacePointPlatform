@@ -1452,11 +1452,12 @@ function DrawerBody({
  * lifted from the old `ChecklistItemRow` (`LearnChecklist.tsx`, now
  * retired), not rewritten. */
 export function TaskDrawer({
-  item, items, assignmentId, teamName, teamCode, teamMembers, teamMissionName, teamMissionSummary, teamFinalLocked, onClose, onChanged,
+  item, items, assignmentId, cohortId, teamName, teamCode, teamMembers, teamMissionName, teamMissionSummary, teamFinalLocked, onClose, onChanged,
 }: {
   item: LmsProgramChecklistItem | null;
   items?: LmsProgramChecklistItem[];
   assignmentId: string;
+  cohortId?: string | null;
   teamName: string | null;
   teamCode?: string | null;
   teamMembers?: LmsTeamMember[];
@@ -1684,6 +1685,11 @@ export function TaskDrawer({
           to: "/learn/rocket-lab",
           search: { program: assignmentId, itemId: item.id } as never,
         });
+      } else if (target.url.startsWith("/learn/drone-soccer") || target.url.includes("drone-soccer")) {
+        void navigate({
+          to: "/learn/drone-soccer",
+          search: { ...(cohortId ? { cohort: cohortId } : {}), program: assignmentId, itemId: item.id } as never,
+        });
       } else {
         window.open(ensureAbsoluteUrl(target.url), "_blank", "noreferrer");
       }
@@ -1736,6 +1742,7 @@ export function TaskDrawer({
     target.kind === "arcade_game" ? (done ? "Replay game" : "Play game") :
     target.kind === "book" ? (done ? "Review book" : "Open book") :
     target.kind === "external" && (target.url.startsWith("/learn/rocket-lab") || target.url.includes("rocket-lab")) ? "Launch RocketLab" :
+    target.kind === "external" && (target.url.startsWith("/learn/drone-soccer") || target.url.includes("drone-soccer")) ? "Open Drone Soccer" :
     target.kind === "external" ? "Open the link" : "Open";
 
   const canSubmit = !hasGuideline || guidelineOpened;

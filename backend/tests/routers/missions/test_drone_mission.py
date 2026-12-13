@@ -328,3 +328,112 @@ async def test_drone_gating_and_analytics_integration(db, client):
     assert an_res.status_code == 200
     missions = an_res.json()["missions"]
     assert any(m["mission_id"] == str(mission.id) and m["mission_kind"] == "drone" for m in missions)
+
+
+@pytest.mark.asyncio
+async def test_br_kit_f07_and_flights_state_preservation(db, client):
+    staff = await _staff(db)
+    cohort = await _cohort(db)
+    student = await _student(db, cohort_id=cohort.id)
+    mission, variant = await _create_drone_mission(db, creator_id=staff.id)
+
+    attempt = MissionAttempt(
+        id=uuid.uuid4(),
+        mission_id=mission.id,
+        variant_id=variant.id,
+        user_id=student.id,
+        cohort_id=cohort.id,
+        attempt_no=1,
+        status="in_progress",
+    )
+    db.add(attempt)
+    await db.commit()
+    attempt_id = str(attempt.id)
+
+    # Open run on br kit
+    init_res = await client.get(f"/missions/drone/attempts/{attempt_id}", headers=_headers(student))
+    assert init_res.status_code == 200
+
+    sw_state = {
+        "kit": "br",
+        "phase": "software",
+        "diy": {
+            "aio": {"completed": {}, "faults": {}, "done": {}},
+            "bl": {"completed": {}, "faults": {}, "done": {}},
+            "br": {"completed": {}, "faults": {}, "done": {}},
+        },
+        "pcb": {"completed": {}, "rules": {}},
+        "mech": {"br": {}},
+        "soft": {
+            "passed": {f"br_{k}": True for k in ["f00", "f01", "f02", "f03", "f04", "f05", "f06", "f08", "f09"]},
+            "cfg": {"arm": 1, "fs": 1, "pid": 1, "modes": 1},
+        },
+        "flight": {},
+    }
+    p_res = await client.patch(
+        f"/missions/drone/attempts/{attempt_id}",
+        json={"active_kit": "br", "active_step": "software", "state": sw_state, "points_earned": 100},
+        headers=_headers(student),
+    )
+    assert p_res.status_code == 200
+    body = p_res.json()
+    assert body["substeps_done"]["software"]["f07"] is True
+    assert body["steps_valid"]["software"] is True
+
+    # Log flight, re-log lower score (no double award), log higher score (+delta only)
+    f1 = await client.post(
+        f"/missions/drone/attempts/{attempt_id}/flights",
+        json={
+            "mission_id_key": "hover",
+            "kit": "br",
+            "passed": True,
+            "score": 100,
+            "duration_s": 12.0,
+            "metrics": {"summary": "hover 100"},
+            "telemetry_summary": [{"t": 0.0, "y": 1.0}],
+        },
+        headers=_headers(student),
+    )
+    assert f1.status_code == 201
+    pts_after_1 = f1.json()["points_earned"]
+
+    f2 = await client.post(
+        f"/missions/drone/attempts/{attempt_id}/flights",
+        json={
+            "mission_id_key": "hover",
+            "kit": "br",
+            "passed": True,
+            "score": 80,
+            "duration_s": 11.0,
+            "metrics": {"summary": "hover 80"},
+            "telemetry_summary": [{"t": 0.0, "y": 1.0}],
+        },
+        headers=_headers(student),
+    )
+    assert f2.status_code == 201
+    assert f2.json()["points_earned"] == pts_after_1
+
+    f3 = await client.post(
+        f"/missions/drone/attempts/{attempt_id}/flights",
+        json={
+            "mission_id_key": "hover",
+            "kit": "br",
+            "passed": True,
+            "score": 130,
+            "duration_s": 10.5,
+            "metrics": {"summary": "hover 130"},
+            "telemetry_summary": [{"t": 0.0, "y": 1.0}],
+        },
+        headers=_headers(student),
+    )
+    assert f3.status_code == 201
+    assert f3.json()["points_earned"] == pts_after_1 + 30
+
+    # Stale client autosave missing state["flights"] must preserve server flights
+    p2_res = await client.patch(
+        f"/missions/drone/attempts/{attempt_id}",
+        json={"state": {**sw_state, "flights": {}}},
+        headers=_headers(student),
+    )
+    assert p2_res.status_code == 200
+    assert p2_res.json()["state"]["flights"]["hover"]["best_score"] == 130

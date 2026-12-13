@@ -13,6 +13,7 @@ StudentNavigationItem = Literal[
     "games",
     "arcade",
     "rocket-lab",
+    "drone-soccer",
     "leaderboard",
     "profile",
     "internship-apply",
@@ -24,6 +25,7 @@ DEFAULT_VISIBLE_STUDENT_NAVIGATION: tuple[StudentNavigationItem, ...] = (
     "books",
     "checklists",
     "games",
+    "drone-soccer",
     "leaderboard",
     "internship-apply",
 )
