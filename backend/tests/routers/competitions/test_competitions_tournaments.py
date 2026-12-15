@@ -89,6 +89,7 @@ async def test_cup_bracket_generation_live_scoring_advancement_and_podium(db, cl
             "name": "Drone Soccer Cup",
             "format": "cup",
             "match_duration_seconds": 300,
+            "sets_per_match": 1,
             "rank_points_config": {"1": 25, "2": 20, "3": 15},
         },
     )
@@ -308,6 +309,7 @@ async def test_league_round_generation_pairing_cards_standings_and_rubric_sync(d
             "name": "Cohort A League",
             "format": "league",
             "match_duration_seconds": 300,
+            "sets_per_match": 1,
             "points_win": 3,
             "points_draw": 1,
             "points_loss": 0,
@@ -453,6 +455,7 @@ async def test_league_team_exclusion_persists_omits_rounds_standings_and_bonus(d
             "name": "Filtered League",
             "format": "league",
             "match_duration_seconds": 300,
+            "sets_per_match": 1,
             "points_win": 3,
             "points_draw": 1,
             "points_loss": 0,
@@ -520,3 +523,162 @@ async def test_league_team_exclusion_persists_omits_rounds_standings_and_bonus(d
     r2_matches = [m for m in gen2_resp.json()["matches"] if m["round_number"] == 2]
     assert len(r2_matches) == 1
     assert {r2_matches[0]["team_a_id"], r2_matches[0]["team_b_id"]} == {str(teams[0].id), str(teams[1].id)}
+
+
+@pytest.mark.asyncio
+async def test_multi_set_league_match_flow_tiebreaker_and_standings(db, client):
+    ops = await _make_user(db, role="operations", name="MultiSet Ops")
+    judge = await _make_user(db, role="judge", name="MultiSet Judge")
+    _, cohort, teams = await _make_cohort_with_teams(db, ["Team Alpha", "Team Beta"])
+    db.add(CompetitionJudge(id=uuid.uuid4(), cohort_id=cohort.id, user_id=judge.id))
+    await db.commit()
+
+    # Default multi-set config: 2 sets per match, 120s per set, 60s tie-breaker
+    create_resp = await client.post(
+        f"/competitions/admin/cohorts/{cohort.id}/tournaments",
+        headers=_headers(ops),
+        json={"name": "Multi-Set League", "format": "league"},
+    )
+    assert create_resp.status_code == http_status.HTTP_201_CREATED
+    t_meta = create_resp.json()["tournament"]
+    tid = t_meta["id"]
+    assert t_meta["sets_per_match"] == 2
+    assert t_meta["match_duration_seconds"] == 120
+    assert t_meta["tiebreaker_duration_seconds"] == 60
+
+    gen_resp = await client.post(
+        f"/competitions/admin/tournaments/{tid}/generate-rounds",
+        headers=_headers(ops),
+        json={"num_rounds": 1},
+    )
+    assert gen_resp.status_code == http_status.HTTP_200_OK
+    match = gen_resp.json()["matches"][0]
+    assert match["current_set"] == 1
+    assert match["duration_seconds"] == 120
+    assert len(match["sets_data"]) == 2
+    assert match["sets_data"][0]["score_a"] == 0
+    assert match["sets_data"][1]["score_a"] == 0
+
+    mid = match["id"]
+    # Set 1: start -> Team A 2 goals, Team B 1 goal -> end-set
+    await client.post(f"/competitions/judge/tournaments/{tid}/matches/{mid}/start", headers=_headers(judge))
+    await client.post(f"/competitions/judge/tournaments/{tid}/matches/{mid}/goal", headers=_headers(judge), json={"side": "a"})
+    await client.post(f"/competitions/judge/tournaments/{tid}/matches/{mid}/goal", headers=_headers(judge), json={"side": "a"})
+    r_g3 = await client.post(f"/competitions/judge/tournaments/{tid}/matches/{mid}/goal", headers=_headers(judge), json={"side": "b"})
+    m_after_g3 = r_g3.json()["matches"][0]
+    assert all(g["set_number"] == 1 for g in m_after_g3["goals"])
+    assert m_after_g3["sets_data"][0]["score_a"] == 2
+    assert m_after_g3["sets_data"][0]["score_b"] == 1
+
+    r_s1 = await client.post(f"/competitions/judge/tournaments/{tid}/matches/{mid}/end-set", headers=_headers(judge), json={})
+    assert r_s1.status_code == http_status.HTTP_200_OK
+    m_s1 = r_s1.json()["matches"][0]
+    assert m_s1["status"] == "paused"
+    assert m_s1["current_set"] == 2
+    assert m_s1["duration_seconds"] == 120
+    assert m_s1["remaining_seconds"] == 120
+    assert m_s1["score_a"] == 1
+    assert m_s1["score_b"] == 0
+
+    # Set 2: Team B scores 1 -> end-set -> sets tied 1-1 -> spawns 60s Tie-Breaker Set 3
+    await client.post(f"/competitions/judge/tournaments/{tid}/matches/{mid}/start", headers=_headers(judge))
+    await client.post(f"/competitions/judge/tournaments/{tid}/matches/{mid}/goal", headers=_headers(judge), json={"side": "b"})
+    r_s2 = await client.post(f"/competitions/judge/tournaments/{tid}/matches/{mid}/end-set", headers=_headers(judge), json={})
+    assert r_s2.status_code == http_status.HTTP_200_OK
+    m_s2 = r_s2.json()["matches"][0]
+    assert m_s2["status"] == "paused"
+    assert m_s2["current_set"] == 3
+    assert m_s2["duration_seconds"] == 60
+    assert m_s2["remaining_seconds"] == 60
+    assert len(m_s2["sets_data"]) == 3
+    assert m_s2["sets_data"][2]["is_tiebreaker"] is True
+
+    # Tied Tie-Breaker rejects end-set without extra time or winner pick
+    r_tb_tied = await client.post(f"/competitions/judge/tournaments/{tid}/matches/{mid}/end-set", headers=_headers(judge), json={})
+    assert r_tb_tied.status_code == http_status.HTTP_400_BAD_REQUEST
+
+    # Judge adds extra time on Tie-Breaker OR picks winner -> pick Team A directly
+    r_et = await client.post(
+        f"/competitions/judge/tournaments/{tid}/matches/{mid}/extra-time",
+        headers=_headers(judge),
+        json={"extra_seconds": 60},
+    )
+    assert r_et.status_code == http_status.HTTP_200_OK
+    assert r_et.json()["matches"][0]["duration_seconds"] == 120
+
+    r_tb_win = await client.post(
+        f"/competitions/judge/tournaments/{tid}/matches/{mid}/end-set",
+        headers=_headers(judge),
+        json={"winner_team_id": match["team_a_id"]},
+    )
+    assert r_tb_win.status_code == http_status.HTTP_200_OK
+    done_m = r_tb_win.json()["matches"][0]
+    assert done_m["status"] == "completed"
+    assert done_m["winner_team_id"] == match["team_a_id"]
+    assert done_m["score_a"] == 2
+    assert done_m["score_b"] == 1
+
+    standings = r_tb_win.json()["standings"]
+    winner_row = next(s for s in standings if s["team_id"] == match["team_a_id"])
+    loser_row = next(s for s in standings if s["team_id"] == match["team_b_id"])
+    assert winner_row["sets_won"] == 2
+    assert winner_row["sets_lost"] == 1
+    assert winner_row["set_diff"] == 1
+    assert winner_row["goals_for"] == 2
+    assert winner_row["goals_against"] == 2
+    assert winner_row["goal_diff"] == 0
+    assert winner_row["won"] == 1
+    assert loser_row["sets_won"] == 1
+    assert loser_row["sets_lost"] == 2
+
+
+@pytest.mark.asyncio
+async def test_ops_per_set_edit_and_cup_multi_set_advancement(db, client):
+    ops = await _make_user(db, role="operations", name="SetEdit Ops")
+    _, cohort, teams = await _make_cohort_with_teams(db, ["T1", "T2", "T3", "T4"])
+    await db.commit()
+
+    create_resp = await client.post(
+        f"/competitions/admin/cohorts/{cohort.id}/tournaments",
+        headers=_headers(ops),
+        json={"name": "Multi-Set Cup", "format": "cup"},
+    )
+    assert create_resp.status_code == http_status.HTTP_201_CREATED
+    tid = create_resp.json()["tournament"]["id"]
+
+    gen_resp = await client.post(
+        f"/competitions/admin/tournaments/{tid}/generate-cup",
+        headers=_headers(ops),
+        json={"team_ids": [str(t.id) for t in teams], "include_third_place": False, "shuffle_teams": False},
+    )
+    assert gen_resp.status_code == http_status.HTTP_200_OK
+    matches = gen_resp.json()["matches"]
+    sf1 = next(m for m in matches if m["round_number"] == 1 and m["match_order"] == 0)
+    sf2 = next(m for m in matches if m["round_number"] == 1 and m["match_order"] == 1)
+    final_m = next(m for m in matches if m["round_number"] == 2)
+
+    # Ops edits SF1 per-set results without affecting SF2
+    edit_resp = await client.patch(
+        f"/competitions/admin/tournaments/{tid}/matches/{sf1['id']}",
+        headers=_headers(ops),
+        json={
+            "status": "completed",
+            "sets_data": [
+                {"set_number": 1, "is_tiebreaker": False, "score_a": 3, "score_b": 0, "winner_side": "a", "status": "completed"},
+                {"set_number": 2, "is_tiebreaker": False, "score_a": 1, "score_b": 2, "winner_side": "b", "status": "completed"},
+                {"set_number": 3, "is_tiebreaker": True, "score_a": 2, "score_b": 1, "winner_side": "a", "status": "completed"},
+            ],
+        },
+    )
+    assert edit_resp.status_code == http_status.HTTP_200_OK
+    updated_matches = edit_resp.json()["matches"]
+    edited_sf1 = next(m for m in updated_matches if m["id"] == sf1["id"])
+    untouched_sf2 = next(m for m in updated_matches if m["id"] == sf2["id"])
+    updated_final = next(m for m in updated_matches if m["id"] == final_m["id"])
+
+    assert edited_sf1["score_a"] == 2
+    assert edited_sf1["score_b"] == 1
+    assert edited_sf1["winner_team_id"] == sf1["team_a_id"]
+    assert updated_final["team_a_id"] == sf1["team_a_id"]
+    assert untouched_sf2["status"] == "scheduled"
+    assert untouched_sf2["score_a"] == 0

@@ -196,6 +196,13 @@ export function TournamentMatchCards({
                     <span className="sp-wireframe-header px-2.5 py-1 text-xs font-bold rounded-[10px]">
                       {m.round_label}
                     </span>
+                    {m.sets_data.length > 0 && m.status !== "completed" && (
+                      <span className="px-2 py-0.5 text-[11px] font-bold rounded-[10px] border border-primary text-primary tabular-nums">
+                        {m.sets_data.find((s) => s.set_number === m.current_set)?.is_tiebreaker
+                          ? "Tie-Breaker"
+                          : `Set ${m.current_set}`}
+                      </span>
+                    )}
                     <span className="text-xs font-medium text-muted-foreground tabular-nums">
                       {formatMatchClock(m.effective_remaining_seconds)}
                     </span>
@@ -248,6 +255,24 @@ export function TournamentMatchCards({
                   </div>
                 </div>
 
+                {/* Per-Set Goal Breakdown Chips (multi-set matches) */}
+                {m.sets_data.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {m.sets_data.map((s) => (
+                      <span
+                        key={s.set_number}
+                        className={`px-2 py-0.5 rounded-[10px] text-xs font-semibold tabular-nums ${
+                          m.status !== "completed" && s.set_number === m.current_set
+                            ? "border border-primary text-primary font-bold"
+                            : "border border-border text-muted-foreground"
+                        }`}
+                      >
+                        {s.is_tiebreaker ? "TB" : `S${s.set_number}`} {s.score_a}-{s.score_b}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 {/* Goal Timestamps Preview (if goals logged) */}
                 {m.goals.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-1">
@@ -260,6 +285,13 @@ export function TournamentMatchCards({
                             : "border border-border text-muted-foreground"
                         }`}
                       >
+                        {m.sets_data.length > 0 && (
+                          <span className="font-bold">
+                            {g.set_number > m.sets_data.filter((s) => !s.is_tiebreaker).length
+                              ? "TB"
+                              : `S${g.set_number}`}
+                          </span>
+                        )}
                         <strong className="font-bold">{formatMatchClock(g.elapsed_seconds)}</strong>
                         <span>{g.team_name}</span>
                       </span>

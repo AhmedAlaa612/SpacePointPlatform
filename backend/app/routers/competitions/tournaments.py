@@ -335,6 +335,27 @@ async def admin_undo_goal(
 
 
 @admin_tournament_router.post(
+    "/tournaments/{tournament_id}/matches/{match_id}/end-set",
+    response_model=TournamentDetailOut,
+    dependencies=[Depends(_require_tournament_admin_access)],
+)
+async def admin_end_set(
+    tournament_id: uuid.UUID,
+    match_id: uuid.UUID,
+    payload: MatchEndIn | None = None,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_active_user),
+):
+    return await tournament_service.end_set(
+        db,
+        tournament_id=tournament_id,
+        match_id=match_id,
+        actor=current,
+        winner_team_id=payload.winner_team_id if payload else None,
+    )
+
+
+@admin_tournament_router.post(
     "/tournaments/{tournament_id}/matches/{match_id}/end",
     response_model=TournamentDetailOut,
     dependencies=[Depends(_require_tournament_admin_access)],
@@ -499,6 +520,27 @@ async def judge_undo_goal(
 ):
     return await tournament_service.undo_goal(
         db, tournament_id=tournament_id, match_id=match_id, side=payload.side
+    )
+
+
+@judge_tournament_router.post(
+    "/tournaments/{tournament_id}/matches/{match_id}/end-set",
+    response_model=TournamentDetailOut,
+    dependencies=[Depends(_require_tournament_judge_access)],
+)
+async def judge_end_set(
+    tournament_id: uuid.UUID,
+    match_id: uuid.UUID,
+    payload: MatchEndIn | None = None,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_active_user),
+):
+    return await tournament_service.end_set(
+        db,
+        tournament_id=tournament_id,
+        match_id=match_id,
+        actor=current,
+        winner_team_id=payload.winner_team_id if payload else None,
     )
 
 

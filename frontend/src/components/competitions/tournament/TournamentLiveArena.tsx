@@ -13,6 +13,7 @@ import {
 interface TournamentLiveArenaProps {
   match: TournamentMatch
   format: TournamentFormat
+  setsPerMatch: number
   isBusy: boolean
   onBack: () => void
   onStart: () => void
@@ -20,6 +21,7 @@ interface TournamentLiveArenaProps {
   onGoal: (side: GoalSide) => void
   onUndoGoal: (side: GoalSide) => void
   onEnd: (winnerTeamId?: string | null) => void
+  onEndSet?: (winnerTeamId?: string | null) => void
   onReset: () => void
   onExtraTime: (extraSeconds: number) => void
 }
@@ -34,6 +36,7 @@ const EXTRA_TIME_OPTIONS = [
 export function TournamentLiveArena({
   match,
   format,
+  setsPerMatch,
   isBusy,
   onBack,
   onStart,
@@ -41,6 +44,7 @@ export function TournamentLiveArena({
   onGoal,
   onUndoGoal,
   onEnd,
+  onEndSet,
   onReset,
   onExtraTime,
 }: TournamentLiveArenaProps) {
@@ -70,9 +74,31 @@ export function TournamentLiveArena({
 
   const isCompleted = match.status === "completed"
   const isLive = match.status === "live"
-  const isTied = match.score_a === match.score_b
+  const isMultiSet = setsPerMatch > 1 || match.sets_data.length > 0
+  const activeSet = isMultiSet
+    ? match.sets_data.find((s) => s.set_number === match.current_set) ??
+      match.sets_data.find((s) => s.status !== "completed") ??
+      match.sets_data[match.sets_data.length - 1]
+    : undefined
+
+  const activeScoreA = isMultiSet ? (activeSet?.score_a ?? 0) : match.score_a
+  const activeScoreB = isMultiSet ? (activeSet?.score_b ?? 0) : match.score_b
+  const displayScoreA = isMultiSet && isCompleted ? match.score_a : activeScoreA
+  const displayScoreB = isMultiSet && isCompleted ? match.score_b : activeScoreB
+  const isTieBreaker = Boolean(activeSet?.is_tiebreaker)
+  const isTied = activeScoreA === activeScoreB
+
+  const finishAction = onEndSet ?? onEnd
 
   const handleEndClick = () => {
+    if (isMultiSet) {
+      if (isTieBreaker && isTied) {
+        setTiePickerOpen(true)
+        return
+      }
+      finishAction(null)
+      return
+    }
     if (format === "cup" && isTied) {
       setTiePickerOpen(true)
       return
@@ -103,10 +129,17 @@ export function TournamentLiveArena({
               <span>Matches</span>
             </button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-1 text-xs font-bold rounded-[10px] bg-white/15 text-white">
                 {match.round_label}
               </span>
+              {isMultiSet && !isCompleted && activeSet && (
+                <span className="px-2.5 py-1 text-xs font-bold rounded-[10px] border-2 border-primary bg-primary/25 text-white tabular-nums">
+                  {activeSet.is_tiebreaker
+                    ? "Tie-Breaker"
+                    : `Set ${activeSet.set_number} of ${setsPerMatch}`}
+                </span>
+              )}
               {isCompleted ? (
                 <span className="px-2.5 py-1 text-xs font-bold rounded-[10px] bg-green-600 text-white">
                   FINAL SCORE
@@ -132,13 +165,18 @@ export function TournamentLiveArena({
                 {match.team_a_name ?? "TBD"}
               </div>
               <div className="text-5xl sm:text-6xl font-bold tabular-nums text-white">
-                {match.score_a}
+                {displayScoreA}
               </div>
+              {isMultiSet && (
+                <div className="text-[11px] font-bold uppercase tracking-wider text-white/65 tabular-nums">
+                  {isCompleted ? "Sets Won" : `Sets ${match.score_a}`}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col items-center gap-2.5">
               <div className="inline-flex items-center px-3 py-1 rounded-[10px] border-2 border-white/50 text-xs font-bold uppercase tracking-widest">
-                VS
+                {isMultiSet ? `Sets ${match.score_a} - ${match.score_b}` : "VS"}
               </div>
               <div
                 className={`text-4xl sm:text-5xl font-bold tabular-nums tracking-tight ${
@@ -163,10 +201,38 @@ export function TournamentLiveArena({
                 {match.team_b_name ?? "TBD"}
               </div>
               <div className="text-5xl sm:text-6xl font-bold tabular-nums text-white">
-                {match.score_b}
+                {displayScoreB}
               </div>
+              {isMultiSet && (
+                <div className="text-[11px] font-bold uppercase tracking-wider text-white/65 tabular-nums">
+                  {isCompleted ? "Sets Won" : `Sets ${match.score_b}`}
+                </div>
+              )}
             </div>
           </div>
+
+          {isMultiSet && match.sets_data.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {match.sets_data.map((s) => {
+                const isActive = !isCompleted && s.set_number === (activeSet?.set_number ?? match.current_set)
+                const label = s.is_tiebreaker ? "TB" : `S${s.set_number}`
+                return (
+                  <span
+                    key={s.set_number}
+                    className={`px-2.5 py-1 rounded-[10px] text-xs font-bold tabular-nums ${
+                      isActive
+                        ? "bg-primary text-primary-foreground"
+                        : s.status === "completed"
+                        ? "bg-white/15 text-white"
+                        : "border border-white/25 text-white/70"
+                    }`}
+                  >
+                    {label} {s.score_a}-{s.score_b}
+                  </span>
+                )
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -190,6 +256,10 @@ export function TournamentLiveArena({
                 <span>
                   {isLive
                     ? "Pause Timer"
+                    : isMultiSet && activeSet && activeSet.status === "scheduled"
+                    ? activeSet.is_tiebreaker
+                      ? "Start Tie-Breaker"
+                      : `Start Set ${activeSet.set_number}`
                     : match.status === "paused"
                     ? "Resume Timer"
                     : "Start Game"}
@@ -215,7 +285,13 @@ export function TournamentLiveArena({
                 className="h-12 rounded-[10px] bg-rose-600 text-white text-sm font-bold inline-flex items-center justify-center gap-2 hover:opacity-90 cursor-pointer disabled:opacity-50"
               >
                 <Flag size={16} />
-                <span>End Game</span>
+                <span>
+                  {isMultiSet && activeSet
+                    ? activeSet.is_tiebreaker
+                      ? "End Tie-Breaker"
+                      : `End Set ${activeSet.set_number}`
+                    : "End Game"}
+                </span>
               </button>
             ) : (
               <button
@@ -267,12 +343,37 @@ export function TournamentLiveArena({
           )}
         </div>
 
-        {/* Cup Tie-Breaker Picker (shown only when ending a tied Cup match) */}
+        {/* Tie-Breaker Picker (shown when ending a tied Cup match or tied Tie-Breaker set) */}
         {tiePickerOpen && !isCompleted && (
           <div className="sp-subcard !border-primary p-4 space-y-3">
             <div className="text-sm font-bold text-foreground">
-              Match is tied — select the advancing Cup winner
+              {isMultiSet && isTieBreaker
+                ? "Tie-Breaker is tied — add Extra Time or pick the match winner"
+                : "Match is tied — select the advancing Cup winner"}
             </div>
+            {isMultiSet && isTieBreaker && (
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-muted-foreground">
+                  Add Extra Time to keep playing
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {EXTRA_TIME_OPTIONS.map((opt) => (
+                    <button
+                      key={`tie-et-${opt.seconds}`}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setTiePickerOpen(false)
+                        onExtraTime(opt.seconds)
+                      }}
+                      className="h-9 rounded-[10px] border border-border text-xs font-bold tabular-nums text-foreground hover:bg-muted/30 cursor-pointer disabled:opacity-40"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {match.team_a_id && (
                 <button
@@ -280,11 +381,11 @@ export function TournamentLiveArena({
                   disabled={isBusy}
                   onClick={() => {
                     setTiePickerOpen(false)
-                    onEnd(match.team_a_id)
+                    finishAction(match.team_a_id)
                   }}
                   className="h-11 px-4 rounded-[10px] bg-primary text-primary-foreground text-sm font-bold cursor-pointer"
                 >
-                  Advance {match.team_a_name}
+                  {isMultiSet ? `Winner: ${match.team_a_name}` : `Advance ${match.team_a_name}`}
                 </button>
               )}
               {match.team_b_id && (
@@ -293,11 +394,11 @@ export function TournamentLiveArena({
                   disabled={isBusy}
                   onClick={() => {
                     setTiePickerOpen(false)
-                    onEnd(match.team_b_id)
+                    finishAction(match.team_b_id)
                   }}
                   className="h-11 px-4 rounded-[10px] bg-primary text-primary-foreground text-sm font-bold cursor-pointer"
                 >
-                  Advance {match.team_b_name}
+                  {isMultiSet ? `Winner: ${match.team_b_name}` : `Advance ${match.team_b_name}`}
                 </button>
               )}
             </div>
@@ -329,7 +430,7 @@ export function TournamentLiveArena({
             </button>
             <button
               type="button"
-              disabled={isBusy || isCompleted || match.score_a === 0}
+              disabled={isBusy || isCompleted || activeScoreA === 0}
               onClick={() => onUndoGoal("a")}
               className="w-full h-10 rounded-[10px] border border-border text-xs font-bold text-rose-600 dark:text-rose-400 inline-flex items-center justify-center gap-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
@@ -354,7 +455,7 @@ export function TournamentLiveArena({
             </button>
             <button
               type="button"
-              disabled={isBusy || isCompleted || match.score_b === 0}
+              disabled={isBusy || isCompleted || activeScoreB === 0}
               onClick={() => onUndoGoal("b")}
               className="w-full h-10 rounded-[10px] border border-border text-xs font-bold text-rose-600 dark:text-rose-400 inline-flex items-center justify-center gap-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
@@ -383,6 +484,11 @@ export function TournamentLiveArena({
                       : "border border-border text-foreground"
                   }`}
                 >
+                  {isMultiSet && (
+                    <span className="px-1.5 py-0.5 rounded-[10px] border border-current/25 text-[10px] font-bold">
+                      {g.set_number > setsPerMatch ? "TB" : `S${g.set_number}`}
+                    </span>
+                  )}
                   <strong className="font-bold">{formatMatchClock(g.elapsed_seconds)}</strong>
                   <span>{g.team_name}</span>
                 </span>

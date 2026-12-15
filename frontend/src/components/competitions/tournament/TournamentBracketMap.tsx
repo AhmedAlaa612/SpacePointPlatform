@@ -156,6 +156,19 @@ export function TournamentBracketMap({
             </span>
           </div>
         </button>
+
+        {match.sets_data.length > 0 && (
+          <div className="px-3 py-1.5 border-t border-white/10 bg-white/5 flex flex-wrap items-center gap-1.5">
+            {match.sets_data.map((s) => (
+              <span
+                key={s.set_number}
+                className="px-1.5 py-0.5 rounded-[10px] bg-white/10 text-white/85 text-[11px] font-semibold tabular-nums"
+              >
+                {s.is_tiebreaker ? "TB" : `S${s.set_number}`} {s.score_a}-{s.score_b}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     )
   }

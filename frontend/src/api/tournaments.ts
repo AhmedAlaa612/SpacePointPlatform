@@ -14,6 +14,8 @@ export interface TournamentSummary {
   name: string
   format: TournamentFormat
   match_duration_seconds: number
+  sets_per_match: number
+  tiebreaker_duration_seconds: number
   points_win: number
   points_draw: number
   points_loss: number
@@ -41,9 +43,19 @@ export interface TournamentGoal {
   team_id: string
   team_name: string
   side: GoalSide
+  set_number: number
   elapsed_seconds: number
   remaining_seconds: number
   scored_at: string
+}
+
+export interface TournamentSetScore {
+  set_number: number
+  is_tiebreaker: boolean
+  score_a: number
+  score_b: number
+  winner_side: "a" | "b" | "draw" | null
+  status: MatchStatus
 }
 
 export interface TournamentMatch {
@@ -59,6 +71,8 @@ export interface TournamentMatch {
   team_b_name: string | null
   score_a: number
   score_b: number
+  current_set: number
+  sets_data: TournamentSetScore[]
   winner_team_id: string | null
   next_match_id: string | null
   next_match_slot: "a" | "b" | null
@@ -80,6 +94,9 @@ export interface TournamentStandingRow {
   won: number
   drawn: number
   lost: number
+  sets_won: number
+  sets_lost: number
+  set_diff: number
   goals_for: number
   goals_against: number
   goal_diff: number
@@ -122,6 +139,8 @@ export interface TournamentCreatePayload {
   name: string
   format: TournamentFormat
   match_duration_seconds: number
+  sets_per_match?: number
+  tiebreaker_duration_seconds?: number
   points_win: number
   points_draw: number
   points_loss: number
@@ -134,6 +153,8 @@ export interface TournamentUpdatePayload {
   name?: string
   format?: TournamentFormat
   match_duration_seconds?: number
+  sets_per_match?: number
+  tiebreaker_duration_seconds?: number
   points_win?: number
   points_draw?: number
   points_loss?: number
@@ -152,6 +173,8 @@ export interface OpsEditMatchPayload {
   clear_team_b?: boolean
   score_a?: number
   score_b?: number
+  sets_data?: TournamentSetScore[]
+  current_set?: number
   status?: MatchStatus
   winner_team_id?: string | null
   clear_winner?: boolean
@@ -366,6 +389,19 @@ export async function endTournamentMatchApi(
 ): Promise<TournamentDetail> {
   const { data } = await api.post<TournamentDetail>(
     `${basePrefix(surface)}/tournaments/${tournamentId}/matches/${matchId}/end`,
+    { winner_team_id: winnerTeamId ?? null },
+  )
+  return data
+}
+
+export async function endTournamentSetApi(
+  tournamentId: string,
+  matchId: string,
+  winnerTeamId?: string | null,
+  surface: TournamentRoleSurface = "judge",
+): Promise<TournamentDetail> {
+  const { data } = await api.post<TournamentDetail>(
+    `${basePrefix(surface)}/tournaments/${tournamentId}/matches/${matchId}/end-set`,
     { winner_team_id: winnerTeamId ?? null },
   )
   return data

@@ -8,6 +8,7 @@ import { getMyJudgeCohortsApi, type CompetitionJudgeCohort } from "@/api/competi
 import {
   addTournamentMatchExtraTimeApi,
   endTournamentMatchApi,
+  endTournamentSetApi,
   getTournamentDetailApi,
   listCohortTournamentsApi,
   pauseTournamentMatchApi,
@@ -112,6 +113,15 @@ export default function JudgeTournament() {
     },
     onError: (err) => toast.error(getErrorMessage(err, "Failed to end match")),
   })
+  const endSetMut = useMutation({
+    mutationFn: ({ matchId, winnerTeamId }: { matchId: string; winnerTeamId?: string | null }) =>
+      endTournamentSetApi(tournamentId!, matchId, winnerTeamId, "judge"),
+    onSuccess: (updated) => {
+      syncCache(updated)
+      toast.success("Set saved")
+    },
+    onError: (err) => toast.error(getErrorMessage(err, "Failed to end set")),
+  })
   const resetMut = useMutation({
     mutationFn: (matchId: string) => resetTournamentMatchApi(tournamentId!, matchId, "judge"),
     onSuccess: syncCache,
@@ -151,6 +161,7 @@ export default function JudgeTournament() {
       goalMut.isPending ||
       undoGoalMut.isPending ||
       endMut.isPending ||
+      endSetMut.isPending ||
       resetMut.isPending ||
       extraTimeMut.isPending
 
@@ -158,6 +169,7 @@ export default function JudgeTournament() {
       <TournamentLiveArena
         match={activeMatch}
         format={detail.tournament.format}
+        setsPerMatch={detail.tournament.sets_per_match}
         isBusy={isBusy}
         onBack={() => setActiveMatchId(null)}
         onStart={() => startMut.mutate(activeMatch.id)}
@@ -165,6 +177,7 @@ export default function JudgeTournament() {
         onGoal={(side) => goalMut.mutate({ matchId: activeMatch.id, side })}
         onUndoGoal={(side) => undoGoalMut.mutate({ matchId: activeMatch.id, side })}
         onEnd={(winnerTeamId) => endMut.mutate({ matchId: activeMatch.id, winnerTeamId })}
+        onEndSet={(winnerTeamId) => endSetMut.mutate({ matchId: activeMatch.id, winnerTeamId })}
         onReset={() => resetMut.mutate(activeMatch.id)}
         onExtraTime={(extraSeconds) =>
           extraTimeMut.mutate({ matchId: activeMatch.id, extraSeconds })
@@ -303,6 +316,7 @@ export default function JudgeTournament() {
             <TournamentLeagueTable
               tournament={detail.tournament}
               standings={detail.standings}
+              matches={detail.matches}
             />
           )}
         </div>

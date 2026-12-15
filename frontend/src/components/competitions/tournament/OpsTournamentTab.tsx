@@ -25,6 +25,7 @@ import {
   deleteTournamentMatchApi,
   editTournamentMatchApi,
   endTournamentMatchApi,
+  endTournamentSetApi,
   formatMatchClock,
   generateCupBracketApi,
   generateLeagueRoundsApi,
@@ -80,7 +81,9 @@ export function OpsTournamentTab({
     cohortName ? `${cohortName} Tournament` : "Drone Soccer Tournament",
   )
   const [newFormat, setNewFormat] = useState<TournamentFormat>("league")
-  const [newDurationMin, setNewDurationMin] = useState(5)
+  const [newDurationMin, setNewDurationMin] = useState(2)
+  const [newSetsPerMatch, setNewSetsPerMatch] = useState(2)
+  const [newTiebreakerMin, setNewTiebreakerMin] = useState(1)
   const [newWinPts, setNewWinPts] = useState(3)
   const [newDrawPts, setNewDrawPts] = useState(1)
   const [newLossPts, setNewLossPts] = useState(0)
@@ -100,7 +103,9 @@ export function OpsTournamentTab({
   const [manualTeamB, setManualTeamB] = useState("")
 
   const [cfgName, setCfgName] = useState("")
-  const [cfgDurationMin, setCfgDurationMin] = useState(5)
+  const [cfgDurationMin, setCfgDurationMin] = useState(2)
+  const [cfgSetsPerMatch, setCfgSetsPerMatch] = useState(2)
+  const [cfgTiebreakerMin, setCfgTiebreakerMin] = useState(1)
   const [cfgWinPts, setCfgWinPts] = useState(3)
   const [cfgDrawPts, setCfgDrawPts] = useState(1)
   const [cfgLossPts, setCfgLossPts] = useState(0)
@@ -135,6 +140,8 @@ export function OpsTournamentTab({
     const t = detail.tournament
     setCfgName(t.name)
     setCfgDurationMin(Math.max(1, Math.round(t.match_duration_seconds / 60)))
+    setCfgSetsPerMatch(t.sets_per_match ?? 1)
+    setCfgTiebreakerMin(Math.max(1, Math.round((t.tiebreaker_duration_seconds ?? 60) / 60)))
     setCfgWinPts(t.points_win)
     setCfgDrawPts(t.points_draw)
     setCfgLossPts(t.points_loss)
@@ -183,6 +190,8 @@ export function OpsTournamentTab({
         name: newName.trim() || "Drone Soccer Tournament",
         format: newFormat,
         match_duration_seconds: Math.max(30, Math.round(newDurationMin * 60)),
+        sets_per_match: newSetsPerMatch,
+        tiebreaker_duration_seconds: Math.max(15, Math.round(newTiebreakerMin * 60)),
         points_win: newWinPts,
         points_draw: newDrawPts,
         points_loss: newLossPts,
@@ -209,6 +218,8 @@ export function OpsTournamentTab({
       return updateTournamentApi(selectedTournamentId!, {
         name: cfgName.trim() || undefined,
         match_duration_seconds: Math.max(30, Math.round(cfgDurationMin * 60)),
+        sets_per_match: cfgSetsPerMatch,
+        tiebreaker_duration_seconds: Math.max(15, Math.round(cfgTiebreakerMin * 60)),
         points_win: cfgWinPts,
         points_draw: cfgDrawPts,
         points_loss: cfgLossPts,
@@ -382,6 +393,15 @@ export function OpsTournamentTab({
     },
     onError: (err) => toast.error(getErrorMessage(err, "Failed to end match")),
   })
+  const endSetMut = useMutation({
+    mutationFn: ({ matchId, winnerTeamId }: { matchId: string; winnerTeamId?: string | null }) =>
+      endTournamentSetApi(selectedTournamentId!, matchId, winnerTeamId, "admin"),
+    onSuccess: (updated) => {
+      syncDetailCache(updated)
+      toast.success("Set result saved")
+    },
+    onError: (err) => toast.error(getErrorMessage(err, "Failed to end set")),
+  })
   const resetMatchMut = useMutation({
     mutationFn: (matchId: string) => resetTournamentMatchApi(selectedTournamentId!, matchId, "admin"),
     onSuccess: syncDetailCache,
@@ -429,12 +449,14 @@ export function OpsTournamentTab({
       goalMut.isPending ||
       undoGoalMut.isPending ||
       endMatchMut.isPending ||
+      endSetMut.isPending ||
       resetMatchMut.isPending ||
       extraTimeMut.isPending
     return (
       <TournamentLiveArena
         match={activeArenaMatch}
         format={detail.tournament.format}
+        setsPerMatch={detail.tournament.sets_per_match}
         isBusy={busy}
         onBack={() => setActiveArenaMatchId(null)}
         onStart={() => startMatchMut.mutate(activeArenaMatch.id)}
@@ -443,6 +465,9 @@ export function OpsTournamentTab({
         onUndoGoal={(side) => undoGoalMut.mutate({ matchId: activeArenaMatch.id, side })}
         onEnd={(winnerTeamId) =>
           endMatchMut.mutate({ matchId: activeArenaMatch.id, winnerTeamId })
+        }
+        onEndSet={(winnerTeamId) =>
+          endSetMut.mutate({ matchId: activeArenaMatch.id, winnerTeamId })
         }
         onReset={() => resetMatchMut.mutate(activeArenaMatch.id)}
         onExtraTime={(extraSeconds) =>
@@ -540,18 +565,48 @@ export function OpsTournamentTab({
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-muted-foreground mb-1">
-                Match Duration (Minutes)
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={60}
-                value={newDurationMin}
-                onChange={(e) => setNewDurationMin(Math.max(1, Number(e.target.value) || 5))}
-                className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-bold tabular-nums"
-              />
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                  Sets / Match
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={newSetsPerMatch}
+                  onChange={(e) =>
+                    setNewSetsPerMatch(Math.min(5, Math.max(1, Number(e.target.value) || 2)))
+                  }
+                  className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-bold tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                  Set Min
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={newDurationMin}
+                  onChange={(e) => setNewDurationMin(Math.max(1, Number(e.target.value) || 2))}
+                  className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-bold tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                  Tie-Break Min
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={newTiebreakerMin}
+                  onChange={(e) => setNewTiebreakerMin(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-bold tabular-nums"
+                />
+              </div>
             </div>
           </div>
 
@@ -649,9 +704,23 @@ export function OpsTournamentTab({
               <span className="sp-wireframe-header px-2.5 py-0.5 rounded-[10px] text-xs font-bold uppercase">
                 {detail.tournament.format === "cup" ? "Loser Out Cup" : "Points League"}
               </span>
-              <span className="px-2.5 py-0.5 rounded-[10px] border border-border text-xs font-semibold text-foreground tabular-nums">
-                {formatMatchClock(detail.tournament.match_duration_seconds)} per game
-              </span>
+              {detail.tournament.sets_per_match > 1 ? (
+                <>
+                  <span className="px-2.5 py-0.5 rounded-[10px] border border-border text-xs font-semibold text-foreground tabular-nums">
+                    {detail.tournament.sets_per_match} sets
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-[10px] border border-border text-xs font-semibold text-foreground tabular-nums">
+                    {formatMatchClock(detail.tournament.match_duration_seconds)} per set
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-[10px] border border-border text-xs font-semibold text-foreground tabular-nums">
+                    {formatMatchClock(detail.tournament.tiebreaker_duration_seconds)} tie-breaker
+                  </span>
+                </>
+              ) : (
+                <span className="px-2.5 py-0.5 rounded-[10px] border border-border text-xs font-semibold text-foreground tabular-nums">
+                  {formatMatchClock(detail.tournament.match_duration_seconds)} per game
+                </span>
+              )}
               <span className="px-2.5 py-0.5 rounded-[10px] border border-border text-xs font-semibold text-muted-foreground tabular-nums">
                 {detail.tournament.completed_matches}/{detail.tournament.total_matches} completed
               </span>
@@ -706,10 +775,27 @@ export function OpsTournamentTab({
                         className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-medium"
                       />
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                       <div>
                         <label className="block text-xs font-semibold text-muted-foreground mb-1">
-                          Minutes
+                          Sets / Match
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={5}
+                          value={cfgSetsPerMatch}
+                          onChange={(e) =>
+                            setCfgSetsPerMatch(
+                              Math.min(5, Math.max(1, Number(e.target.value) || 1)),
+                            )
+                          }
+                          className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-bold tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                          Set Min
                         </label>
                         <input
                           type="number"
@@ -717,7 +803,22 @@ export function OpsTournamentTab({
                           max={60}
                           value={cfgDurationMin}
                           onChange={(e) =>
-                            setCfgDurationMin(Math.max(1, Number(e.target.value) || 5))
+                            setCfgDurationMin(Math.max(1, Number(e.target.value) || 2))
+                          }
+                          className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-bold tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                          Tie-Break Min
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={30}
+                          value={cfgTiebreakerMin}
+                          onChange={(e) =>
+                            setCfgTiebreakerMin(Math.max(1, Number(e.target.value) || 1))
                           }
                           className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-bold tabular-nums"
                         />
@@ -1196,6 +1297,7 @@ export function OpsTournamentTab({
               <TournamentLeagueTable
                 tournament={detail.tournament}
                 standings={detail.standings}
+                matches={detail.matches}
               />
             </div>
           )}
@@ -1335,6 +1437,7 @@ export function OpsTournamentTab({
         <EditMatchModal
           match={editingMatch}
           format={detail.tournament.format}
+          setsPerMatch={detail.tournament.sets_per_match}
           teams={detail.teams}
           isSaving={editMatchMut.isPending || deleteMatchMut.isPending}
           onClose={() => setEditingMatch(null)}

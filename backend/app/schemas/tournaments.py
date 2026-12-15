@@ -18,7 +18,9 @@ GoalSide = Literal["a", "b"]
 class TournamentCreateIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     format: TournamentFormat = "league"
-    match_duration_seconds: int = Field(default=300, ge=30, le=3600)
+    match_duration_seconds: int = Field(default=120, ge=30, le=3600)
+    sets_per_match: int = Field(default=2, ge=1, le=5)
+    tiebreaker_duration_seconds: int = Field(default=60, ge=15, le=1800)
     points_win: int = Field(default=3, ge=0, le=100)
     points_draw: int = Field(default=1, ge=0, le=100)
     points_loss: int = Field(default=0, ge=0, le=100)
@@ -31,6 +33,8 @@ class TournamentUpdateIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     format: TournamentFormat | None = None
     match_duration_seconds: int | None = Field(default=None, ge=30, le=3600)
+    sets_per_match: int | None = Field(default=None, ge=1, le=5)
+    tiebreaker_duration_seconds: int | None = Field(default=None, ge=15, le=1800)
     points_win: int | None = Field(default=None, ge=0, le=100)
     points_draw: int | None = Field(default=None, ge=0, le=100)
     points_loss: int | None = Field(default=None, ge=0, le=100)
@@ -47,6 +51,8 @@ class TournamentSummaryOut(BaseModel):
     name: str
     format: TournamentFormat
     match_duration_seconds: int
+    sets_per_match: int = 1
+    tiebreaker_duration_seconds: int = 60
     points_win: int
     points_draw: int
     points_loss: int
@@ -74,9 +80,19 @@ class TournamentGoalOut(BaseModel):
     team_id: uuid.UUID
     team_name: str
     side: GoalSide
+    set_number: int = 1
     elapsed_seconds: int
     remaining_seconds: int
     scored_at: datetime
+
+
+class TournamentSetScoreOut(BaseModel):
+    set_number: int = Field(..., ge=1, le=10)
+    is_tiebreaker: bool = False
+    score_a: int = Field(default=0, ge=0, le=999)
+    score_b: int = Field(default=0, ge=0, le=999)
+    winner_side: Literal["a", "b", "draw"] | None = None
+    status: MatchStatus = "scheduled"
 
 
 class TournamentMatchOut(BaseModel):
@@ -92,6 +108,8 @@ class TournamentMatchOut(BaseModel):
     team_b_name: str | None = None
     score_a: int
     score_b: int
+    current_set: int = 1
+    sets_data: list[TournamentSetScoreOut] = Field(default_factory=list)
     winner_team_id: uuid.UUID | None = None
     next_match_id: uuid.UUID | None = None
     next_match_slot: str | None = None
@@ -116,6 +134,9 @@ class TournamentStandingRowOut(BaseModel):
     goals_for: int
     goals_against: int
     goal_diff: int
+    sets_won: int = 0
+    sets_lost: int = 0
+    set_diff: int = 0
     points: int
     competition_points: float | None = None
 
@@ -192,6 +213,8 @@ class OpsEditMatchIn(BaseModel):
     clear_team_b: bool = False
     score_a: int | None = Field(default=None, ge=0, le=999)
     score_b: int | None = Field(default=None, ge=0, le=999)
+    sets_data: list[TournamentSetScoreOut] | None = None
+    current_set: int | None = Field(default=None, ge=1, le=10)
     status: MatchStatus | None = None
     winner_team_id: uuid.UUID | None = None
     clear_winner: bool = False

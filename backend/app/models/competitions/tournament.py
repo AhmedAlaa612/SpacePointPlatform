@@ -34,7 +34,9 @@ class CohortTournament(Base):
     name = Column(String(255), nullable=False)
     # "cup" (loser out knockout) or "league" (points table)
     format = Column(String(24), nullable=False, default="league", server_default="league")
-    match_duration_seconds = Column(Integer, nullable=False, default=300, server_default="300")
+    match_duration_seconds = Column(Integer, nullable=False, default=120, server_default="300")
+    sets_per_match = Column(Integer, nullable=False, default=2, server_default="1")
+    tiebreaker_duration_seconds = Column(Integer, nullable=False, default=60, server_default="60")
     points_win = Column(Integer, nullable=False, default=3, server_default="3")
     points_draw = Column(Integer, nullable=False, default=1, server_default="1")
     points_loss = Column(Integer, nullable=False, default=0, server_default="0")
@@ -95,6 +97,9 @@ class CohortTournamentMatch(Base):
     )
     score_a = Column(Integer, nullable=False, default=0, server_default="0")
     score_b = Column(Integer, nullable=False, default=0, server_default="0")
+    current_set = Column(Integer, nullable=False, default=1, server_default="1")
+    # [{"set_number": 1, "is_tiebreaker": False, "score_a": 0, "score_b": 0, "winner_side": None, "status": "scheduled"}, ...]
+    sets_data = Column(JSONB, nullable=False, default=list, server_default="[]")
     winner_team_id = Column(
         UUID(as_uuid=True),
         ForeignKey("learner_teams.id", ondelete="SET NULL"),
@@ -154,6 +159,7 @@ class CohortTournamentGoal(Base):
         index=True,
     )
     side = Column(String(4), nullable=False)  # "a" or "b"
+    set_number = Column(Integer, nullable=False, default=1, server_default="1")
     elapsed_seconds = Column(Integer, nullable=False, default=0, server_default="0")
     remaining_seconds = Column(Integer, nullable=False, default=0, server_default="0")
     scored_at = Column(

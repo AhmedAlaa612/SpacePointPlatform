@@ -47,6 +47,7 @@ from app.schemas.tournaments import (
     TournamentPodiumEntryOut,
     TournamentPodiumOut,
     TournamentRubricCriterionOptionOut,
+    TournamentSetScoreOut,
     TournamentStandingRowOut,
     TournamentSummaryOut,
     TournamentTeamOptionOut,
@@ -126,6 +127,87 @@ async def _selectable_cohort_team_ids(
     return selectable_ids, all_valid_ids
 
 
+def _init_sets_data(sets_per_match: int) -> list[dict]:
+    """Initialize blank set entries for multi-set matches (empty list for legacy 1-set)."""
+    if int(sets_per_match or 1) <= 1:
+        return []
+    return [
+        {
+            "set_number": idx,
+            "is_tiebreaker": False,
+            "score_a": 0,
+            "score_b": 0,
+            "winner_side": None,
+            "status": "scheduled",
+        }
+        for idx in range(1, int(sets_per_match) + 1)
+    ]
+
+
+def _normalize_sets_data(raw: list | None) -> list[dict]:
+    if not isinstance(raw, list):
+        return []
+    normalized: list[dict] = []
+    for idx, item in enumerate(raw, start=1):
+        if not isinstance(item, dict):
+            continue
+        sa = max(0, int(item.get("score_a") or 0))
+        sb = max(0, int(item.get("score_b") or 0))
+        ws = item.get("winner_side")
+        if ws not in ("a", "b", "draw"):
+            ws = None
+        st = item.get("status")
+        if st not in ("scheduled", "live", "paused", "completed"):
+            st = "scheduled"
+        normalized.append(
+            {
+                "set_number": int(item.get("set_number") or idx),
+                "is_tiebreaker": bool(item.get("is_tiebreaker", False)),
+                "score_a": sa,
+                "score_b": sb,
+                "winner_side": ws,
+                "status": st,
+            }
+        )
+    return normalized
+
+
+def _recompute_match_sets_score(m: CohortTournamentMatch) -> tuple[int, int]:
+    """Sum completed set wins into m.score_a / m.score_b and return (sets_a, sets_b)."""
+    sets_a = 0
+    sets_b = 0
+    for s in _normalize_sets_data(getattr(m, "sets_data", None)):
+        if s["status"] != "completed":
+            continue
+        ws = s.get("winner_side")
+        if ws == "a" or (ws is None and s["score_a"] > s["score_b"]):
+            sets_a += 1
+        elif ws == "b" or (ws is None and s["score_b"] > s["score_a"]):
+            sets_b += 1
+    m.score_a = sets_a
+    m.score_b = sets_b
+    return sets_a, sets_b
+
+
+def _ensure_active_set(
+    t: CohortTournament, m: CohortTournamentMatch
+) -> tuple[list[dict], dict | None]:
+    """Return (sets_list, active_set_dict) if multi-set, else ([], None)."""
+    sets_list = _normalize_sets_data(getattr(m, "sets_data", None))
+    t_sets = max(1, int(getattr(t, "sets_per_match", 1) or 1))
+    if t_sets <= 1 and not sets_list:
+        return [], None
+    if not sets_list:
+        sets_list = _init_sets_data(t_sets)
+    cur_num = max(1, int(getattr(m, "current_set", 1) or 1))
+    active = next((s for s in sets_list if s["set_number"] == cur_num), None)
+    if active is None:
+        idx = min(len(sets_list) - 1, cur_num - 1)
+        active = sets_list[max(0, idx)]
+        m.current_set = active["set_number"]
+    return sets_list, active
+
+
 def _summary_out(
     t: CohortTournament,
     *,
@@ -147,6 +229,8 @@ def _summary_out(
         name=t.name,
         format=t.format,  # type: ignore[arg-type]
         match_duration_seconds=t.match_duration_seconds,
+        sets_per_match=max(1, int(getattr(t, "sets_per_match", 1) or 1)),
+        tiebreaker_duration_seconds=max(15, int(getattr(t, "tiebreaker_duration_seconds", 60) or 60)),
         points_win=t.points_win,
         points_draw=t.points_draw,
         points_loss=t.points_loss,
@@ -242,6 +326,8 @@ async def create_tournament(
         name=payload.name.strip(),
         format=payload.format,
         match_duration_seconds=payload.match_duration_seconds,
+        sets_per_match=payload.sets_per_match,
+        tiebreaker_duration_seconds=payload.tiebreaker_duration_seconds,
         points_win=payload.points_win,
         points_draw=payload.points_draw,
         points_loss=payload.points_loss,
@@ -270,6 +356,10 @@ async def update_tournament(
         t.format = payload.format
     if payload.match_duration_seconds is not None:
         t.match_duration_seconds = payload.match_duration_seconds
+    if payload.sets_per_match is not None:
+        t.sets_per_match = payload.sets_per_match
+    if payload.tiebreaker_duration_seconds is not None:
+        t.tiebreaker_duration_seconds = payload.tiebreaker_duration_seconds
     if payload.points_win is not None:
         t.points_win = payload.points_win
     if payload.points_draw is not None:
@@ -331,8 +421,12 @@ def _compute_standings(
             participant_ids.add(m.team_b_id)
 
     for tid in participant_ids:
-        stats[tid] = {"p": 0, "w": 0, "d": 0, "l": 0, "gf": 0, "ga": 0, "pts": 0}
+        stats[tid] = {
+            "p": 0, "w": 0, "d": 0, "l": 0,
+            "gf": 0, "ga": 0, "sw": 0, "sl": 0, "pts": 0,
+        }
 
+    t_sets = max(1, int(getattr(tournament, "sets_per_match", 1) or 1))
     for m in matches:
         if m.status != "completed":
             continue
@@ -341,17 +435,53 @@ def _compute_standings(
         if m.team_a_id not in stats or m.team_b_id not in stats:
             continue
 
-        sa = int(m.score_a or 0)
-        sb = int(m.score_b or 0)
         a = stats[m.team_a_id]
         b = stats[m.team_b_id]
+        sets_list = _normalize_sets_data(getattr(m, "sets_data", None))
 
         a["p"] += 1
         b["p"] += 1
-        a["gf"] += sa
-        a["ga"] += sb
-        b["gf"] += sb
-        b["ga"] += sa
+
+        if sets_list:
+            # Multi-set match: GF/GA come from total goals across completed sets;
+            # W/D/L and SW/SL come from completed sets won.
+            sa_sets = 0
+            sb_sets = 0
+            gf_a = 0
+            gf_b = 0
+            for s in sets_list:
+                if s["status"] != "completed":
+                    continue
+                gf_a += s["score_a"]
+                gf_b += s["score_b"]
+                ws = s.get("winner_side")
+                if ws == "a" or (ws is None and s["score_a"] > s["score_b"]):
+                    sa_sets += 1
+                elif ws == "b" or (ws is None and s["score_b"] > s["score_a"]):
+                    sb_sets += 1
+            a["gf"] += gf_a
+            a["ga"] += gf_b
+            b["gf"] += gf_b
+            b["ga"] += gf_a
+            a["sw"] += sa_sets
+            a["sl"] += sb_sets
+            b["sw"] += sb_sets
+            b["sl"] += sa_sets
+            sa, sb = sa_sets, sb_sets
+        else:
+            sa = int(m.score_a or 0)
+            sb = int(m.score_b or 0)
+            a["gf"] += sa
+            a["ga"] += sb
+            b["gf"] += sb
+            b["ga"] += sa
+            if t_sets > 1:
+                if sa > sb or (sa == sb and m.winner_team_id == m.team_a_id):
+                    a["sw"] += 1
+                    b["sl"] += 1
+                elif sb > sa or (sa == sb and m.winner_team_id == m.team_b_id):
+                    b["sw"] += 1
+                    a["sl"] += 1
 
         if sa > sb:
             a["w"] += 1
@@ -364,13 +494,12 @@ def _compute_standings(
             b["pts"] += tournament.points_win
             a["pts"] += tournament.points_loss
         else:
-            # In Cup mode if a tie-break winner was explicitly chosen, honor it in stats
-            if tournament.format == "cup" and m.winner_team_id == m.team_a_id:
+            if m.winner_team_id == m.team_a_id:
                 a["w"] += 1
                 b["l"] += 1
                 a["pts"] += tournament.points_win
                 b["pts"] += tournament.points_loss
-            elif tournament.format == "cup" and m.winner_team_id == m.team_b_id:
+            elif m.winner_team_id == m.team_b_id:
                 b["w"] += 1
                 a["l"] += 1
                 b["pts"] += tournament.points_win
@@ -384,19 +513,32 @@ def _compute_standings(
     rows_raw = []
     for tid, st in stats.items():
         gd = st["gf"] - st["ga"]
-        rows_raw.append((tid, team_name_map.get(tid, "Unknown"), st, gd))
+        sd = st["sw"] - st["sl"]
+        rows_raw.append((tid, team_name_map.get(tid, "Unknown"), st, gd, sd))
 
-    rows_raw.sort(
-        key=lambda item: (
-            -item[2]["pts"],
-            -item[3],
-            -item[2]["gf"],
-            item[1].lower(),
+    if t_sets > 1:
+        rows_raw.sort(
+            key=lambda item: (
+                -item[2]["pts"],
+                -item[4],
+                -item[2]["sw"],
+                -item[3],
+                -item[2]["gf"],
+                item[1].lower(),
+            )
         )
-    )
+    else:
+        rows_raw.sort(
+            key=lambda item: (
+                -item[2]["pts"],
+                -item[3],
+                -item[2]["gf"],
+                item[1].lower(),
+            )
+        )
 
     out: list[TournamentStandingRowOut] = []
-    for idx, (tid, name, st, gd) in enumerate(rows_raw, start=1):
+    for idx, (tid, name, st, gd, sd) in enumerate(rows_raw, start=1):
         out.append(
             TournamentStandingRowOut(
                 rank=idx,
@@ -409,6 +551,9 @@ def _compute_standings(
                 goals_for=st["gf"],
                 goals_against=st["ga"],
                 goal_diff=gd,
+                sets_won=st["sw"],
+                sets_lost=st["sl"],
+                set_diff=sd,
                 points=st["pts"],
                 competition_points=_lookup_rank_points(tournament.rank_points_config, idx),
             )
@@ -547,6 +692,7 @@ async def get_tournament_detail(
                     team_id=g.team_id,
                     team_name=team_name_map.get(g.team_id, "Team"),
                     side=g.side,  # type: ignore[arg-type]
+                    set_number=max(1, int(getattr(g, "set_number", 1) or 1)),
                     elapsed_seconds=g.elapsed_seconds,
                     remaining_seconds=g.remaining_seconds,
                     scored_at=g.scored_at,
@@ -579,6 +725,11 @@ async def get_tournament_detail(
                 team_b_name=team_name_map.get(m.team_b_id) if m.team_b_id else None,
                 score_a=m.score_a,
                 score_b=m.score_b,
+                current_set=max(1, int(getattr(m, "current_set", 1) or 1)),
+                sets_data=[
+                    TournamentSetScoreOut(**s)
+                    for s in _normalize_sets_data(getattr(m, "sets_data", None))
+                ],
                 winner_team_id=m.winner_team_id,
                 next_match_id=m.next_match_id,
                 next_match_slot=m.next_match_slot,
@@ -767,6 +918,8 @@ async def generate_cup_bracket(
                 next_match_slot=slot,
                 duration_seconds=t.match_duration_seconds,
                 remaining_seconds=t.match_duration_seconds,
+                current_set=1,
+                sets_data=_init_sets_data(getattr(t, "sets_per_match", 1)),
                 status="scheduled",
             )
             nodes.append(node)
@@ -805,6 +958,8 @@ async def generate_cup_bracket(
                 is_third_place=True,
                 duration_seconds=t.match_duration_seconds,
                 remaining_seconds=t.match_duration_seconds,
+                current_set=1,
+                sets_data=_init_sets_data(getattr(t, "sets_per_match", 1)),
                 status="scheduled",
             )
         )
@@ -913,6 +1068,8 @@ async def generate_league_rounds(
                     team_b_id=b_id,
                     duration_seconds=t.match_duration_seconds,
                     remaining_seconds=t.match_duration_seconds,
+                    current_set=1,
+                    sets_data=_init_sets_data(getattr(t, "sets_per_match", 1)),
                     status="scheduled",
                 )
             )
@@ -975,6 +1132,8 @@ async def add_round_matches(
             team_b_id=p.team_b_id,
             duration_seconds=t.match_duration_seconds,
             remaining_seconds=t.match_duration_seconds,
+            current_set=1,
+            sets_data=_init_sets_data(getattr(t, "sets_per_match", 1)),
             status="scheduled",
         )
         for idx, p in enumerate(payload.pairings)
@@ -1022,6 +1181,8 @@ async def add_manual_match(
         team_b_id=payload.team_b_id,
         duration_seconds=dur,
         remaining_seconds=dur,
+        current_set=1,
+        sets_data=_init_sets_data(getattr(t, "sets_per_match", 1)),
         status="scheduled",
     )
     db.add(m)
@@ -1063,10 +1224,35 @@ async def ops_edit_match(
     if m.team_a_id and m.team_b_id and m.team_a_id == m.team_b_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Team A and Team B cannot be the same team")
 
-    if payload.score_a is not None:
-        m.score_a = payload.score_a
-    if payload.score_b is not None:
-        m.score_b = payload.score_b
+    if payload.sets_data is not None:
+        normalized_sets = _normalize_sets_data([s.model_dump() for s in payload.sets_data])
+        for s in normalized_sets:
+            if s["status"] == "completed":
+                if s["score_a"] > s["score_b"]:
+                    s["winner_side"] = "a"
+                elif s["score_b"] > s["score_a"]:
+                    s["winner_side"] = "b"
+                elif s["is_tiebreaker"] and s["winner_side"] in ("a", "b"):
+                    pass
+                else:
+                    s["winner_side"] = "draw"
+            else:
+                s["winner_side"] = None
+        m.sets_data = normalized_sets
+        flag_modified(m, "sets_data")
+        sets_a, sets_b = _recompute_match_sets_score(m)
+        if m.status == "completed":
+            if sets_a > sets_b:
+                m.winner_team_id = m.team_a_id
+            elif sets_b > sets_a:
+                m.winner_team_id = m.team_b_id
+    else:
+        if payload.score_a is not None:
+            m.score_a = payload.score_a
+        if payload.score_b is not None:
+            m.score_b = payload.score_b
+    if payload.current_set is not None:
+        m.current_set = payload.current_set
     if payload.duration_seconds is not None:
         m.duration_seconds = payload.duration_seconds
         if m.status == "scheduled":
@@ -1148,6 +1334,11 @@ async def start_match(
         m.started_at = m.started_at or now
         m.judged_by = actor.id
         m.updated_at = now
+        sets_list, active_set = _ensure_active_set(t, m)
+        if active_set is not None:
+            active_set["status"] = "live"
+            m.sets_data = sets_list
+            flag_modified(m, "sets_data")
         t.updated_at = now
         await db.commit()
     return await get_tournament_detail(db, tournament_id=t.id)
@@ -1164,6 +1355,11 @@ async def pause_match(
         m.timer_started_at = None
         m.status = "paused"
         m.updated_at = now
+        sets_list, active_set = _ensure_active_set(t, m)
+        if active_set is not None:
+            active_set["status"] = "paused"
+            m.sets_data = sets_list
+            flag_modified(m, "sets_data")
         t.updated_at = now
         await db.commit()
     return await get_tournament_detail(db, tournament_id=t.id)
@@ -1215,21 +1411,32 @@ async def record_goal(
     now = _utc_now()
     rem = effective_remaining_seconds(m, now)
     elapsed = max(0, int(m.duration_seconds) - rem)
+    sets_list, active_set = _ensure_active_set(t, m)
+    set_num = active_set["set_number"] if active_set is not None else 1
 
     goal = CohortTournamentGoal(
         match_id=m.id,
         team_id=team_id,
         side=side,
+        set_number=set_num,
         elapsed_seconds=elapsed,
         remaining_seconds=rem,
         scored_at=now,
         recorded_by=actor.id,
     )
     db.add(goal)
-    if side == "a":
-        m.score_a = int(m.score_a or 0) + 1
+    if active_set is not None:
+        if side == "a":
+            active_set["score_a"] = int(active_set.get("score_a") or 0) + 1
+        else:
+            active_set["score_b"] = int(active_set.get("score_b") or 0) + 1
+        m.sets_data = sets_list
+        flag_modified(m, "sets_data")
     else:
-        m.score_b = int(m.score_b or 0) + 1
+        if side == "a":
+            m.score_a = int(m.score_a or 0) + 1
+        else:
+            m.score_b = int(m.score_b or 0) + 1
     m.judged_by = actor.id
     m.updated_at = now
     t.updated_at = now
@@ -1249,25 +1456,134 @@ async def undo_goal(
     if m.status == "completed":
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Match is already completed")
 
+    sets_list, active_set = _ensure_active_set(t, m)
+    filters = [
+        CohortTournamentGoal.match_id == m.id,
+        CohortTournamentGoal.side == side,
+    ]
+    if active_set is not None:
+        filters.append(CohortTournamentGoal.set_number == active_set["set_number"])
+
     latest_goal = await db.scalar(
         select(CohortTournamentGoal)
-        .where(
-            CohortTournamentGoal.match_id == m.id,
-            CohortTournamentGoal.side == side,
-        )
+        .where(*filters)
         .order_by(CohortTournamentGoal.scored_at.desc())
         .limit(1)
     )
     if latest_goal is not None:
         await db.delete(latest_goal)
 
-    if side == "a":
-        m.score_a = max(0, int(m.score_a or 0) - 1)
+    if active_set is not None:
+        if side == "a":
+            active_set["score_a"] = max(0, int(active_set.get("score_a") or 0) - 1)
+        else:
+            active_set["score_b"] = max(0, int(active_set.get("score_b") or 0) - 1)
+        m.sets_data = sets_list
+        flag_modified(m, "sets_data")
     else:
-        m.score_b = max(0, int(m.score_b or 0) - 1)
+        if side == "a":
+            m.score_a = max(0, int(m.score_a or 0) - 1)
+        else:
+            m.score_b = max(0, int(m.score_b or 0) - 1)
 
     now = _utc_now()
     m.updated_at = now
+    t.updated_at = now
+    await db.commit()
+    return await get_tournament_detail(db, tournament_id=t.id)
+
+
+async def end_set(
+    db: AsyncSession,
+    *,
+    tournament_id: uuid.UUID,
+    match_id: uuid.UUID,
+    actor: User,
+    winner_team_id: uuid.UUID | None = None,
+) -> TournamentDetailOut:
+    """Complete the active set in a multi-set match, advancing to the next set,
+    spawning a Tie-Breaker set when sets are tied after regulation sets, or
+    completing the match when decided."""
+    t = await get_tournament_or_404(db, tournament_id)
+    m = await get_match_or_404(db, tournament_id, match_id)
+    if not m.team_a_id or not m.team_b_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Both teams must be assigned before ending a set")
+
+    sets_list, active_set = _ensure_active_set(t, m)
+    if active_set is None:
+        return await end_match(
+            db, tournament_id=tournament_id, match_id=match_id, actor=actor, winner_team_id=winner_team_id
+        )
+    if m.status == "completed":
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Match is already completed")
+
+    sa = int(active_set.get("score_a") or 0)
+    sb = int(active_set.get("score_b") or 0)
+    if sa > sb:
+        active_set["winner_side"] = "a"
+    elif sb > sa:
+        active_set["winner_side"] = "b"
+    elif active_set.get("is_tiebreaker"):
+        if winner_team_id is not None:
+            if winner_team_id not in (m.team_a_id, m.team_b_id):
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Winner must be one of the teams in this match")
+            active_set["winner_side"] = "a" if winner_team_id == m.team_a_id else "b"
+        else:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail="Tie-breaker set is tied — add extra time or pick a winner",
+            )
+    else:
+        active_set["winner_side"] = "draw"
+    active_set["status"] = "completed"
+
+    m.sets_data = sets_list
+    sets_a, sets_b = _recompute_match_sets_score(m)
+    now = _utc_now()
+    m.timer_started_at = None
+    m.judged_by = actor.id
+    m.updated_at = now
+
+    t_sets = max(1, int(getattr(t, "sets_per_match", 1) or 1))
+    tb_dur = max(15, int(getattr(t, "tiebreaker_duration_seconds", 60) or 60))
+
+    if not active_set.get("is_tiebreaker") and active_set["set_number"] < t_sets:
+        m.current_set = active_set["set_number"] + 1
+        m.status = "paused"
+        m.duration_seconds = t.match_duration_seconds
+        m.remaining_seconds = t.match_duration_seconds
+    elif not active_set.get("is_tiebreaker") and sets_a == sets_b:
+        tb_num = len(sets_list) + 1
+        sets_list.append(
+            {
+                "set_number": tb_num,
+                "is_tiebreaker": True,
+                "score_a": 0,
+                "score_b": 0,
+                "winner_side": None,
+                "status": "scheduled",
+            }
+        )
+        m.sets_data = sets_list
+        m.current_set = tb_num
+        m.status = "paused"
+        m.duration_seconds = tb_dur
+        m.remaining_seconds = tb_dur
+    else:
+        m.remaining_seconds = 0
+        m.status = "completed"
+        m.ended_at = now
+        if sets_a > sets_b:
+            m.winner_team_id = m.team_a_id
+        elif sets_b > sets_a:
+            m.winner_team_id = m.team_b_id
+        else:
+            m.winner_team_id = winner_team_id
+
+    flag_modified(m, "sets_data")
+    await db.flush()
+    if m.status == "completed" and t.format == "cup":
+        await _sync_cup_advancement(db, t.id)
     t.updated_at = now
     await db.commit()
     return await get_tournament_detail(db, tournament_id=t.id)
@@ -1286,15 +1602,21 @@ async def end_match(
     if not m.team_a_id or not m.team_b_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Both teams must be assigned before ending a match")
 
+    sets_list, active_set = _ensure_active_set(t, m)
+    if active_set is not None and winner_team_id is None:
+        return await end_set(
+            db, tournament_id=tournament_id, match_id=match_id, actor=actor, winner_team_id=None
+        )
+
     resolved_winner: uuid.UUID | None = None
-    if m.score_a > m.score_b:
-        resolved_winner = m.team_a_id
-    elif m.score_b > m.score_a:
-        resolved_winner = m.team_b_id
-    elif winner_team_id is not None:
+    if winner_team_id is not None:
         if winner_team_id not in (m.team_a_id, m.team_b_id):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Winner must be one of the teams in this match")
         resolved_winner = winner_team_id
+    elif m.score_a > m.score_b:
+        resolved_winner = m.team_a_id
+    elif m.score_b > m.score_a:
+        resolved_winner = m.team_b_id
     elif t.format == "cup":
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -1302,6 +1624,20 @@ async def end_match(
         )
 
     now = _utc_now()
+    if active_set is not None and resolved_winner is not None and active_set["status"] != "completed":
+        sa = int(active_set.get("score_a") or 0)
+        sb = int(active_set.get("score_b") or 0)
+        if sa > sb:
+            active_set["winner_side"] = "a"
+        elif sb > sa:
+            active_set["winner_side"] = "b"
+        else:
+            active_set["winner_side"] = "a" if resolved_winner == m.team_a_id else "b"
+        active_set["status"] = "completed"
+        m.sets_data = sets_list
+        flag_modified(m, "sets_data")
+        _recompute_match_sets_score(m)
+
     m.remaining_seconds = effective_remaining_seconds(m, now)
     m.timer_started_at = None
     m.status = "completed"
@@ -1329,7 +1665,11 @@ async def reset_match(
     m.score_b = 0
     m.winner_team_id = None
     m.status = "scheduled"
-    m.remaining_seconds = m.duration_seconds
+    m.current_set = 1
+    m.sets_data = _init_sets_data(getattr(t, "sets_per_match", 1))
+    flag_modified(m, "sets_data")
+    m.duration_seconds = t.match_duration_seconds
+    m.remaining_seconds = t.match_duration_seconds
     m.timer_started_at = None
     m.started_at = None
     m.ended_at = None
