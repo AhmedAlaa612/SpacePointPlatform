@@ -111,9 +111,9 @@ export function ChecklistAttachmentPicker({
 
       <PopoverContent
         align="start"
-        side="bottom"
         sideOffset={6}
-        className="w-[min(calc(100vw-2rem),24rem)] max-w-[calc(100vw-2rem)] p-3 bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl z-50 flex flex-col gap-2.5"
+        collisionPadding={12}
+        className="w-[min(calc(100vw-2rem),24rem)] max-w-[calc(100vw-2rem)] max-h-[min(24rem,calc(var(--vv-height,100dvh)-2rem))] overflow-y-auto p-3 bg-popover text-popover-foreground border border-border rounded-xl shadow-2xl z-50 flex flex-col gap-2.5"
       >
         {/* Tabs */}
         <div className="flex border-b border-border pb-1.5 gap-2 overflow-x-auto">

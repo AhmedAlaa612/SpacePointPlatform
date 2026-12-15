@@ -11,6 +11,7 @@ import "./index.css";
 import { router } from "./router";
 import { AuthProvider } from "./context/AuthContext";
 import { ToastProvider } from "./components/ui/toast";
+import { initVisualViewportSync } from "./lib/visualViewport";
 
 // Apply persisted theme before first paint to avoid a flash.
 // Dark (the instructors "space" theme) is the default; only an explicit
@@ -19,6 +20,8 @@ const storedTheme = localStorage.getItem("theme");
 if (storedTheme !== "light") {
   document.documentElement.classList.add("dark");
 }
+
+initVisualViewportSync();
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -12,7 +12,7 @@
  *  `large` (2026-09) is the Cohort Wizard's bigger scale — see
  *  CohortRolesPanel.tsx's docstring for why this is a prop, not a fork.
  */
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Copy, ImageIcon, Plus, Trash2 } from "lucide-react"
 import type { ChecklistItem } from "@/types/sessions"
@@ -57,6 +57,8 @@ export function SessionChecklistPanel({ sessionId, cohortId, programId, large = 
   const [loadingFallback, setLoadingFallback] = useState(false)
   const [error, setError] = useState("")
   const [showImportModal, setShowImportModal] = useState(false)
+  const [focusLineKey, setFocusLineKey] = useState<string | null>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
 
   const queryKey = ["checklist-items", "sessions", sessionId]
   const { data: items = [], isLoading } = useQuery({
@@ -66,6 +68,7 @@ export function SessionChecklistPanel({ sessionId, cohortId, programId, large = 
   useEffect(() => {
     setDraft(null)
     setIsInherited(false)
+    setFocusLineKey(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId])
 
@@ -98,9 +101,19 @@ export function SessionChecklistPanel({ sessionId, cohortId, programId, large = 
   const rows = draft ?? []
   const loading = isLoading || loadingFallback || draft === null
 
+  useEffect(() => {
+    if (!focusLineKey || !containerRef.current) return
+    const inputs = containerRef.current.querySelectorAll<HTMLInputElement>("input[data-session-checklist-key]")
+    const match = Array.from(inputs).find((el) => el.dataset.sessionChecklistKey === focusLineKey)
+    if (!match) return
+    match.scrollIntoView({ behavior: "smooth", block: "center" })
+    match.focus({ preventScroll: true })
+    setFocusLineKey(null)
+  }, [focusLineKey, rows.length])
+
   if (!large) {
     return (
-      <div className="flex flex-col gap-3">
+      <div ref={containerRef} className="flex flex-col gap-3">
         <div className="flex items-center gap-2 flex-wrap">
           <p className="text-sm font-semibold text-foreground">This session&rsquo;s checklist</p>
           <span className={
@@ -130,6 +143,7 @@ export function SessionChecklistPanel({ sessionId, cohortId, programId, large = 
             {rows.map((line, i) => (
               <div key={line.key} className="flex items-center gap-2 flex-wrap">
                 <input
+                  data-session-checklist-key={line.key}
                   value={line.title}
                   placeholder="Checklist item"
                   onChange={(e) => setDraft(rows.map((r, j) => j === i ? { ...r, title: e.target.value } : r))}
@@ -169,7 +183,11 @@ export function SessionChecklistPanel({ sessionId, cohortId, programId, large = 
               </button>
               <button
                 type="button"
-                onClick={() => setDraft([...rows, { key: `new-${Date.now()}-${rows.length}`, title: "", requires_proof: false, is_required: true }])}
+                onClick={() => {
+                  const newKey = `new-${Date.now()}-${rows.length}`
+                  setDraft([...rows, { key: newKey, title: "", requires_proof: false, is_required: true }])
+                  setFocusLineKey(newKey)
+                }}
                 className="h-8 px-2.5 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground border border-border rounded-lg transition-colors"
               ><Plus size={12} /> Add item</button>
               <button
@@ -201,7 +219,7 @@ export function SessionChecklistPanel({ sessionId, cohortId, programId, large = 
   }
 
   return (
-    <div className="flex flex-col" style={{ gap: 20 }}>
+    <div ref={containerRef} className="flex flex-col" style={{ gap: 20 }}>
       <div className="flex items-baseline justify-between" style={{ gap: 16 }}>
         <span style={{ fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.09em" }} className="text-muted-foreground">Daily checklist</span>
         <span
@@ -230,6 +248,7 @@ export function SessionChecklistPanel({ sessionId, cohortId, programId, large = 
           {rows.map((line, i) => (
             <div key={line.key} style={{ padding: "18px 22px", borderRadius: 16 }} className="flex items-center gap-4 border border-border bg-card">
               <input
+                data-session-checklist-key={line.key}
                 value={line.title}
                 placeholder="Checklist item"
                 onChange={(e) => setDraft(rows.map((r, j) => j === i ? { ...r, title: e.target.value } : r))}
@@ -271,7 +290,11 @@ export function SessionChecklistPanel({ sessionId, cohortId, programId, large = 
             </button>
             <button
               type="button"
-              onClick={() => setDraft([...rows, { key: `new-${Date.now()}-${rows.length}`, title: "", requires_proof: false, is_required: true }])}
+              onClick={() => {
+                const newKey = `new-${Date.now()}-${rows.length}`
+                setDraft([...rows, { key: newKey, title: "", requires_proof: false, is_required: true }])
+                setFocusLineKey(newKey)
+              }}
               style={{ height: 44, padding: "0 20px", borderRadius: 14, fontSize: 15, fontWeight: 500 }}
               className="flex items-center gap-2 text-muted-foreground hover:text-foreground hover:bg-muted border border-dashed border-border transition-colors cursor-pointer"
             ><Plus size={15} /> Add item</button>

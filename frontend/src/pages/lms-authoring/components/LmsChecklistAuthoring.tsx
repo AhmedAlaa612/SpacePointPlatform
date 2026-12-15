@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { VideoPlayer } from "@/components/video/VideoPlayer"
 import { useToast } from "@/components/ui/toast"
 import { ensureAbsoluteUrl } from "@/lib/utils"
+import { isFinePointer } from "@/lib/visualViewport"
 import { getSessionsApi, getCohortApi } from "@/api/sessions/cohorts"
 import { listCoursesApi } from "@/api/lms_admin"
 import { listMissionsAdminFullApi } from "@/api/missions_admin"
@@ -506,6 +507,15 @@ export function ChecklistItemsEditor({
   }
 
   const [previewItem, setPreviewItem] = useState<LmsProgramItem | null>(null)
+  const addFormRef = useRef<HTMLDivElement>(null)
+  const prevAddingTypeRef = useRef<LmsProgramItemType | null>(null)
+
+  useEffect(() => {
+    if (addingType && prevAddingTypeRef.current === null && addFormRef.current) {
+      addFormRef.current.scrollIntoView({ behavior: "smooth", block: "center" })
+    }
+    prevAddingTypeRef.current = addingType
+  }, [addingType])
 
   return (
     <div className="flex flex-col gap-2">
@@ -550,7 +560,7 @@ export function ChecklistItemsEditor({
           pdfLoading={loadingPdfId === item.id}
           readOnly={readOnly}
           cohortId={cohortId} checkpointLabels={checkpointLabels}
-          draggable={!readOnly}
+          draggable={!readOnly && isFinePointer()}
           isDragging={dragId === item.id}
           onDragStartRow={() => setDragId(item.id)}
           onDropRow={() => dropOnto(item.id)}
@@ -576,18 +586,20 @@ export function ChecklistItemsEditor({
       />
 
       {readOnly ? null : addingType ? (
-        <ItemForm
-          itemType={addingType}
-          initial={addingInitial as never}
-          initialScope={
-            addingType === "submission" ? addingSubmissionScope
-            : addingType === "mission_run" ? addingMissionRunScope
-            : undefined
-          }
-          cohortId={cohortId} checkpointLabels={checkpointLabels}
-          onCancel={() => { setAddingType(null); setAddingInitial(null); }}
-          onSave={async (data) => { await onAdd(data); setAddingType(null); setAddingInitial(null); }}
-        />
+        <div ref={addFormRef}>
+          <ItemForm
+            itemType={addingType}
+            initial={addingInitial as never}
+            initialScope={
+              addingType === "submission" ? addingSubmissionScope
+              : addingType === "mission_run" ? addingMissionRunScope
+              : undefined
+            }
+            cohortId={cohortId} checkpointLabels={checkpointLabels}
+            onCancel={() => { setAddingType(null); setAddingInitial(null); }}
+            onSave={async (data) => { await onAdd(data); setAddingType(null); setAddingInitial(null); }}
+          />
+        </div>
       ) : (
         <div className="flex flex-col gap-2 pt-2">
           <div className="text-xs font-semibold text-muted-foreground">Add a step</div>

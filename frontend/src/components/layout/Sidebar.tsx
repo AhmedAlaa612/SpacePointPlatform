@@ -1252,8 +1252,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         />
         <div
           className={cn(
-            "fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-primary/15 bg-background/95 backdrop-blur-xl transition-transform duration-300 md:hidden",
-            drawerOpen ? "translate-x-0" : "-translate-x-full",
+            "fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-primary/15 bg-background transition-transform duration-300 md:hidden",
+            drawerOpen ? "translate-x-0 visible" : "-translate-x-full invisible pointer-events-none",
           )}
         >
           <div className="flex h-20 shrink-0 items-center justify-between border-b border-white/10 px-6">

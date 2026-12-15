@@ -7,7 +7,7 @@
  *  - Batch Actions: fill default for all sessions, or copy default into a single session.
  *  - Minimal text, SpacePoint brand colors (heliotrope primary, card borders, no hardcoded blues).
  */
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeftRight,
@@ -50,6 +50,7 @@ import {
 } from "@/api/sessions/day"
 import { useToast } from "@/components/ui/toast"
 import { cn, ensureAbsoluteUrl, getErrorMessage } from "@/lib/utils"
+import { isFinePointer } from "@/lib/visualViewport"
 import { MediaPreviewModal } from "@/components/media/MediaPreviewModal"
 import { ChecklistAttachmentPicker } from "./ChecklistAttachmentPicker"
 import { ImportInstructorChecklistModal } from "./ImportInstructorChecklistModal"
@@ -236,6 +237,8 @@ function ReorderableChecklistList({
   availableMaterials = [],
   owner,
   onMaterialUploaded,
+  focusRowKey,
+  onFocusedRow,
 }: {
   rows: ChecklistDraftLine[]
   onChange: (updated: ChecklistDraftLine[]) => void
@@ -243,8 +246,14 @@ function ReorderableChecklistList({
   availableMaterials?: Material[]
   owner?: MaterialOwner
   onMaterialUploaded?: (mat: Material) => void
+  focusRowKey?: string | null
+  onFocusedRow?: () => void
 }) {
   const toast = useToast()
+  const listRef = useRef<HTMLDivElement>(null)
+  const onFocusedRowRef = useRef(onFocusedRow)
+  onFocusedRowRef.current = onFocusedRow
+  const canDrag = !readOnly && isFinePointer()
   const [dragKey, setDragKey] = useState<string | null>(null)
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set())
   const [previewMedia, setPreviewMedia] = useState<{
@@ -252,6 +261,16 @@ function ReorderableChecklistList({
     type: "pdf" | "video"
     url: string
   } | null>(null)
+
+  useEffect(() => {
+    if (!focusRowKey || !listRef.current) return
+    const inputs = listRef.current.querySelectorAll<HTMLInputElement>("input[data-checklist-row-key]")
+    const match = Array.from(inputs).find((el) => el.dataset.checklistRowKey === focusRowKey)
+    if (!match) return
+    match.scrollIntoView({ behavior: "smooth", block: "center" })
+    match.focus({ preventScroll: true })
+    onFocusedRowRef.current?.()
+  }, [focusRowKey, rows.length])
 
   const toggleExpanded = (key: string, hasSubs: boolean, rowIndex: number) => {
     setExpandedKeys((prev) => {
@@ -335,18 +354,18 @@ function ReorderableChecklistList({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div ref={listRef} className="flex flex-col gap-2">
       {rows.map((line, i) => (
         <div
           key={line.key}
-          draggable={!readOnly}
-          onDragStart={() => { if (!readOnly) setDragKey(line.key) }}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
+          draggable={canDrag}
+          onDragStart={canDrag ? () => setDragKey(line.key) : undefined}
+          onDragOver={canDrag ? (e) => e.preventDefault() : undefined}
+          onDrop={canDrag ? (e) => {
             e.preventDefault()
-            if (!readOnly) dropOnto(line.key)
-          }}
-          onDragEnd={() => setDragKey(null)}
+            dropOnto(line.key)
+          } : undefined}
+          onDragEnd={canDrag ? () => setDragKey(null) : undefined}
           className={`flex flex-col sm:flex-row sm:items-start gap-2 p-2.5 sm:p-2 bg-card border rounded-xl transition-all ${dragKey === line.key
             ? "opacity-40 border-primary ring-1 ring-primary/40"
             : "border-border hover:border-border/80"
@@ -448,6 +467,7 @@ function ReorderableChecklistList({
           {/* Description input + Attached References tags + Picker + Sub-topics */}
           <div className="flex flex-col gap-1.5 flex-1 min-w-0 w-full">
             <input
+              data-checklist-row-key={line.key}
               value={line.title}
               readOnly={readOnly}
               placeholder="Checklist item description… (supports [Links](url))"
@@ -782,6 +802,7 @@ function DayChecklistEditor({
   const [error, setError] = useState("")
   const [isApplyingAll, setIsApplyingAll] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
+  const [focusRowKey, setFocusRowKey] = useState<string | null>(null)
 
   const audienceKey = targetAudience === "internal" ? "internal" : (roleId ?? "general")
   const queryKey = ["checklist-items", scope, ownerId, audienceKey]
@@ -811,6 +832,7 @@ function DayChecklistEditor({
     setDraft(null)
     setIsInherited(false)
     setError("")
+    setFocusRowKey(null)
   }, [scope, ownerId, roleId, targetAudience, refreshToken])
 
   useEffect(() => {
@@ -1046,17 +1068,19 @@ function DayChecklistEditor({
 
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              const newKey = `new-${Date.now()}-${rows.length}`
               setDraft([
                 ...rows,
                 {
-                  key: `new-${Date.now()}-${rows.length}`,
+                  key: newKey,
                   title: "",
                   requires_proof: false,
                   is_required: true,
                 },
               ])
-            }
+              setFocusRowKey(newKey)
+            }}
             className="flex items-center gap-1 h-8 px-2.5 border border-dashed border-border rounded-lg text-xs font-medium text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors cursor-pointer"
           >
             <Plus size={13} /> Add item
@@ -1085,6 +1109,8 @@ function DayChecklistEditor({
           readOnly={readOnly}
           availableMaterials={availableMaterials}
           owner={scope === "sessions" ? { session_id: ownerId } : { cohort_id: ownerId }}
+          focusRowKey={focusRowKey}
+          onFocusedRow={() => setFocusRowKey(null)}
           onMaterialUploaded={() => {
             qc.invalidateQueries({ queryKey: ["materials-for-cohort-checklist"] })
           }}
@@ -1438,6 +1464,7 @@ export function ChecklistSection({
   const [isLoadingFallback, setIsLoadingFallback] = useState(false)
   const [error, setError] = useState("")
   const [showImportModal, setShowImportModal] = useState(false)
+  const [focusRowKey, setFocusRowKey] = useState<string | null>(null)
 
   const queryKey = ["checklist-items", scope, ownerId, roleId ?? "general"]
   const { data: items = [], isLoading } = useQuery({
@@ -1550,6 +1577,8 @@ export function ChecklistSection({
                 onChange={setDraft}
                 availableMaterials={availableMaterials}
                 owner={scope === "sessions" ? { session_id: ownerId } : { cohort_id: ownerId }}
+                focusRowKey={focusRowKey}
+                onFocusedRow={() => setFocusRowKey(null)}
                 onMaterialUploaded={() => {
                   qc.invalidateQueries({ queryKey: ["materials-for-section-checklist"] })
                 }}
@@ -1565,17 +1594,19 @@ export function ChecklistSection({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    const newKey = `new-${Date.now()}-${rows.length}`
                     setDraft([
                       ...rows,
                       {
-                        key: `new-${Date.now()}-${rows.length}`,
+                        key: newKey,
                         title: "",
                         requires_proof: false,
                         is_required: true,
                       },
                     ])
-                  }
+                    setFocusRowKey(newKey)
+                  }}
                   className="h-8 px-2.5 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground border border-dashed border-border rounded-lg transition-colors cursor-pointer"
                 >
                   <Plus size={12} /> Add item

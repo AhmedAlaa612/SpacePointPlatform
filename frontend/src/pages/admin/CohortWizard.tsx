@@ -84,7 +84,7 @@ function BigField({ label, hint, children }: { label: string; hint?: string; chi
 }
 
 const bigInput: React.CSSProperties = {
-  height: 42, padding: "0 14px", borderRadius: 10, fontSize: 14, width: "100%", boxSizing: "border-box",
+  height: 42, padding: "0 14px", borderRadius: 10, width: "100%", boxSizing: "border-box",
 }
 const heroInput: React.CSSProperties = {
   height: 46, padding: "0 16px", borderRadius: 10, fontFamily: OUTFIT, fontSize: 17, fontWeight: 500, width: "100%", boxSizing: "border-box",
@@ -174,7 +174,7 @@ export default function CohortWizard() {
   const canBack = step > 0
 
   return (
-    <div className="fixed inset-0 z-50 bg-background flex flex-col" style={{ fontSize: 14, lineHeight: 1.5 }}>
+    <div className="fixed inset-0 z-50 bg-background flex flex-col sp-vv-fullscreen" style={{ fontSize: 14, lineHeight: 1.5 }}>
       <header className="shrink-0 relative border-b border-border bg-card px-4 py-3 sm:px-10 sm:py-4">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
@@ -208,7 +208,7 @@ export default function CohortWizard() {
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 sm:px-10 sm:py-8">
+      <div className="flex-1 overflow-y-auto p-4 pb-12 sm:px-10 sm:py-8" style={{ WebkitOverflowScrolling: "touch" }}>
         {currentStepKey === "template" && (
           <TemplateStep
             programs={programs}
