@@ -453,27 +453,43 @@ export function OpsTournamentTab({
       resetMatchMut.isPending ||
       extraTimeMut.isPending
     return (
-      <TournamentLiveArena
-        match={activeArenaMatch}
-        format={detail.tournament.format}
-        setsPerMatch={detail.tournament.sets_per_match}
-        isBusy={busy}
-        onBack={() => setActiveArenaMatchId(null)}
-        onStart={() => startMatchMut.mutate(activeArenaMatch.id)}
-        onPause={() => pauseMatchMut.mutate(activeArenaMatch.id)}
-        onGoal={(side) => goalMut.mutate({ matchId: activeArenaMatch.id, side })}
-        onUndoGoal={(side) => undoGoalMut.mutate({ matchId: activeArenaMatch.id, side })}
-        onEnd={(winnerTeamId) =>
-          endMatchMut.mutate({ matchId: activeArenaMatch.id, winnerTeamId })
-        }
-        onEndSet={(winnerTeamId) =>
-          endSetMut.mutate({ matchId: activeArenaMatch.id, winnerTeamId })
-        }
-        onReset={() => resetMatchMut.mutate(activeArenaMatch.id)}
-        onExtraTime={(extraSeconds) =>
-          extraTimeMut.mutate({ matchId: activeArenaMatch.id, extraSeconds })
-        }
-      />
+      <>
+        <TournamentLiveArena
+          match={activeArenaMatch}
+          format={detail.tournament.format}
+          setsPerMatch={detail.tournament.sets_per_match}
+          isBusy={busy}
+          onBack={() => setActiveArenaMatchId(null)}
+          onStart={() => startMatchMut.mutate(activeArenaMatch.id)}
+          onPause={() => pauseMatchMut.mutate(activeArenaMatch.id)}
+          onGoal={(side) => goalMut.mutate({ matchId: activeArenaMatch.id, side })}
+          onUndoGoal={(side) => undoGoalMut.mutate({ matchId: activeArenaMatch.id, side })}
+          onEnd={(winnerTeamId) =>
+            endMatchMut.mutate({ matchId: activeArenaMatch.id, winnerTeamId })
+          }
+          onEndSet={(winnerTeamId) =>
+            endSetMut.mutate({ matchId: activeArenaMatch.id, winnerTeamId })
+          }
+          onReset={() => resetMatchMut.mutate(activeArenaMatch.id)}
+          onExtraTime={(extraSeconds) =>
+            extraTimeMut.mutate({ matchId: activeArenaMatch.id, extraSeconds })
+          }
+          onEdit={!readOnly ? () => setEditingMatch(activeArenaMatch) : undefined}
+        />
+        <EditMatchModal
+          match={editingMatch}
+          format={detail.tournament.format}
+          setsPerMatch={detail.tournament.sets_per_match}
+          teams={detail.teams}
+          isSaving={editMatchMut.isPending || deleteMatchMut.isPending}
+          onClose={() => setEditingMatch(null)}
+          onSave={(matchId, payload) => editMatchMut.mutate({ matchId, payload })}
+          onDelete={(matchId) => {
+            deleteMatchMut.mutate(matchId)
+            if (matchId === activeArenaMatchId) setActiveArenaMatchId(null)
+          }}
+        />
+      </>
     )
   }
 

@@ -69,7 +69,7 @@ export function EditMatchModal({
         : buildDefaultSets(Math.max(2, setsPerMatch)),
     )
     setStatus(match.status)
-    setWinnerTeamId(match.winner_team_id ?? "")
+    setWinnerTeamId(match.score_a === match.score_b ? (match.winner_team_id ?? "") : "")
     setConfirmDelete(false)
   }, [match, setsPerMatch])
 
@@ -169,7 +169,7 @@ export function EditMatchModal({
     } else {
       payload.team_b_id = teamBId
     }
-    if (winnerTeamId && (winnerTeamId === teamAId || winnerTeamId === teamBId)) {
+    if (format === "cup" && winnerTeamId && (winnerTeamId === teamAId || winnerTeamId === teamBId)) {
       payload.winner_team_id = winnerTeamId
     } else if (status !== "completed") {
       payload.clear_winner = true
@@ -386,15 +386,14 @@ export function EditMatchModal({
                   />
                 </div>
               </div>
-              {setsPerMatch > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setEditingSets(true)}
-                  className="text-xs font-semibold text-primary hover:underline cursor-pointer"
-                >
-                  Switch to per-set editor
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setEditingSets(true)}
+                className="h-9 px-3 rounded-[10px] border border-primary text-primary text-xs font-semibold hover:bg-primary/5 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>Edit Per-Set Scores</span>
+              </button>
             </div>
           )}
 

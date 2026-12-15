@@ -2,7 +2,7 @@
  * + /space-logo-white.png watermark showing Team 1 vs Timer vs Team 2, with
  * Start/Pause, End Game, and Layout A 50/50 +1 Goal / Undo Goal pads directly underneath. */
 import { useEffect, useState } from "react"
-import { ArrowLeft, Clock, Flag, Pause, Play, Plus, RotateCcw, Undo2 } from "lucide-react"
+import { ArrowLeft, Clock, Flag, Pause, Pencil, Play, Plus, RotateCcw, Undo2 } from "lucide-react"
 import {
   formatMatchClock,
   type GoalSide,
@@ -24,6 +24,7 @@ interface TournamentLiveArenaProps {
   onEndSet?: (winnerTeamId?: string | null) => void
   onReset: () => void
   onExtraTime: (extraSeconds: number) => void
+  onEdit?: () => void
 }
 
 const EXTRA_TIME_OPTIONS = [
@@ -47,6 +48,7 @@ export function TournamentLiveArena({
   onEndSet,
   onReset,
   onExtraTime,
+  onEdit,
 }: TournamentLiveArenaProps) {
   const [displaySeconds, setDisplaySeconds] = useState<number>(match.effective_remaining_seconds)
   const [tiePickerOpen, setTiePickerOpen] = useState(false)
@@ -154,6 +156,16 @@ export function TournamentLiveArena({
                   {match.status === "paused" ? "PAUSED" : "READY"}
                 </span>
               )}
+              {!isCompleted && onEdit && (
+                <button
+                  type="button"
+                  onClick={onEdit}
+                  className="h-8 px-2.5 rounded-[10px] border border-white/30 text-xs font-semibold text-white hover:bg-white/10 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Pencil size={12} />
+                  <span>Edit</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -208,6 +220,16 @@ export function TournamentLiveArena({
                   {isCompleted ? "Sets Won" : `Sets ${match.score_b}`}
                 </div>
               )}
+              {!isCompleted && onEdit && (
+                <button
+                  type="button"
+                  onClick={onEdit}
+                  className="h-8 px-2.5 rounded-[10px] border border-white/30 text-xs font-semibold text-white hover:bg-white/10 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Pencil size={12} />
+                  <span>Edit</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -240,8 +262,8 @@ export function TournamentLiveArena({
       <div className="rounded-[10px] bg-card p-4 sm:p-5 space-y-4">
         {/* Clock & Match State Controls */}
         <div className="space-y-2.5">
-          <div className="grid grid-cols-2 gap-3">
-            {!isCompleted ? (
+          {!isCompleted ? (
+            <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 disabled={isBusy}
@@ -265,19 +287,7 @@ export function TournamentLiveArena({
                     : "Start Game"}
                 </span>
               </button>
-            ) : (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={onReset}
-                className="h-12 rounded-[10px] border border-border text-sm font-bold text-foreground inline-flex items-center justify-center gap-2 hover:bg-muted/30 cursor-pointer disabled:opacity-50"
-              >
-                <RotateCcw size={16} />
-                <span>Reset Match</span>
-              </button>
-            )}
 
-            {!isCompleted ? (
               <button
                 type="button"
                 disabled={isBusy}
@@ -293,17 +303,45 @@ export function TournamentLiveArena({
                     : "End Game"}
                 </span>
               </button>
-            ) : (
+            </div>
+          ) : (
+            <div className={`grid gap-3 ${onEdit ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"}`}>
+              {onEdit && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={onEdit}
+                  className="h-12 rounded-[10px] bg-primary text-primary-foreground text-sm font-bold inline-flex items-center justify-center gap-2 hover:opacity-90 cursor-pointer disabled:opacity-50"
+                >
+                  <Pencil size={16} />
+                  <span>Edit Sets / Score</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={onReset}
+                className="h-12 rounded-[10px] border border-border text-sm font-bold text-foreground inline-flex items-center justify-center gap-2 hover:bg-muted/30 cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw size={16} />
+                <span>Reset Match</span>
+              </button>
+
               <button
                 type="button"
                 onClick={onBack}
-                className="h-12 rounded-[10px] bg-primary text-primary-foreground text-sm font-bold inline-flex items-center justify-center gap-2 hover:opacity-90 cursor-pointer"
+                className={`h-12 rounded-[10px] text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer ${
+                  onEdit
+                    ? "border border-border text-foreground hover:bg-muted/30"
+                    : "bg-primary text-primary-foreground hover:opacity-90"
+                }`}
               >
                 <ArrowLeft size={16} />
                 <span>Back to Matches</span>
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {!isCompleted && (
             <div className="space-y-2">
