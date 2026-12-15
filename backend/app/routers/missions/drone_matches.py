@@ -253,6 +253,8 @@ def _serialize_match(
         status=match.status,
         duration_s=match.duration_s,
         max_per_side=int(match.max_per_side or 3),
+        handling=match.handling or "easy",
+        sensitivity=float(match.sensitivity if match.sensitivity is not None else 1.0),
         score_a=match.score_a,
         score_b=match.score_b,
         started_at=match.started_at,
@@ -406,6 +408,8 @@ async def create_drone_match(
         status="lobby",
         duration_s=body.duration_s,
         max_per_side=body.max_per_side,
+        handling=body.handling,
+        sensitivity=1.0 if body.handling == "easy" else round(float(body.sensitivity), 2),
         score_a=0,
         score_b=0,
     )

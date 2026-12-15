@@ -263,6 +263,8 @@ async def lifespan(app: FastAPI):
             await db.execute(text("ALTER TABLE cohort_tournaments ADD COLUMN IF NOT EXISTS excluded_team_ids JSONB NOT NULL DEFAULT '[]'::jsonb;"))
             await db.execute(text("ALTER TABLE drone_soccer_matches ADD COLUMN IF NOT EXISTS title VARCHAR(120);"))
             await db.execute(text("ALTER TABLE drone_soccer_matches ADD COLUMN IF NOT EXISTS max_per_side INTEGER NOT NULL DEFAULT 3;"))
+            await db.execute(text("ALTER TABLE drone_soccer_matches ADD COLUMN IF NOT EXISTS handling VARCHAR(16) NOT NULL DEFAULT 'easy';"))
+            await db.execute(text("ALTER TABLE drone_soccer_matches ADD COLUMN IF NOT EXISTS sensitivity DOUBLE PRECISION NOT NULL DEFAULT 1.0;"))
             for _col_ddl in (
                 "reference_code VARCHAR(32)",
                 "request_mode VARCHAR(32)",

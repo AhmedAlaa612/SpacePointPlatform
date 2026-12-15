@@ -145,6 +145,8 @@ async def test_drone_soccer_match_lifecycle_and_flight_log(db, client):
     match_id = match["id"]
     assert len(join_code) == 6
     assert match["status"] == "lobby"
+    assert match["handling"] == "easy"
+    assert match["sensitivity"] == 1.0
 
     # 2. Outsider cannot lookup/join
     out_res = await client.get(f"/missions/drone/matches/code/{join_code}", headers=_headers(outsider))
@@ -231,6 +233,8 @@ async def test_student_pickup_match_limits_goal_auth_and_standings(db, client):
             "duration_s": 120,
             "max_per_side": 1,
             "title": "1v1 Duel",
+            "handling": "hard",
+            "sensitivity": 1.25,
         },
     )
     assert create_res.status_code == 201, create_res.text
@@ -239,6 +243,8 @@ async def test_student_pickup_match_limits_goal_auth_and_standings(db, client):
     assert created["can_manage"] is True
     assert created["max_per_side"] == 1
     assert created["title"] == "1v1 Duel"
+    assert created["handling"] == "hard"
+    assert created["sensitivity"] == 1.25
 
     # Student cannot create a second active pickup match simultaneously in the same cohort
     dup_res = await client.post(

@@ -160,6 +160,8 @@ async def _engine():
         await conn.execute(text("ALTER TABLE session_materials ADD COLUMN IF NOT EXISTS variation_id UUID REFERENCES program_variations(id) ON DELETE CASCADE;"))
         await conn.execute(text("ALTER TABLE drone_soccer_matches ADD COLUMN IF NOT EXISTS title VARCHAR(120);"))
         await conn.execute(text("ALTER TABLE drone_soccer_matches ADD COLUMN IF NOT EXISTS max_per_side INTEGER NOT NULL DEFAULT 3;"))
+        await conn.execute(text("ALTER TABLE drone_soccer_matches ADD COLUMN IF NOT EXISTS handling VARCHAR(16) NOT NULL DEFAULT 'easy';"))
+        await conn.execute(text("ALTER TABLE drone_soccer_matches ADD COLUMN IF NOT EXISTS sensitivity DOUBLE PRECISION NOT NULL DEFAULT 1.0;"))
         await conn.execute(text("ALTER TABLE session_materials DROP CONSTRAINT IF EXISTS ck_material_exactly_one_owner;"))
         await conn.execute(text(
             "ALTER TABLE session_materials ADD CONSTRAINT ck_material_exactly_one_owner CHECK ("

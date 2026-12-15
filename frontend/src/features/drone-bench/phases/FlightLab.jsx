@@ -8,6 +8,8 @@ import FlightSimulator from "../components/FlightSimulator.jsx";
 import FlightData from "../components/FlightData.jsx";
 import { useToasts } from "../components/Toasts.jsx";
 import { ASSIST, MISSIONS, SPEED, WIND, PREDS, CAUSES, VIB } from "../engine/missions.js";
+import { HANDLING } from "../engine/handling.js";
+import HandlingPicker from "../components/HandlingPicker.jsx";
 import { kitOf } from "../engine/kits.js";
 import { myVehicle } from "../engine/analysis.js";
 import { cgCalc } from "../engine/mech.js";
@@ -90,8 +92,18 @@ export default function FlightLab({ state, dispatch, onRunComplete, cohortId = "
     {V && <details className="db-small"><summary>Hints from Real builds</summary><p>Estimated hover throttle {((V.hoverThrEst || 0) * 100).toFixed(0)} % of full thrust | hover current {(V.IhovEst || 0).toFixed(1)} A | hover time {(V.ftEst || 0).toFixed(1)} min (80 % of the pack).</p></details>}
     <div className="db-row"><button className="db-btn primary" onClick={() => go("fly")}>Lock prediction &amp; fly →</button></div></>;
   if (step === "fly") note = <>{head(3, "Fly", flying ? "The flight is being logged. Finish the mission, or end the flight." : "Press Start. The flight is logged for Analyze.")}<div className="db-card"><b>{M.name}</b><br />{M.goal}</div>
-    {!M.auto && <><h3>Flight mode <small>(H to switch)</small></h3><Seg label="Flight mode" value={f.assist} options={ASSIST} onChange={a => set({ assist: a })} /><p className="db-small">{ASSIST[f.assist].d}</p>
-      <h3>Speed</h3><Seg label="Speed" value={f.speed} options={SPEED} onChange={v => set({ speed: v })} /><p className="db-small">{SPEED[f.speed].d}</p>
+    {!M.auto && <><h3>Handling <small>(stick sensitivity)</small></h3><HandlingPicker value={f.handling || "easy"} sens={f.sens ?? 1} speed={f.speed} locked={flying} onChange={v => set(v)} />
+      {(HANDLING[f.handling] || HANDLING.easy).legacy ? (
+        <>
+          <h3>Flight mode <small>(H to switch)</small></h3><Seg label="Flight mode" value={f.assist} options={ASSIST} onChange={a => set({ assist: a })} /><p className="db-small">{ASSIST[f.assist].d}</p>
+          <h3>Speed</h3><Seg label="Speed" value={f.speed} options={SPEED} onChange={v => set({ speed: v })} /><p className="db-small">{SPEED[f.speed].d}</p>
+        </>
+      ) : (
+        <p className="db-small">
+          <b>Flight mode:</b> {ASSIST[HANDLING[f.handling].assist].name}, set by the {HANDLING[f.handling].name} level
+          {HANDLING[f.handling].angle === false ? " (acro: no self-levelling)" : ""}.
+        </p>
+      )}
       {!M.soccer && <><h3>Wind <small>(set before the start)</small></h3><Seg label="Wind" value={f.wind} options={WIND} onChange={v => set({ wind: v })} /></>}</>}
     <label className="db-chk"><input type="checkbox" checked={f.coach} onChange={e => set({ coach: e.target.checked })} /> Show the coach box</label></>;
   if (step === "analyze") note = !R ? <>{head(4, "Analyze", "No flight in this session yet. Fly the mission first.")}<div className="db-row"><button className="db-btn primary" onClick={() => go("fly")}>Go to Fly →</button></div></>
@@ -142,7 +154,7 @@ export default function FlightLab({ state, dispatch, onRunComplete, cohortId = "
     </nav>
     <div className="db-center">
       <div className="db-fvtabs" role="tablist" aria-label="Centre view">{[["3d", "3D"], ["data", "Flight data"]].map(([k, t]) => <button key={k} role="tab" aria-pressed={fv === k} onClick={() => setFv(k)}>{t}</button>)}</div>
-      <div className="db-fvwrap" hidden={fv !== "3d"}><FlightSimulator soccer={socd} onStart={() => { setFlying(true); setLast(null); if (step !== "fly") set({ step: "fly" }); }} kit={state.kit} mission={activeMissionId} assist={f.assist} speed={f.speed} wind={f.wind} camera={f.cam} coach={f.coach}
+      <div className="db-fvwrap" hidden={fv !== "3d"}><FlightSimulator soccer={socd} onStart={() => { setFlying(true); setLast(null); if (step !== "fly") set({ step: "fly" }); }} kit={state.kit} mission={activeMissionId} assist={f.assist} handling={f.handling || "easy"} sens={f.sens ?? 1} speed={f.speed} wind={f.wind} camera={f.cam} coach={f.coach}
         onAssistChange={a => set({ assist: a })} onCameraChange={c => set({ cam: c })} onFinish={finish} match={null} startSignal={0} tuning={tuning} preds={P} replayAt={replayAt} /></div>
       {fv === "data" && <FlightData run={lastRun.current && lastRun.current.mission === activeMissionId ? lastRun.current : null} onCsv={csv} onReplay={() => { setFv("3d"); setReplayAt({ t: 0 }); }} onPick={t => { setFv("3d"); setReplayAt({ t, paused: true }); }} />}
     </div>

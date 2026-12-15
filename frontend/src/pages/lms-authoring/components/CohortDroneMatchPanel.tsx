@@ -7,10 +7,12 @@ import {
   getCohortDroneMatchStandingsApi,
   listCohortDroneMatchesApi,
   startDroneMatchApi,
+  type DroneMatchHandling,
   type DroneMatchMode,
   type DroneMatchOut,
   type DroneMatchStandingsOut,
 } from "@/api/droneMatches";
+import { HANDLING, HANDLING_ORDER, SENS_MAX, SENS_MIN, handlingLabel } from "@/features/drone-bench/engine/handling.js";
 
 const WS_BASE_DELAY_MS = 1000;
 const WS_MAX_DELAY_MS = 30000;
@@ -21,7 +23,7 @@ function formatRemaining(match: DroneMatchOut, nowMs: number): string {
     const secs = match.duration_s % 60;
     return `${mins}:${String(secs).padStart(2, "0")}`;
   }
-  if (match.status === "over" || !match.started_at) {
+  if (match.status === "over" || match.status === "cancelled" || !match.started_at) {
     return "0:00";
   }
   const elapsedS = Math.max(0, (nowMs - Date.parse(match.started_at)) / 1000 - 3);
@@ -42,6 +44,8 @@ export function CohortDroneMatchPanel({
   const [mode, setMode] = useState<DroneMatchMode>("individual_pickup");
   const [maxPerSide, setMaxPerSide] = useState<number>(3);
   const [durationS, setDurationS] = useState<number>(120);
+  const [matchHandling, setMatchHandling] = useState<DroneMatchHandling>("easy");
+  const [matchSensitivity, setMatchSensitivity] = useState<number>(1);
   const [title, setTitle] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -71,7 +75,10 @@ export function CohortDroneMatchPanel({
     return () => window.clearInterval(poll);
   }, [loadData]);
 
-  const runningMatches = useMemo(() => matches.filter((m) => m.status !== "over"), [matches]);
+  const runningMatches = useMemo(
+    () => matches.filter((m) => m.status !== "over" && m.status !== "cancelled"),
+    [matches],
+  );
   const hasLiveMatch = runningMatches.some((m) => m.status === "live");
 
   useEffect(() => {
@@ -108,7 +115,7 @@ export function CohortDroneMatchPanel({
 
     const connect = () => {
       cleanupWs();
-      if (!activeMatchId || activeMatchStatus === "over" || cancelled) return;
+      if (!activeMatchId || activeMatchStatus === "over" || activeMatchStatus === "cancelled" || cancelled) return;
       const ws = createDroneMatchWs(activeMatchId);
       if (!ws) return;
       wsRef.current = ws;
@@ -162,6 +169,8 @@ export function CohortDroneMatchPanel({
         duration_s: durationS,
         max_per_side: maxPerSide,
         title: title.trim() || undefined,
+        handling: matchHandling,
+        sensitivity: matchHandling === "easy" ? 1 : matchSensitivity,
       });
       setTitle("");
       setMatches((prev) => [created, ...prev]);
@@ -267,6 +276,34 @@ export function CohortDroneMatchPanel({
               <option value={120}>2 min</option>
               <option value={180}>3 min</option>
             </select>
+            <select
+              value={matchHandling}
+              onChange={(e) => setMatchHandling(e.target.value as DroneMatchHandling)}
+              aria-label="Match handling level"
+              className="h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs text-foreground"
+            >
+              {HANDLING_ORDER.map((k) => (
+                <option key={k} value={k}>
+                  {HANDLING[k]?.name || k}
+                </option>
+              ))}
+            </select>
+            {matchHandling !== "easy" && (
+              <label className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs text-foreground tabular-nums">
+                <span className="text-muted-foreground">Sens</span>
+                <input
+                  type="range"
+                  min={SENS_MIN}
+                  max={SENS_MAX}
+                  step={0.05}
+                  value={matchSensitivity}
+                  onChange={(e) => setMatchSensitivity(Number(e.target.value))}
+                  aria-label="Match sensitivity"
+                  className="w-20 accent-primary"
+                />
+                <span className="font-mono font-semibold w-9 text-right">{Math.round(matchSensitivity * 100)}%</span>
+              </label>
+            )}
             <button
               type="button"
               disabled={busy}
@@ -318,6 +355,9 @@ export function CohortDroneMatchPanel({
                     </button>
                     <span className="text-xs font-medium text-foreground">
                       {m.title || `${m.max_per_side}v${m.max_per_side}`}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-[10px] border border-border bg-card text-[11px] font-semibold text-foreground tabular-nums">
+                      {handlingLabel(m.handling || "easy", m.sensitivity ?? 1)}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -390,6 +430,9 @@ export function CohortDroneMatchPanel({
               </span>
               <span className="text-xs font-semibold text-foreground tabular-nums">
                 {activeMatch.max_per_side}v{activeMatch.max_per_side}
+              </span>
+              <span className="px-2 py-0.5 rounded-[10px] border border-border bg-card text-[11px] font-semibold text-foreground tabular-nums">
+                {handlingLabel(activeMatch.handling || "easy", activeMatch.sensitivity ?? 1)}
               </span>
               <span
                 className={`px-2 py-0.5 rounded-[10px] text-[11px] font-semibold uppercase ${

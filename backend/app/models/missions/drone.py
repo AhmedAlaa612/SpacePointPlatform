@@ -108,6 +108,8 @@ class DroneSoccerMatch(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="lobby")
     duration_s: Mapped[int] = mapped_column(Integer, nullable=False, default=180)
     max_per_side: Mapped[int] = mapped_column(Integer, nullable=False, default=3, server_default="3")
+    handling: Mapped[str] = mapped_column(String(16), nullable=False, default="easy", server_default="easy")
+    sensitivity: Mapped[float] = mapped_column(Float, nullable=False, default=1.0, server_default="1.0")
     score_a: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     score_b: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

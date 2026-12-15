@@ -4,6 +4,7 @@ export type DroneMatchMode = "team_vs_team" | "individual_pickup";
 export type DroneMatchStatus = "lobby" | "live" | "over" | "cancelled";
 export type DroneMatchSide = "A" | "B";
 export type DroneMatchRole = "S" | "D";
+export type DroneMatchHandling = "easy" | "medium" | "hard" | "fpv";
 
 export interface DroneMatchPlayer {
   id: string;
@@ -24,6 +25,8 @@ export interface DroneMatchOut {
   mode: DroneMatchMode;
   title: string | null;
   max_per_side: number;
+  handling: DroneMatchHandling;
+  sensitivity: number;
   status: DroneMatchStatus;
   duration_s: number;
   score_a: number;
@@ -76,6 +79,8 @@ export async function createDroneMatchApi(body: {
   duration_s: number;
   title?: string;
   max_per_side?: number;
+  handling?: DroneMatchHandling;
+  sensitivity?: number;
 }): Promise<DroneMatchOut> {
   const { data } = await api.post<DroneMatchOut>("/missions/drone/matches", body);
   return data;

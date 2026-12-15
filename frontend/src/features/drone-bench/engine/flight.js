@@ -4,6 +4,7 @@ import { QuadSim, BFController, D2R, R2D } from "./quad.js";
 import { kitOf } from "./kits.js";
 import { MISSIONS, SPEED, WIND, ASSIST, GATES, PAD_GATES, PAD_LAND, gateObstacles, VIB } from "./missions.js";
 import { analyseFlight } from "./analysis.js";
+import { HANDLING, handlingOf, assistFor, shapeStick, handlingTx, SENS_MIN, SENS_MAX } from "./handling.js";
 import { socKit, socStart, socStep, socRows, SOC_DEFAULT } from "./soccer.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -14,7 +15,11 @@ const ocv = soc => { const T = [[0, 3.0], [0.03, 3.3], [0.1, 3.5], [0.2, 3.65], 
   for (let i = 1; i < T.length; i++) if (soc <= T[i][0]) { const [a, va] = T[i - 1], [b, vb] = T[i]; return va + (vb - va) * (soc - a) / (b - a); } return 4.2; };
 
 export class FlightRun {
-  constructor({ kit = "aio", mission = "hover", assist = "pos", speed = "slow", wind = "off", pid, alt, vib = "low", glpf = 100, veh, soccer, match } = {}) {
+  constructor({ kit = "aio", mission = "hover", assist = "pos", speed = "slow", wind = "off", pid, alt, vib = "low", glpf = 100, veh, soccer, match, handling = "easy", sens = 1 } = {}) {
+    this.handling = HANDLING[handling] ? handling : "easy";
+    this.H = handlingOf(this.handling);
+    this.sens = clamp(+sens || 1, SENS_MIN, SENS_MAX);
+    assist = assistFor(this.handling, assist);
     this.M = MISSIONS[mission] || MISSIONS.hover; this.mission = this.M.id; this.isSoccer = !!this.M.soccer;
     this.kit = this.isSoccer ? socKit(soccer || SOC_DEFAULT) : veh ? { ...kitOf(kit), id: kitOf(kit).id, phys: veh.phys, veh: veh.veh, gain: veh.gain } : kitOf(kit);
     this.pidK = { p: 1, i: 1, d: 1, a: 1, ...(pid || {}) }; this.altK = { p: 1, d: 1, ...(alt || {}) }; this.vibK = VIB[vib] ? vib : "low"; this.glpf = glpf; if (this.isSoccer) wind = "off";
@@ -39,14 +44,27 @@ export class FlightRun {
   get sp() { return SPEED[this.speed] || SPEED.slow; }
 
   /* ---- pilot commands ---- */
+  hoverThrottle() {
+    const P = this.sim.P;
+    const need = Math.min(1, (P.mass * P.g) / (4 * Math.max(0.05, P.tmax)));
+    const hoverC = (-0.4 + Math.sqrt(0.16 + 2.4 * need)) / 1.2;
+    return clamp((hoverC - 0.06) / 0.7, 0.08, 0.85);
+  }
   toggleArm() { const s = this.sim; if (!this.armed) { const e = s.euler(); const blk = this.match && this.match.armBlock(); if (blk) return this.event("Not armed. " + blk), false;
       if (Math.abs(e.roll) > 0.4 || Math.abs(e.pitch) > 0.4) return this.event("Not armed: tilted more than 25°"), false;
+      if (!this.sticks.l) this.inp.thr = 0;
       if (this.assist === "manual" && this.inp.thr > 0.05) return this.event("Not armed: throttle not at zero"), false;
-      this.armed = true; this.zt = s.p[1]; this.iz = 0; this.event("Armed"); } else { this.armed = false; this.event("Disarmed"); } return true; }
+      this.armed = true; this.zt = s.p[1]; this.iz = 0; this.event("Armed"); } else { this.armed = false; if (!this.sticks.l) this.inp.thr = 0; this.event("Disarmed"); } return true; }
   autoFly(kind) { if (this.done) return; if (this.assist === "manual") return this.event("Auto take-off and landing need Beginner or Alt-hold");
     if (kind === "takeoff") { if (!this.armed && !this.toggleArm()) return; this.zt = Math.max(this.zt, this.sim.p[1]); this.auto = "takeoff"; this.event("Auto take-off"); }
     else if (this.armed) { this.zt = this.sim.p[1]; this.auto = "land"; this.event("Auto-landing"); } }
-  setAssist(a) { if (!ASSIST[a]) return; this.assist = a; this.zt = this.sim.p[1]; this.iz = 0; this.inp.thr = 0; this.hold = null; this.event(ASSIST[a].name + " mode"); }
+  setAssist(a) { if (!ASSIST[a]) return; if (!this.H.legacy) { this.event(`Flight mode is set by the ${this.H.name} handling level`); return; } this.assist = a; this.zt = this.sim.p[1]; this.iz = 0; this.inp.thr = 0; this.hold = null; this.event(ASSIST[a].name + " mode"); }
+  setHandling(id) { if (!HANDLING[id] || id === this.handling) return true; if (this.armed && !this.sim.ground) { this.event("Land first to change the handling level"); return false; }
+    this.handling = id; this.H = handlingOf(id); this.ctl.i = { roll: 0, pitch: 0, yaw: 0 };
+    const a = assistFor(id, this.assist === "manual" && this.H.legacy ? "pos" : this.assist);
+    this.assist = a; this.zt = this.sim.p[1]; this.iz = 0; this.inp.thr = 0; this.hold = null;
+    this.event(`${this.H.name} handling (${ASSIST[a].name})`); return true; }
+  setSens(v) { this.sens = clamp(+v || 1, SENS_MIN, SENS_MAX); }
   setSpeed(v) { if (SPEED[v]) { this.speed = v; this.event(SPEED[v].name + " speed"); } }
   keyDown(k) { if (!this.keys[k] && ["arrowup", "arrowdown", "arrowleft", "arrowright", "a", "d"].includes(k)) this.keyAge[k] = 0; this.keys[k] = true; }
   keyUp(k) { this.keys[k] = false; }
@@ -55,9 +73,37 @@ export class FlightRun {
   /* ---- inputs: keys ramp in, a quick tap still counts for 0.25 s; touch sticks give values in −1…1 ---- */
   readInputs(dt) { const k = this.keys, I = this.inp, assist = this.assist !== "manual"; for (const q in this.keyAge) this.keyAge[q] += dt;
     const hk = q => k[q] || (this.keyAge[q] != null && this.keyAge[q] < 0.25); const ax = (p, n) => (hk(p) ? 1 : 0) - (hk(n) ? 1 : 0);
-    if (assist) I.thr = ramp(I.thr, ax("w", "s"), dt, 2.5, 6); else if (k.w || k.s) I.thr = clamp(I.thr + ax("w", "s") * dt * 0.5, 0, 1);
-    I.roll = ramp(I.roll, ax("arrowright", "arrowleft") * 0.6, dt, 2.4, 4); I.pitch = ramp(I.pitch, ax("arrowdown", "arrowup") * 0.6, dt, 2.4, 4); I.yaw = ramp(I.yaw, ax("d", "a") * 0.6, dt, 1.5, 5);
-    const { l, r } = this.sticks; if (l) { I.yaw = expo(l[0]) * 0.8; I.thr = assist ? expo(-l[1]) : clamp((1 - l[1]) / 2, 0, 1); } if (r) { I.roll = expo(r[0]) * 0.7; I.pitch = expo(r[1]) * 0.7; }
+    const H = this.H, { l, r } = this.sticks;
+    if (H.legacy) {
+      if (assist) I.thr = ramp(I.thr, ax("w", "s"), dt, 2.5, 6); else if (k.w || k.s) I.thr = clamp(I.thr + ax("w", "s") * dt * 0.5, 0, 1);
+      I.roll = ramp(I.roll, ax("arrowright", "arrowleft") * 0.6, dt, 2.4, 4); I.pitch = ramp(I.pitch, ax("arrowdown", "arrowup") * 0.6, dt, 2.4, 4); I.yaw = ramp(I.yaw, ax("d", "a") * 0.6, dt, 1.5, 5);
+      if (l) { I.yaw = expo(l[0]) * 0.8; I.thr = assist ? expo(-l[1]) : clamp((1 - l[1]) / 2, 0, 1); } if (r) { I.roll = expo(r[0]) * 0.7; I.pitch = expo(r[1]) * 0.7; }
+    } else {
+      const axNow = (p, n) => (k[p] ? 1 : 0) - (k[n] ? 1 : 0);
+      if (assist) {
+        I.thr = ramp(I.thr, axNow("w", "s"), dt, 2.5, 6);
+      } else if (!l) {
+        // Spring-back keyboard collective: W climbs, S descends, releasing holds hover throttle once airborne.
+        if (!this.armed) {
+          I.thr = 0;
+        } else if (k.w && !k.s) {
+          const thrCap = Math.min(1, this.hoverThrottle() + 0.35);
+          I.thr = ramp(I.thr, thrCap, dt, 1.4, 1.4);
+        } else if (k.s && !k.w) {
+          I.thr = ramp(I.thr, 0, dt, 1.6, 1.6);
+        } else if (this.sim.ground) {
+          I.thr = ramp(I.thr, 0, dt, 3.0, 3.0);
+        } else {
+          I.thr = ramp(I.thr, this.hoverThrottle(), dt, 2.5, 2.5);
+        }
+      }
+      const K = H.key, acro = H.angle === false, g = K.gain, st = x => (acro ? clamp(x, -1, 1) : shapeStick(x, H));
+      I.roll = ramp(I.roll, axNow("arrowright", "arrowleft") * g, dt, K.up, K.down);
+      I.pitch = ramp(I.pitch, axNow("arrowdown", "arrowup") * g, dt, K.up, K.down);
+      I.yaw = ramp(I.yaw, axNow("d", "a") * g, dt, K.up * 0.7, K.down);
+      if (l) { I.yaw = st(l[0]); I.thr = assist ? expo(-l[1]) : clamp((1 - l[1]) / 2, 0, 1); }
+      if (r) { I.roll = st(r[0]); I.pitch = st(r[1]); }
+    }
     if (this.auto && Math.abs(I.thr) > 0.15) { this.auto = null; this.event("Auto take-off/landing cancelled by the pilot"); } }
 
   /* ---- advance real time; physics runs at 1 kHz ---- */
@@ -86,7 +132,8 @@ export class FlightRun {
       if (this.mission === "endure") { const vc = this.volts / V.cells; if (!this.landing && (vc < 3.3 || this.soc < 0.03) && t > 5) { this.landing = true; this.tEnd = t; this.event("Low-voltage cut-off: landing"); } if (this.landing && s.ground && t > this.tEnd + 1) { this.armed = false; this.done = "Landed after the battery cut-off"; } if (t > 3600 * 3) this.done = "Time limit"; }
       if (this.mission === "fault" && t > 14 && !this.done) this.done = "Fault test complete"; }
     else {
-    tx.roll = I.roll * sp.tilt; tx.pitch = I.pitch * sp.tilt; tx.yaw = I.yaw * sp.yaw;
+    if (this.H.legacy) { tx.roll = I.roll * sp.tilt; tx.pitch = I.pitch * sp.tilt; tx.yaw = I.yaw * sp.yaw; }
+    else { Object.assign(tx, handlingTx(this.H, I, this.sens)); }
     if (as === "pos" && this.armed && !s.ground) { const sx = I.roll / 0.6, sz = I.pitch / 0.6;
       if (Math.abs(sx) < 0.05 && Math.abs(sz) < 0.05) { if (!this.hold) { this.hold = this.goal || [s.p[0], s.p[2]]; this.goal = null; } posHold(this.hold[0], this.hold[1]); }
       else { this.hold = null; const yw = s.euler().yaw, fx = Math.sin(yw), fz = -Math.cos(yw);
@@ -143,7 +190,7 @@ export class FlightRun {
 
   /* ---- results: the Analyze step (rows, pass, prediction vs flight, anomalies for Diagnose) ---- */
   analyse(preds) { const out = analyseFlight(this, preds || {}); if (this.isSoccer && this.sk.mp && this.match) this.match.analyse(this, out);
-    return { mission: this.mission, ...out, crashed: this.sim.crashed, t: this.t, at: Date.now(), kit: this.isSoccer ? "soccer" : this.kit.id, assist: this.assist, speed: this.speed, wind: this.isSoccer ? "off" : this.windKey, pid: { ...this.pidK }, veh: this.V.name }; }
+    return { mission: this.mission, ...out, crashed: this.sim.crashed, t: this.t, at: Date.now(), kit: this.isSoccer ? "soccer" : this.kit.id, assist: this.assist, handling: this.handling, sens: this.sens, speed: this.speed, wind: this.isSoccer ? "off" : this.windKey, pid: { ...this.pidK }, veh: this.V.name }; }
 
   csv() { const L = this.log; if (!L.length) return ""; const k = Object.keys(L[0]); return k.join(",") + "\n" + L.map(r => k.map(c => typeof r[c] === "number" ? +r[c].toFixed(4) : r[c]).join(",")).join("\n"); }
 }

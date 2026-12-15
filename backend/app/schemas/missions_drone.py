@@ -83,6 +83,7 @@ DroneMatchMode = Literal["team_vs_team", "individual_pickup"]
 DroneMatchStatus = Literal["lobby", "live", "over", "cancelled"]
 DroneMatchSide = Literal["A", "B"]
 DroneMatchRole = Literal["S", "D"]
+DroneMatchHandling = Literal["easy", "medium", "hard", "fpv"]
 
 
 class DroneMatchCreateIn(BaseModel):
@@ -91,6 +92,8 @@ class DroneMatchCreateIn(BaseModel):
     mode: DroneMatchMode = "team_vs_team"
     duration_s: int = Field(default=180, ge=60, le=300)
     max_per_side: int = Field(default=3, ge=1, le=5)
+    handling: DroneMatchHandling = "easy"
+    sensitivity: float = Field(default=1.0, ge=0.5, le=1.5)
 
 
 class DroneMatchJoinIn(BaseModel):
@@ -128,6 +131,8 @@ class DroneMatchOut(BaseModel):
     status: str
     duration_s: int
     max_per_side: int = 3
+    handling: str = "easy"
+    sensitivity: float = 1.0
     score_a: int
     score_b: int
     started_at: datetime | None = None

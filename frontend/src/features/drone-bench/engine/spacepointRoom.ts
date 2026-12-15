@@ -8,6 +8,7 @@ import {
   resolveDroneMatchApi,
   scoreDroneMatchGoalApi,
   startDroneMatchApi,
+  type DroneMatchHandling,
   type DroneMatchOut,
   type DroneMatchRole,
   type DroneMatchSide,
@@ -93,6 +94,8 @@ export function createSpacePointMatchRoom({
               st: activeMatch.status,
               dur: activeMatch.duration_s,
               maxPerSide: activeMatch.max_per_side,
+              handling: activeMatch.handling || "easy",
+              sensitivity: activeMatch.sensitivity ?? 1,
               canManage: activeMatch.can_manage,
               departedSides: activeMatch.departed_sides || [],
               createdBy: activeMatch.created_by,
@@ -278,6 +281,8 @@ export function createSpacePointMatchRoom({
       durationS?: number;
       maxPerSide?: number;
       title?: string;
+      handling?: DroneMatchHandling;
+      sensitivity?: number;
     }) => {
       const resolvedCohortId = opts?.cohortId || currentCohortId || currentCohorts?.[0]?.id;
       if (!resolvedCohortId) {
@@ -289,6 +294,8 @@ export function createSpacePointMatchRoom({
         duration_s: opts?.durationS ?? 120,
         max_per_side: opts?.maxPerSide ?? 1,
         title: opts?.title?.trim() || undefined,
+        handling: opts?.handling ?? "easy",
+        sensitivity: opts?.sensitivity ?? 1,
       });
       const joined = await joinDroneMatchApi(created.id, {
         side: "A",

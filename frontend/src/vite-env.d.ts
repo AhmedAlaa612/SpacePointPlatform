@@ -51,6 +51,8 @@ declare module "@/features/drone-bench/components/FlightSimulator.jsx" {
     mission?: string;
     assist?: string;
     speed?: string;
+    handling?: string;
+    sens?: number;
     wind?: string;
     camera?: string;
     coach?: boolean;
@@ -93,7 +95,14 @@ declare module "@/features/drone-bench/components/MatchLobby.jsx" {
     lobby: unknown;
     host: Record<string, unknown> | null;
     join: (code: string) => Promise<void>;
-    createMatch: (opts?: { cohortId?: string; maxPerSide?: number; durationS?: number; title?: string }) => Promise<unknown>;
+    createMatch: (opts?: {
+      cohortId?: string;
+      maxPerSide?: number;
+      durationS?: number;
+      title?: string;
+      handling?: string;
+      sensitivity?: number;
+    }) => Promise<unknown>;
     startMatch: () => Promise<void>;
     endMatch: () => Promise<void>;
     resolveMatch: (action: "claim_win" | "cancel") => Promise<void>;
@@ -143,6 +152,31 @@ declare module "@/features/drone-bench/engine/soccer.js" {
   export const SOC_DEFAULT: SoccerDesignSpec;
   export const SOC_PARTS: Record<string, Array<{ id: string; n: string; g?: number }>>;
   export function socCalc(d: SoccerDesignSpec): SoccerCalcResult;
+}
+
+declare module "@/features/drone-bench/components/HandlingPicker.jsx" {
+  import type { ComponentType } from "react";
+  export interface HandlingPickerProps {
+    value?: string;
+    sens?: number;
+    speed?: string;
+    onChange?: (next: { handling: string; sens: number }) => void;
+    locked?: boolean;
+    compact?: boolean;
+  }
+  const HandlingPicker: ComponentType<HandlingPickerProps>;
+  export default HandlingPicker;
+}
+
+declare module "@/features/drone-bench/engine/handling.js" {
+  export const HANDLING: Record<
+    string,
+    { name: string; tag: string; legacy?: boolean; assist: string; angle: boolean; d: string }
+  >;
+  export const HANDLING_ORDER: string[];
+  export const SENS_MIN: number;
+  export const SENS_MAX: number;
+  export function handlingLabel(id: string, sens?: number): string;
 }
 
 declare module "@/features/drone-bench/engine/missions.js" {

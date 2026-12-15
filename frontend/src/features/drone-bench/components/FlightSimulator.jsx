@@ -8,6 +8,7 @@ import { Camera, Check, Pause, Play, RotateCcw, Square, Star, Target } from "luc
 import { FlightRun } from "../engine/flight.js";
 import { QuadSim, Q, D2R } from "../engine/quad.js";
 import { ASSIST, MISSIONS, SPEED } from "../engine/missions.js";
+import { HANDLING, handlingLabel } from "../engine/handling.js";
 import { socCoach } from "../engine/soccer.js";
 import { MP_TEAM } from "../engine/match.js";
 import FlightView3D from "./FlightView3D.jsx";
@@ -16,16 +17,35 @@ import TouchSticks from "./TouchSticks.jsx";
 
 const CAM_NAME = { chase: "Chase", orbit: "Orbit (drag)", top: "Top view", stands: "Stands" }; const camsFor = mission => MISSIONS[mission]?.soccer ? ["chase", "orbit", "stands"] : ["chase", "orbit", "top"];
 /* physical key position, so the letters work on an Arabic (or any) keyboard layout too */
+/* Gamepad / USB radio Mode 2 polling scoped per simulator instance via padSeenRef. */
+function pollPad(r, padSeenRef) {
+  const pads = typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : [];
+  const g = [...(pads || [])].find(p => p && p.connected && p.axes && p.axes.length >= 4);
+  if (!g) {
+    if (padSeenRef.current) {
+      r.sticks = { l: null, r: null };
+      padSeenRef.current = false;
+    }
+    return;
+  }
+  const dz = v => (Math.abs(v) < 0.04 ? 0 : v);
+  const a = g.axes;
+  if (!padSeenRef.current && !a.slice(0, 4).some(v => Math.abs(v) > 0.2)) return;
+  padSeenRef.current = true;
+  r.sticks = { l: [dz(a[0]), dz(a[1])], r: [dz(a[2]), dz(a[3])] };
+}
 export function keyName(e) { const c = e.code || ""; const m = c.match(/^Key([A-Z])$/); if (m) return m[1].toLowerCase(); if (/^Arrow/.test(c)) return c.toLowerCase(); if (c === "Enter" || c === "NumpadEnter") return "enter"; return (e.key || "").toLowerCase(); }
 const isTouchDevice = () => typeof matchMedia === "function" && matchMedia("(pointer:coarse)").matches;
 
 function coachFor(run, status, touch, match) {
   if (status === "flying" && run.M.auto) return { h: "Autopilot", t: run.mission === "step" ? "The autopilot climbs to 1 m, then gives a roll-rate doublet at 4 s. Watch the drone twitch, then read the plots." : run.mission === "endure" ? "The autopilot hovers until the battery cut-off. Time runs 20× faster." : "The autopilot hovers at 1.5 m. A motor will weaken: watch how the drone reacts." };
   if (status === "ready" && run.M.mp) return null;
+  if (status === "ready" && run.assist === "manual") return { h: "Ready - manual throttle", t: run.H?.angle === false ? "Acro: Start the mission, arm (R), then hold W to lift off. Releasing W/S holds hover throttle; keep tiny inputs." : "Start the mission, arm (R), then hold W to lift off. S descends, and releasing W/S holds hover throttle." };
   if (status === "ready") return { h: "Ready", t: touch ? "Tap ▶ Start mission, then TAKE OFF." : "Press ▶ Start mission (or Enter), then T to take off." };
   if (status === "ended") return null; if (run.paused) return { h: "Paused", t: "Press P to carry on." };
   const s = run.sim;
   if (run.sk?.mp && match) { const m = match.coach(); if (m) return m; }
+  if (!run.armed && s.ground && run.assist === "manual") return { h: "Step 1 - Arm, then throttle up", t: touch ? "Tap ARM, then push the left stick up slowly until it lifts." : "Press R to arm, hold W to lift off, S to descend; releasing W/S holds hover throttle." };
   if (!run.armed && s.ground) return { h: "Step 1 · Take off", t: touch ? `Tap TAKE OFF: the drone climbs to ${run.isSoccer ? 2 : 1} m by itself.` : `Press T: the drone arms and climbs to ${run.isSoccer ? 2 : 1} m by itself.` };
   if (run.auto === "takeoff") return { h: "Taking off", t: `Hands off: climbing to ${run.isSoccer ? 2 : 1} m.` };
   if (run.auto === "land") return { h: "Landing", t: "Coming down slowly; the motors stop on the ground." };
@@ -36,12 +56,12 @@ function coachFor(run, status, touch, match) {
   return { h: "Free flight", t: touch ? "Right stick moves, left stick climbs and turns. LAND when you’re done." : "Tap the arrows to move, A/D to turn, L to land." };
 }
 
-export default function FlightSimulator({ soccer, kit = "aio", mission = "hover", assist = "pos", speed = "slow", wind = "off", camera = "chase", coach = true,
+export default function FlightSimulator({ soccer, kit = "aio", mission = "hover", assist = "pos", speed = "slow", wind = "off", camera = "chase", coach = true, handling = "easy", sens = 1,
   showTouch, onAssistChange, onCameraChange, onFinish, onStart, onExitMatch, autoFocus = true, className = "", match = null, startSignal = 0, tuning = null, preds = null, replayAt = null }) {
-  const run = useRef(null), view = useRef(null), mini = useRef(null), att = useRef(null), raf = useRef(0), root = useRef(null);
+  const run = useRef(null), view = useRef(null), mini = useRef(null), att = useRef(null), raf = useRef(0), root = useRef(null), padSeenRef = useRef(false);
   const [status, setStatus] = useState("ready"); const [result, setResult] = useState(null); const [, setTick] = useState(0); const [touch] = useState(() => showTouch ?? isTouchDevice());
   const cam = useRef(camera); cam.current = camera;
-  const settings = useRef({}); settings.current = { kit, mission, assist, speed, wind, soccer, match, ...(tuning || {}) }; const predsRef = useRef(preds); predsRef.current = preds;
+  const settings = useRef({}); settings.current = { kit, mission, assist, speed, wind, soccer, match, handling, sens, ...(tuning || {}) }; const predsRef = useRef(preds); predsRef.current = preds;
   const [rp, setRp] = useState(null); const rpRef = useRef(null); rpRef.current = rp; const rsim = useRef(null);
   const [blocked, setBlocked] = useState(null); const isMp = !!MISSIONS[mission]?.mp;
   const socKey = soccer ? JSON.stringify(soccer) : "";
@@ -50,6 +70,8 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
   useEffect(() => { if (status !== "flying") { makeRun(); setStatus("ready"); } }, [kit, mission, wind, socKey]);   // eslint-disable-line
   useEffect(() => { const r = run.current; if (r && r.assist !== assist) r.setAssist(assist); }, [assist]);
   useEffect(() => { const r = run.current; if (r) r.setSpeed(speed); }, [speed]);
+  useEffect(() => { const r = run.current; if (r && r.handling !== handling) r.setHandling(handling); }, [handling]);
+  useEffect(() => { const r = run.current; if (r) r.setSens(sens); }, [sens]);
 
   /* the frame loop: physics, 3D, instruments; React re-renders the HUD ~10 times a second */
   useEffect(() => { let prev = performance.now(), acc = 0;
@@ -58,7 +80,7 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
         let a0 = 0, b0 = L.length - 1; while (a0 < b0) { const m = (a0 + b0 + 1) >> 1; if (L[m].t <= R.t) a0 = m; else b0 = m - 1; } const a = L[a0], b = L[Math.min(L.length - 1, a0 + 1)], u = b.t > a.t ? Math.max(0, Math.min(1, (R.t - a.t) / (b.t - a.t))) : 0, lerp = k => a[k] + (b[k] - a[k]) * u;
         const s = rsim.current || (rsim.current = new QuadSim(r.sim.P)); s.p = [lerp("x"), lerp("y"), lerp("z")]; s.q = Q.fromEuler(a.roll * D2R, a.pitch * D2R, a.yaw * D2R); s.thr = { M1: a.m1, M2: a.m2, M3: a.m3, M4: a.m4 }; s.v = [a.vx, a.vy, a.vz]; s.ground = a.y <= 0.001;
         const fake = { sim: s, sk: r.sk, isSoccer: r.isSoccer, M: r.M, mission: r.mission, trail: r.trail, wind: r.wind, gate: r.gate, t: R.t, replay: a }; view.current?.update(fake, cam.current, dt); mini.current?.draw(fake); att.current?.draw(fake); }
-      else if (r) { if (status === "flying") r.advance(dt); view.current?.update(r, cam.current, dt); mini.current?.draw(r); att.current?.draw(r);
+      else if (r) { if (status === "flying") { pollPad(r, padSeenRef); r.advance(dt); } view.current?.update(r, cam.current, dt); mini.current?.draw(r); att.current?.draw(r);
         if (status === "flying" && r.done && !r._reported) { r._reported = true; const res = r.analyse(predsRef.current || {}); if (r.match) r.match.attach(null); setResult(res); setStatus("ended"); onFinish && onFinish(res, r); } }
       acc += dt; if (acc > 0.1) { acc = 0; setTick(t => t + 1); } raf.current = requestAnimationFrame(loop); };
     raf.current = requestAnimationFrame(loop); return () => cancelAnimationFrame(raf.current); }, [status, onFinish]);
@@ -72,7 +94,7 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
   const end = useCallback(() => { const r = run.current; if (r && status === "flying") { r.done = r.done || (r.sk?.mp ? "Left the match" : "Stopped by the pilot"); } }, [status]);
   const restart = useCallback(() => { if (status !== "ready") start(); }, [status, start]);
   const cycleCam = useCallback(() => { const L = camsFor(settings.current.mission); const n = L[(L.indexOf(cam.current) + 1) % L.length]; onCameraChange && onCameraChange(n); }, [onCameraChange]);
-  const cycleAssist = useCallback(() => { const order = { pos: "alt", alt: "manual", manual: "pos" }; onAssistChange && onAssistChange(order[assist] || "pos"); }, [assist, onAssistChange]);
+  const cycleAssist = useCallback(() => { if (run.current && !run.current.H?.legacy) { run.current.setAssist(assist); return; } const order = { pos: "alt", alt: "manual", manual: "pos" }; onAssistChange && onAssistChange(order[assist] || "pos"); }, [assist, onAssistChange]);
 
   /* keyboard: flight keys go to the FlightRun; shortcut keys act once */
   useEffect(() => { const ignore = e => e.target.closest && e.target.closest("input,textarea,select,[contenteditable=true]");
@@ -143,8 +165,9 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
         <div className="db-telem-mini tabular-nums" aria-live="off">
           <span>Bat <b>{(r.volts / r.V.cells).toFixed(2)}V</b> ({(r.soc * 100).toFixed(0)}%)</span>
           <span>Alt <b>{s.p[1].toFixed(1)}m</b></span>
+          {r.assist === "manual" && <span>Thr <b>{Math.round((r.inp?.thr || 0) * 100)}%</b></span>}
           <span>{Math.hypot(s.v[0], s.v[2]).toFixed(1)} m/s</span>
-          <span className="db-mode">{ASSIST[assist].name}</span>
+          <span className="db-mode">{r.H && !r.H.legacy ? handlingLabel(r.handling, r.sens) : ASSIST[r.assist || assist].name}</span>
           {r.paused && <span className="db-warn">PAUSED</span>}
         </div>
       </>
@@ -152,9 +175,15 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
       <b>{r.t.toFixed(1)} s</b><span>{M.name}</span>
       {mission === "gates" && <span>Gate {Math.min(3, r.gate + 1)} of 3</span>}
       <span>Battery <b>{(r.volts / r.V.cells).toFixed(2)} V</b>/cell ({(r.soc * 100).toFixed(0)} %)</span>
-      <span>Alt <b>{s.p[1].toFixed(2)} m</b></span><span>{Math.hypot(s.v[0], s.v[2]).toFixed(1)} m/s</span>
+      <span>Alt <b>{s.p[1].toFixed(2)} m</b></span>
+      {r.assist === "manual" && <span>Thr <b>{Math.round((r.inp?.thr || 0) * 100)}%</b></span>}
+      <span>{Math.hypot(s.v[0], s.v[2]).toFixed(1)} m/s</span>
       {r.wind.W.v > 0 && <span>Wind {Math.hypot(r.wind.cur[0], r.wind.cur[2]).toFixed(1)} m/s</span>}
-      <span className={"db-mode " + assist}>{ASSIST[assist].name} ({SPEED[speed].name})</span>{r.paused && <span className="db-warn">PAUSED</span>}
+      <span className={"db-mode " + (r.assist || assist)}>
+        {r.H && !r.H.legacy ? `${handlingLabel(r.handling, r.sens)} | ` : ""}
+        {ASSIST[r.assist || assist].name}
+        {!r.H || r.H.legacy ? ` (${SPEED[speed].name})` : ""}
+      </span>{r.paused && <span className="db-warn">PAUSED</span>}
     </div>}
     {c && !rp && <div className="db-coach" role="status"><small>{c.h}</small><p>{c.t}</p></div>}
     <MiniMap ref={mini} mission={mission} />
@@ -204,12 +233,18 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
           <div className="db-row"><button className="db-btn primary" onClick={start}>Fly again</button><button className="db-btn" onClick={() => setRp({ t: r.log[0]?.t || 0, playing: true, speed: 1 })}><Play size={13} /> Replay in 3D</button></div></div>
       )
     )}
-    {status === "flying" && touch && <TouchSticks run={run}>
-      <button className={"db-btn " + (airborne ? "land" : "takeoff")} onClick={() => r.autoFly(airborne ? "land" : "takeoff")}>{airborne ? "LAND" : "TAKE OFF"}</button>
+    {status === "flying" && touch && <TouchSticks run={run} manualThr={r?.assist === "manual"}>
+      {r.assist !== "manual" && (
+        <button className={"db-btn " + (airborne ? "land" : "takeoff")} onClick={() => r.autoFly(airborne ? "land" : "takeoff")}>{airborne ? "LAND" : "TAKE OFF"}</button>
+      )}
       <button className="db-btn ghost sm" onClick={() => r.toggleArm()}>{r.armed ? "DISARM" : "ARM"}</button></TouchSticks>}
     {( (!touch && !rp) || (rp && r?.log.length > 0 && status !== "flying") || !isSoccer || (status === "flying" && (!isMp || !onExitMatch)) ) && (
       <div className="db-ctl">
-        {!touch && !rp && <span className="db-keys"><kbd>T</kbd> take off | <kbd>L</kbd> land | <kbd>Arrows</kbd> move | <kbd>A</kbd><kbd>D</kbd> turn | <kbd>W</kbd><kbd>S</kbd> alt | <kbd>H</kbd> mode | <kbd>P</kbd> pause</span>}
+        {!touch && !rp && (
+          r?.assist === "manual"
+            ? <span className="db-keys"><kbd>R</kbd> arm | <kbd>W</kbd><kbd>S</kbd> throttle | <kbd>Arrows</kbd> move | <kbd>A</kbd><kbd>D</kbd> turn | <kbd>P</kbd> pause</span>
+            : <span className="db-keys"><kbd>T</kbd> take off | <kbd>L</kbd> land | <kbd>Arrows</kbd> move | <kbd>A</kbd><kbd>D</kbd> turn | <kbd>W</kbd><kbd>S</kbd> alt | <kbd>H</kbd> mode | <kbd>P</kbd> pause</span>
+        )}
         {rp && r?.log.length > 0 && status !== "flying" && (() => { const L = r.log, t0 = L[0].t, t1 = L[L.length - 1].t; return <span className="db-rpbar">
           <button className="db-btn sm" aria-label={rp.playing ? "Pause the replay" : "Play the replay"} onClick={() => setRp({ ...rp, t: rp.t >= t1 - 0.01 ? t0 : rp.t, playing: !rp.playing })}>{rp.playing ? <Pause size={13} /> : <Play size={13} />}</button>
           <input type="range" aria-label="Replay time" min={t0} max={t1} step="0.01" value={rp.t} onChange={e => setRp({ ...rp, t: +e.target.value, playing: false })} />

@@ -60,8 +60,24 @@ export class BFController {
     this.pid = { roll: [0.0016*p, 0.0012*i, 0.00003*d], pitch: [0.0016*p, 0.0012*i, 0.00003*d], yaw: [0.003, 0.002, 0] }; }
   update(view, dt, tx) { const e = view.euler(), r = view.rates();
     if (!tx.arm) { this.i = { roll: 0, pitch: 0, yaw: 0 }; return { M1: 0, M2: 0, M3: 0, M4: 0 }; }
-    const sp = { roll: tx.angle ? (tx.roll*35 - e.roll*R2D) * this.ang : tx.roll*400, pitch: tx.angle ? (tx.pitch*35 - e.pitch*R2D) * this.ang : tx.pitch*400, yaw: tx.yaw*200 };
+    const sp = tx.rates
+      ? { ...tx.rates }
+      : { roll: tx.angle ? (tx.roll*35 - e.roll*R2D) * this.ang : tx.roll*400, pitch: tx.angle ? (tx.pitch*35 - e.pitch*R2D) * this.ang : tx.pitch*400, yaw: tx.yaw*200 };
     const out = {}; for (const ax of ["roll", "pitch", "yaw"]) { const err = sp[ax] - r[ax]; this.i[ax] = Math.max(-150, Math.min(150, this.i[ax] + err*dt));
       const dd = (r[ax] - this.prev[ax]) / dt; this.prev[ax] = r[ax]; const [P, I, D] = this.pid[ax]; out[ax] = (P*err + I*this.i[ax] - D*dd) * this.gain; }
-    return mixQuadX(0.06 + tx.thr * 0.7, out.roll, out.pitch, out.yaw); }   // throttle stick → motor command range, as on the transmitter
+    const baseThr = 0.06 + tx.thr * 0.7;
+    if (tx.airmode) {
+      // Cap yaw authority and proportionally scale mixer deltas to motor headroom so turning never creates fake lift spikes.
+      out.yaw = Math.max(-0.18, Math.min(0.18, out.yaw));
+      const raw = mixQuadX(0, out.roll, out.pitch, out.yaw);
+      const maxDelta = Math.max(Math.abs(raw.M1), Math.abs(raw.M2), Math.abs(raw.M3), Math.abs(raw.M4));
+      const headroom = Math.max(0.05, Math.min(baseThr, 1 - baseThr));
+      if (maxDelta > headroom) {
+        const sc = headroom / maxDelta;
+        out.roll *= sc;
+        out.pitch *= sc;
+        out.yaw *= sc;
+      }
+    }
+    return mixQuadX(baseThr, out.roll, out.pitch, out.yaw); }   // throttle stick → motor command range, as on the transmitter
 }

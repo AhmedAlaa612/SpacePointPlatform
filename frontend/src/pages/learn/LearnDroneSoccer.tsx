@@ -7,13 +7,16 @@ import { completeChecklistItem } from "@/api/lms";
 import {
   getCohortDroneMatchStandingsApi,
   listCohortDroneMatchesApi,
+  type DroneMatchHandling,
   type DroneMatchOut,
 } from "@/api/droneMatches";
 import "@/features/drone-bench/styles.css";
 import FlightSimulator from "@/features/drone-bench/components/FlightSimulator.jsx";
+import HandlingPicker from "@/features/drone-bench/components/HandlingPicker.jsx";
 import { useMatch } from "@/features/drone-bench/components/MatchLobby.jsx";
 import { ToastHost, useToasts } from "@/features/drone-bench/components/Toasts.jsx";
 import { createSpacePointMatchRoom as createRoomFactory } from "@/features/drone-bench/engine/spacepointRoom";
+import { HANDLING, HANDLING_ORDER, SENS_MAX, SENS_MIN, handlingLabel } from "@/features/drone-bench/engine/handling.js";
 import { ASSIST, SPEED } from "@/features/drone-bench/engine/missions.js";
 import { MP_TEAM, mpClean } from "@/features/drone-bench/engine/match.js";
 import {
@@ -47,6 +50,8 @@ function ArenaContent() {
   const [callsign, setCallsign] = useState<string>(defaultCallsign);
   const [assist, setAssist] = useState<string>("pos");
   const [speed, setSpeed] = useState<string>("normal");
+  const [handling, setHandling] = useState<string>("easy");
+  const [sens, setSens] = useState<number>(1);
   const [cam, setCam] = useState<string>("chase");
   const [coach, setCoach] = useState<boolean>(true);
   const [flying, setFlying] = useState<boolean>(false);
@@ -56,6 +61,8 @@ function ArenaContent() {
   const [matchTitle, setMatchTitle] = useState<string>("");
   const [maxPerSide, setMaxPerSide] = useState<number>(1);
   const [durationS, setDurationS] = useState<number>(120);
+  const [createHandling, setCreateHandling] = useState<DroneMatchHandling>("easy");
+  const [createSens, setCreateSens] = useState<number>(1);
   const [creating, setCreating] = useState<boolean>(false);
   const [resolvingAction, setResolvingAction] = useState<"claim_win" | "cancel" | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -193,6 +200,8 @@ function ArenaContent() {
         maxPerSide,
         durationS,
         title: matchTitle.trim() || undefined,
+        handling: createHandling,
+        sensitivity: createHandling === "easy" ? 1 : createSens,
       });
       if (created) {
         setMatchTitle("");
@@ -364,35 +373,61 @@ function ArenaContent() {
                 </label>
               ))}
 
-              <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Flight Assist</span>
-                <select
-                  value={assist}
-                  onChange={(e) => setAssist(e.target.value)}
-                  className="h-10 px-3 rounded-[10px] border border-border bg-card text-sm text-foreground"
-                >
-                  {Object.entries(ASSIST).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="sm:col-span-2 flex flex-col gap-1.5 pt-1">
+                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Solo Practice Handling {hasCohort ? "(live matches use each room's setting)" : ""}
+                </span>
+                <HandlingPicker
+                  value={handling}
+                  sens={sens}
+                  speed={speed}
+                  locked={flying}
+                  onChange={({ handling: h, sens: s }) => {
+                    setHandling(h);
+                    setSens(s);
+                  }}
+                />
+              </div>
 
-              <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Speed Preset</span>
-                <select
-                  value={speed}
-                  onChange={(e) => setSpeed(e.target.value)}
-                  className="h-10 px-3 rounded-[10px] border border-border bg-card text-sm text-foreground"
-                >
-                  {Object.entries(SPEED).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {(HANDLING[handling] || HANDLING.easy).legacy ? (
+                <>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Flight Assist</span>
+                    <select
+                      value={assist}
+                      onChange={(e) => setAssist(e.target.value)}
+                      className="h-10 px-3 rounded-[10px] border border-border bg-card text-sm text-foreground"
+                    >
+                      {Object.entries(ASSIST).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Speed Preset</span>
+                    <select
+                      value={speed}
+                      onChange={(e) => setSpeed(e.target.value)}
+                      className="h-10 px-3 rounded-[10px] border border-border bg-card text-sm text-foreground"
+                    >
+                      {Object.entries(SPEED).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              ) : (
+                <div className="sm:col-span-2 p-2.5 rounded-[10px] border border-border bg-background text-xs text-muted-foreground">
+                  <strong className="text-foreground">Flight mode:</strong>{" "}
+                  {ASSIST[HANDLING[handling]?.assist || "pos"]?.name} (set by the {HANDLING[handling]?.name} level
+                  {HANDLING[handling]?.angle === false ? ", acro without self-levelling" : ""}).
+                </div>
+              )}
 
               <label className="flex items-center gap-2.5 sm:col-span-2 cursor-pointer pt-1">
                 <input type="checkbox" checked={coach} onChange={(e) => setCoach(e.target.checked)} />
@@ -553,6 +588,9 @@ function ArenaContent() {
                     </button>
                     <span className="px-2.5 py-0.5 rounded-[10px] bg-primary/15 text-primary text-xs font-semibold tabular-nums">
                       {maxRoomPerSide}v{maxRoomPerSide}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-[10px] border border-border bg-background text-foreground text-xs font-semibold tabular-nums">
+                      {handlingLabel(String(hostState?.handling || "easy"), Number(hostState?.sensitivity ?? 1))}
                     </span>
                   </div>
                   <span
@@ -757,6 +795,18 @@ function ArenaContent() {
                         <option value={120}>2 min</option>
                         <option value={180}>3 min</option>
                       </select>
+                      <select
+                        value={createHandling}
+                        onChange={(e) => setCreateHandling(e.target.value as DroneMatchHandling)}
+                        aria-label="Match handling level"
+                        className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs font-semibold text-foreground"
+                      >
+                        {HANDLING_ORDER.map((k) => (
+                          <option key={k} value={k}>
+                            {HANDLING[k]?.name || k} ({HANDLING[k]?.tag || ""})
+                          </option>
+                        ))}
+                      </select>
                       <button
                         type="button"
                         disabled={creating || !match?.lobby}
@@ -767,6 +817,24 @@ function ArenaContent() {
                         <span>{creating ? "Creating…" : "Create Game"}</span>
                       </button>
                     </div>
+                    {createHandling !== "easy" && (
+                      <div className="flex items-center gap-2.5 px-3 py-2 rounded-[10px] border border-border bg-background text-xs tabular-nums">
+                        <span className="text-muted-foreground font-medium">Match Sensitivity</span>
+                        <input
+                          type="range"
+                          min={SENS_MIN}
+                          max={SENS_MAX}
+                          step={0.05}
+                          value={createSens}
+                          onChange={(e) => setCreateSens(Number(e.target.value))}
+                          aria-label="Match stick sensitivity"
+                          className="flex-1 accent-primary"
+                        />
+                        <span className="font-mono font-semibold text-foreground w-10 text-right">
+                          {Math.round(createSens * 100)}%
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -815,6 +883,9 @@ function ArenaContent() {
                             </button>
                             <span className="text-xs font-medium text-foreground">
                               {m.title || `${m.max_per_side}v${m.max_per_side}`}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-[10px] border border-border bg-card text-[11px] font-semibold text-foreground tabular-nums">
+                              {handlingLabel(m.handling || "easy", m.sensitivity ?? 1)}
                             </span>
                           </div>
                           <div className="flex items-center gap-2">
@@ -945,10 +1016,15 @@ function ArenaContent() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             {mode === "soccer_mp" && match?.room ? (
               <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] bg-primary/15 text-primary text-xs font-mono font-bold tabular-nums">
-                  <Radio className="size-3.5" />
-                  <span>{match.code}</span>
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] bg-primary/15 text-primary text-xs font-mono font-bold tabular-nums">
+                    <Radio className="size-3.5" />
+                    <span>{match.code}</span>
+                  </span>
+                  <span className="px-2.5 py-1 rounded-[10px] border border-border bg-card text-xs font-semibold text-foreground tabular-nums">
+                    {handlingLabel(String(hostState?.handling || "easy"), Number(hostState?.sensitivity ?? 1))}
+                  </span>
+                </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -1044,6 +1120,8 @@ function ArenaContent() {
               soccer={socd}
               assist={assist}
               speed={speed}
+              handling={mode === "soccer_mp" && hostState?.handling ? String(hostState.handling) : handling}
+              sens={mode === "soccer_mp" && hostState?.sensitivity != null ? Number(hostState.sensitivity) : sens}
               camera={cam}
               coach={coach}
               onAssistChange={setAssist}

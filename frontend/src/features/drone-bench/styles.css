@@ -425,3 +425,11 @@
 .db-ar .db-rail { border-right: 0; border-left: 1px solid var(--db-line); } .db-ar .db-note { border-left: 0; border-right: 1px solid var(--db-line); }
 .db-ar .db-table td:last-child, .db-ar .db-muted, .db-ar .db-stats small { font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; }
 .db-ar .db-table td:last-child { direction: ltr; text-align: left; }
+
+/* handling levels (HandlingPicker) */
+.db-handling { display: flex; flex-direction: column; gap: 6px; }
+.db-handling .db-seg button { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.15; border-radius: 10px; }
+.db-handling .db-seg button small { font-size: 10px; opacity: 0.7; font-weight: 500; }
+.db-hsens { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; margin: 2px 0; font-variant-numeric: tabular-nums; }
+.db-hsens input[type="range"] { flex: 1; min-width: 120px; accent-color: var(--db-accent); }
+.db-hcurve { display: block; width: 100%; max-width: 260px; height: auto; margin: 2px 0; color: inherit; }
