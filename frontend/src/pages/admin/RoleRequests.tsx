@@ -161,14 +161,34 @@ function RoleRequestDetailDialog({
     onError: (err: any) => alert(err?.response?.data?.detail || "Failed to reject request."),
   })
 
+  const hasCv = Boolean(req.details.cv_path || req.details.cv_url)
+  const cvQuery = useQuery({
+    queryKey: ["admin-role-request-cv-url", req.id],
+    queryFn: () => getRoleRequestCvUrlApi(req.id),
+    enabled: hasCv,
+    staleTime: 10 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
+    retry: 1,
+  })
+  const cvUrl = cvQuery.data?.cv_url
+
   const handleViewCv = async () => {
+    const win = window.open("", "_blank")
     try {
       setLoadingCv(true)
       const res = await getRoleRequestCvUrlApi(req.id)
       if (res.cv_url) {
-        window.open(res.cv_url, "_blank", "noopener,noreferrer")
+        if (win) {
+          win.opener = null
+          win.location.href = res.cv_url
+        } else {
+          window.location.href = res.cv_url
+        }
+      } else if (win) {
+        win.close()
       }
     } catch (err: any) {
+      if (win) win.close()
       alert(err?.response?.data?.detail || "Failed to retrieve CV download URL")
     } finally {
       setLoadingCv(false)
@@ -182,7 +202,6 @@ function RoleRequestDetailDialog({
     req.requester_profile?.roles?.includes("instructor") ||
     req.platform_footprint?.existing_user?.roles?.includes("instructor"),
   )
-  const hasCv = Boolean(req.details.cv_path || req.details.cv_url)
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm"
@@ -265,17 +284,32 @@ function RoleRequestDetailDialog({
                     )}
                     {hasCv && (
                       <div className="mt-2 pt-2 border-t border-border">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={loadingCv}
-                          onClick={handleViewCv}
-                          className="gap-1.5 text-xs h-8"
-                        >
-                          <FileText size={13} />
-                          {loadingCv ? "Opening CV..." : "View Uploaded CV (PDF)"}
-                        </Button>
+                        {cvUrl ? (
+                          <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5 text-xs h-8"
+                          >
+                            <a href={cvUrl} target="_blank" rel="noopener noreferrer">
+                              <FileText size={13} />
+                              View Uploaded CV (PDF)
+                              <ExternalLink size={11} />
+                            </a>
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={cvQuery.isLoading || loadingCv}
+                            onClick={handleViewCv}
+                            className="gap-1.5 text-xs h-8"
+                          >
+                            <FileText size={13} />
+                            {cvQuery.isLoading || loadingCv ? "Loading CV..." : "View Uploaded CV (PDF)"}
+                          </Button>
+                        )}
                       </div>
                     )}
                   </div>

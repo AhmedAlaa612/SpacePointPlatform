@@ -47,15 +47,25 @@ export function InternshipLetterFields({
   const requestedCityName = cities.find((c) => c.id === requestedCityId)?.name
 
   const preview = useMutation({
-    mutationFn: async () => {
-      const blob = await previewInternshipLetterApi({
-        ...value, intern_name: internName || "Applicant",
-        university_id_number: universityIdNumber, requested_start_date: requestedStartDate,
-        requested_duration_weeks: requestedDurationWeeks,
-      })
-      const url = URL.createObjectURL(blob)
-      window.open(url, "_blank")
-      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    mutationFn: async (win: Window | null) => {
+      try {
+        const blob = await previewInternshipLetterApi({
+          ...value, intern_name: internName || "Applicant",
+          university_id_number: universityIdNumber, requested_start_date: requestedStartDate,
+          requested_duration_weeks: requestedDurationWeeks,
+        })
+        const url = URL.createObjectURL(blob)
+        if (win) {
+          win.opener = null
+          win.location.href = url
+        } else {
+          window.location.href = url
+        }
+        setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      } catch (err) {
+        if (win) win.close()
+        throw err
+      }
     },
     onError: (err: any) => alert(err?.response?.data?.detail || "Failed to render preview."),
   })
@@ -149,7 +159,10 @@ export function InternshipLetterFields({
 
       {internName && (
         <Button type="button" variant="outline" className="w-full mt-1"
-          onClick={() => preview.mutate()} disabled={preview.isPending}>
+          onClick={() => {
+            const win = window.open("", "_blank")
+            preview.mutate(win)
+          }} disabled={preview.isPending}>
           {preview.isPending ? "Rendering preview…" : "Preview Letter"}
         </Button>
       )}
