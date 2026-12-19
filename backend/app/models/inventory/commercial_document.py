@@ -33,6 +33,17 @@ class CommercialDocument(Base):
     website_lead_id = Column(
         UUID(as_uuid=True), ForeignKey("website_leads.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    sales_lead_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "sales_leads.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_commercial_documents_sales_lead_id",
+        ),
+        nullable=True,
+        index=True,
+    )
     parent_document_id = Column(
         UUID(as_uuid=True), ForeignKey("commercial_documents.id", ondelete="SET NULL"), nullable=True
     )

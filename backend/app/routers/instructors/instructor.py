@@ -502,7 +502,8 @@ async def upload_document(
     current_user: User = Depends(get_current_active_user),
 ):
     data = await file.read()
-    path = f"{current_user.id}_{document_type}_{int(datetime.now(timezone.utc).timestamp())}{_ext(file.filename)}"
+    safe_type = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in document_type).strip("_") or "document"
+    path = f"{current_user.id}_{safe_type}_{int(datetime.now(timezone.utc).timestamp())}{_ext(file.filename)}"
     file_url = await storage.upload_file("instructor-documents", path, data, file.content_type or "application/octet-stream")
     doc = InstructorDocument(
         user_id=current_user.id, document_type=document_type, file_url=file_url,
@@ -511,6 +512,11 @@ async def upload_document(
     db.add(doc)
     await db.commit()
     await db.refresh(doc)
+    try:
+        from app.services.contractor_agreements import refresh_pending_agreement_pdf_if_exists
+        await refresh_pending_agreement_pdf_if_exists(db, current_user.id)
+    except Exception:
+        pass
     return await _vault_doc_out(doc)
 
 
@@ -525,4 +531,9 @@ async def delete_document(
         raise HTTPException(status_code=404, detail="Document not found")
     await db.delete(doc)
     await db.commit()
+    try:
+        from app.services.contractor_agreements import refresh_pending_agreement_pdf_if_exists
+        await refresh_pending_agreement_pdf_if_exists(db, current_user.id)
+    except Exception:
+        pass
     return {"status": "deleted"}

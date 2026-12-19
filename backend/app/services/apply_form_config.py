@@ -75,6 +75,10 @@ DEFAULT_ROLE_FIELDS: dict[str, list[dict[str, Any]]] = {
     "ambassador": _public_core_fields(invite_required=False),
     "teacher": _public_core_fields(invite_required=True),
     "facilitator": _public_core_fields(invite_required=False),
+    "bd_partner": _public_core_fields(invite_required=False)
+    + [
+        _f("nationality", "Nationality", required=False, section="Profile"),
+    ],
     "intern": _public_core_fields(invite_required=False)
     + [
         _f("nationality", "Nationality", required=True, section="Profile"),

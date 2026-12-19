@@ -19,7 +19,7 @@ export function SubNavTabs<T extends string>({
 }) {
   return (
     <div
-      className={`flex items-center gap-6 border-b border-border overflow-x-auto ${className}`.trim()}
+      className={`flex items-center gap-6 border-b border-border overflow-x-auto shrink-0 ${className}`.trim()}
       role="tablist"
     >
       {tabs.map((st) => {

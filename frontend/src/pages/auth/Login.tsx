@@ -156,6 +156,9 @@ export function Login() {
             <Link to="/apply/mentor" className="text-[#a880ff] hover:text-[#a880ff]/80 transition-colors">
               Apply as Mentor
             </Link>
+            <Link to="/apply/bd-partner" className="text-[#a880ff] hover:text-[#a880ff]/80 transition-colors">
+              Apply as Business Partner
+            </Link>
           </div>
           {/* 2026-09-14 — a safety net, not an intended path: students are
               never meant to land here at all (they sign up at /learn/signup

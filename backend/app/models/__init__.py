@@ -57,4 +57,9 @@ from app.models import mentors  # noqa: F401  (Mentorship Platform — Satellite
 from app.models.booth import BoothEvent, BoothPhoto  # noqa: F401  (SpacePoint CubeSat Booth Events & Photos)
 from app.models.announcement import Announcement, AnnouncementRecipient  # noqa: F401  (Admin email announcements)
 from app.models.scoped_access import ScopedAccessGrant  # noqa: F401  (Program/Cohort scoped LMS & Operations grants)
+from app.models import sales  # noqa: F401  (Business Development Partner & Sales CRM)
+from app.models.contractor_agreement import (  # noqa: F401  (Unified Independent Contractor Agreements)
+    ContractorAgreement,
+    ContractorAgreementRefCounter,
+)
 

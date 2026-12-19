@@ -64,6 +64,7 @@ class Contact(Base):
     student_id = Column(String(100), nullable=True)
     trn = Column(String(32), nullable=True)
     billing_address = Column(Text, nullable=True)
+    source = Column(String(64), nullable=True)
 
     owner_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     organization_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True)

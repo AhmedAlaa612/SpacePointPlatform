@@ -32,6 +32,9 @@ class WebsiteProgram(Base):
     syllabus_url = Column(String(512), nullable=True)
     display_order = Column(Integer, nullable=False, default=0)
     is_published = Column(Boolean, nullable=False, default=True)
+    show_on_website = Column(Boolean, nullable=False, default=True, server_default="true")
+    show_in_sales = Column(Boolean, nullable=False, default=True, server_default="true")
+    commission_category_key = Column(String(64), nullable=True)
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,

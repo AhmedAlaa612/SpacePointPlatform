@@ -211,3 +211,7 @@ require_instructor_missions = RequireRole(["instructor", "facilitator", "operati
 require_judge = RequireRole(["judge", "organization"])
 require_organization_account = RequireRole(["organization", "operations", "admin"])
 require_website_admin = RequireRole(["operations", "admin"])
+
+# ── Business Development / Sales Partner domain ────────────────────────────
+require_bd_partner = RequireRole(["bd_partner"])
+require_sales_admin = RequireRole(["operations"])

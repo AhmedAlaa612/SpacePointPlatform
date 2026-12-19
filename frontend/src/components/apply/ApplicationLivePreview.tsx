@@ -11,6 +11,7 @@ const ROLE_LABEL: Record<string, string> = {
   intern: "SpacePoint Intern",
   teacher: "SpacePoint Teacher",
   facilitator: "SpacePoint Facilitator",
+  bd_partner: "SpacePoint BD Partner",
 }
 
 const DEGREES = ["High School", "Diploma", "Bachelor's", "Master's", "PhD", "Other"]

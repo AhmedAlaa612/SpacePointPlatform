@@ -35,6 +35,9 @@ class UserRole(str, enum.Enum):
     organization = "organization"
     # Satellite & space mentor role (public profile, 1:1 sessions & inquiries)
     mentor = "mentor"
+    # External Business Development Partner role (onboarding -> curated pool & lead submissions)
+    bd_applicant = "bd_applicant"
+    bd_partner = "bd_partner"
 
 
 # ── Interns domain ───────────────────────────────────────────────────────────

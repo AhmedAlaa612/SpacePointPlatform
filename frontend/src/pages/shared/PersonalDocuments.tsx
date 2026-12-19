@@ -23,6 +23,8 @@ import {
   getAvailableTemplatesApi,
 } from "@/api/documents"
 import { getProfileApi, signContractApi, getMyDocumentsComplianceApi } from "@/api/instructors/instructor"
+import { getMyContractorAgreementApi } from "@/api/contractorAgreements"
+import { ContractorAgreementCard } from "@/components/documents/ContractorAgreementCard"
 import {
   createRoleRequestApi,
   getMyRoleRequestsApi,
@@ -78,8 +80,10 @@ export default function PersonalDocuments() {
   const qc = useQueryClient()
   const fileRef = useRef<HTMLInputElement>(null)
 
-  // Only instructors get the personal-document vault — everyone else just requests documents.
-  const canUseVault = activeRole === "instructor"
+  // Instructors & BD Partners use the personal document vault; other roles only request letters.
+  const isInstructorRole = activeRole === "instructor"
+  const isBdPartnerRole = activeRole === "bd_partner"
+  const canUseVault = isInstructorRole || isBdPartnerRole
   const requestableRoles = ALLOWED_ROLE_REQUESTS[activeRole ?? ""] ?? []
 
   // ── Vault state ──────────────────────────────────────────────
@@ -121,13 +125,24 @@ export default function PersonalDocuments() {
   const { data: instructorProfile } = useQuery({
     queryKey: ["instructor-profile"],
     queryFn: getProfileApi,
-    enabled: canUseVault,
+    enabled: isInstructorRole,
   })
+
+  const { data: contractorAgreement } = useQuery({
+    queryKey: ["my-contractor-agreement"],
+    queryFn: getMyContractorAgreementApi,
+  })
+
+  const bdDocRequirements = contractorAgreement?.document_requirements ?? []
+  const activeDocTypes = isBdPartnerRole
+    ? [...bdDocRequirements.map((d) => d.doc_type), "Other"]
+    : DOC_TYPES
+  const effectiveDocType = activeDocTypes.includes(docType) ? docType : activeDocTypes[0]
 
   const { data: compliance } = useQuery({
     queryKey: ["my-documents-compliance"],
     queryFn: getMyDocumentsComplianceApi,
-    enabled: canUseVault,
+    enabled: isInstructorRole,
   })
 
   const { data: internLetter } = useQuery({
@@ -198,10 +213,11 @@ export default function PersonalDocuments() {
 
   // ── Mutations ────────────────────────────────────────────────
   const upload = useMutation({
-    mutationFn: () => uploadDocumentApi(docType, selectedFile!),
+    mutationFn: () => uploadDocumentApi(effectiveDocType, selectedFile!),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["personal-documents"] })
       qc.invalidateQueries({ queryKey: ["my-documents-compliance"] })
+      qc.invalidateQueries({ queryKey: ["my-contractor-agreement"] })
       setSelectedFile(null)
       if (fileRef.current) fileRef.current.value = ""
     },
@@ -213,6 +229,7 @@ export default function PersonalDocuments() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["personal-documents"] })
       qc.invalidateQueries({ queryKey: ["my-documents-compliance"] })
+      qc.invalidateQueries({ queryKey: ["my-contractor-agreement"] })
     },
     onError: (err: any) => alert(err?.response?.data?.detail || "Failed to delete document."),
   })
@@ -383,8 +400,13 @@ export default function PersonalDocuments() {
         </Card>
       )}
 
-      {/* ── Facilitator Agreement Contract (instructors only) ────────── */}
-      {canUseVault && instructorProfile?.contract_url && (
+      {/* ── Unified Independent Contractor Agreement (BD & rolled-out roles) ── */}
+      {contractorAgreement && (
+        <ContractorAgreementCard agreement={contractorAgreement} />
+      )}
+
+      {/* ── Facilitator Agreement Contract (legacy instructors pre-ICA rollout) ── */}
+      {isInstructorRole && instructorProfile?.contract_url && (
         <Card className="rounded-2xl">
           <CardHeader className="pb-3 border-b border-border/50">
             <CardTitle className="text-sm font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
@@ -484,11 +506,11 @@ export default function PersonalDocuments() {
                     Document Type
                   </label>
                   <select
-                    value={docType}
+                    value={effectiveDocType}
                     onChange={(e) => setDocType(e.target.value)}
                     className="w-full bg-background border border-border rounded-xl px-4 py-3 text-sm text-foreground focus:outline-none focus:border-primary transition-colors"
                   >
-                    {DOC_TYPES.map((t) => (
+                    {activeDocTypes.map((t) => (
                       <option key={t} value={t}>
                         {t}
                       </option>
@@ -501,7 +523,7 @@ export default function PersonalDocuments() {
                     <h4 className="text-[11px] uppercase tracking-wider text-primary font-bold">
                       Required Documents Checklist
                     </h4>
-                    {compliance && (
+                    {!isBdPartnerRole && compliance && (
                       <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                         compliance.is_complete
                           ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
@@ -512,7 +534,47 @@ export default function PersonalDocuments() {
                     )}
                   </div>
                   <ul className="flex flex-col gap-3 text-xs text-muted-foreground">
-                    {CHECKLIST.map((c) => {
+                    {isBdPartnerRole ? (
+                      bdDocRequirements.map((c) => {
+                        const isUploaded = c.uploaded || vaultDocs.some((d) => d.document_type === c.doc_type)
+                        const isVerified = c.verified
+                        return (
+                          <li key={c.key} className="flex items-start gap-2">
+                            {isVerified || isUploaded ? (
+                              <CheckCircle2 size={14} className="text-emerald-500 mt-0.5 shrink-0" />
+                            ) : (
+                              <span className="text-primary mt-0.5 shrink-0">•</span>
+                            )}
+                            <div className="flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <strong className={isVerified ? "text-foreground line-through opacity-80" : "text-foreground"}>
+                                  {c.doc_type}:
+                                </strong>
+                                {isVerified ? (
+                                  <span className="text-[10px] uppercase font-semibold text-emerald-600 dark:text-emerald-400">
+                                    Verified
+                                  </span>
+                                ) : isUploaded ? (
+                                  <span className="text-[10px] uppercase font-semibold text-primary">
+                                    Uploaded
+                                  </span>
+                                ) : c.requirement === "required" ? (
+                                  <span className="text-[10px] uppercase font-semibold text-amber-600 dark:text-amber-400">
+                                    Required
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] uppercase font-semibold text-muted-foreground">
+                                    Optional
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] leading-relaxed">{c.label}</span>
+                            </div>
+                          </li>
+                        )
+                      })
+                    ) : (
+                      CHECKLIST.map((c) => {
                       const itemStatus = compliance?.checklist?.find(
                         (i) =>
                           i.label.toLowerCase() === c.type.toLowerCase() ||
@@ -603,7 +665,8 @@ export default function PersonalDocuments() {
                           </div>
                         </li>
                       )
-                    })}
+                    })
+                    )}
                   </ul>
                 </div>
               </div>

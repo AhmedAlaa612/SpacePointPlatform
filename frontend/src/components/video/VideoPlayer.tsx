@@ -22,7 +22,7 @@ import { fetchVideoToken, videoPlaylistUrl } from "@/api/lms"
  * `<video controls>` throughout, matching this component's direct-mode
  * branch. */
 export interface VideoPlaybackInfo {
-  provider: "youtube" | "vimeo" | "upload"
+  provider: "youtube" | "vimeo" | "embed" | "upload"
   status?: string
   embed_url?: string | null
   mode?: "direct" | "hls_encrypted"
@@ -133,7 +133,7 @@ export function VideoPlayer({
   placeholderClassName?: string
   autoPlay?: boolean
 }) {
-  if (info.provider === "youtube" || info.provider === "vimeo") {
+  if (info.provider === "youtube" || info.provider === "vimeo" || info.provider === "embed") {
     if (!info.embed_url) return <VideoPlaceholder text="Video not configured yet." className={placeholderClassName} />
     return (
       <div className={className ?? "aspect-video rounded-lg overflow-hidden"}>

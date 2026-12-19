@@ -35,6 +35,13 @@ class Organization(Base):
     billing_phone = Column(String(64), nullable=True)
     commercial_notes = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
+    website_url = Column(String(512), nullable=True)
+    website_domain = Column(String(255), nullable=True, index=True)
+    aliases = Column(JSONB, nullable=False, default=list, server_default="[]")
+    parent_organization_id = Column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True
+    )
+    source = Column(String(64), nullable=True)
 
     # ── Hosting Grants & Quotas ──────────────────────────────────────────
     is_approved = Column(Boolean, nullable=False, default=False, server_default="false")

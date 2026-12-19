@@ -30,6 +30,7 @@ from app.workers.tasks.imports import (
 )
 from app.workers.tasks.inventory import send_inventory_reminders
 from app.workers.tasks.lms import sync_import_batch_lms_accounts, sync_registration_lms_job
+from app.workers.tasks.sales_sla import check_sales_slas
 from app.workers.tasks.staffing import (
     send_assignment_email,
     send_call_invite_emails,
@@ -76,6 +77,7 @@ class WorkerSettings:
         # 4h: bulk admin email announcements can target thousands of active users
         # and commit per-batch so progress persists across retries.
         func(send_announcement_job, timeout=14400, max_tries=2),
+        check_sales_slas,
     ]
     cron_jobs = [
         cron(heartbeat, minute=set(range(0, 60, 5)), run_at_startup=True),
@@ -85,6 +87,7 @@ class WorkerSettings:
         cron(send_inventory_reminders, hour={6}, minute={0}),
         cron(send_daily_birthday_emails, hour={6}, minute={0}),  # 06:00 UTC / 10:00 GST daily
         cron(process_expired_applications, hour={2}, minute={0}),  # 02:00 UTC daily applicant timeout check
+        cron(check_sales_slas, hour={7}, minute={0}),  # 07:00 UTC / 11:00 GST daily BD SLA check
     ]
 
 

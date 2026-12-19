@@ -8,6 +8,7 @@ import {
   Bell,
   BookOpen,
   Boxes,
+  Briefcase,
   Building2,
   Cake,
   CalendarDays,
@@ -176,6 +177,16 @@ const ICONS: Record<string, LucideIcon> = {
   Clients: Users,
   "Invoices & Quotes": FileText,
   Sales: ShoppingCart,
+  "Business Development": Briefcase,
+  Assignments: ClipboardList,
+  "Leads & Pool": Target,
+  "Lead Pool": Target,
+  "My Assignments": ClipboardList,
+  Commissions: Wallet,
+  Config: SettingsIcon,
+  "Partners & Onboarding": Users,
+  "Onboarding CMS": Layers,
+  Onboarding: Layers,
   "Program Requests": GraduationCap,
   "Coverage & Care+": ShieldCheck,
   "Support & RMA": LifeBuoy,
@@ -226,6 +237,16 @@ const LMS_OPS_GROUP = mkGroup("LMS", undefined, [
   mk("Ground Station Devices", "/operations/ground-station-devices"),
 ]);
 
+const BD_GROUP = mkGroup("Business Development", undefined, [
+  mk("Assignments", "/bd/assignments"),
+  mk("Leads", "/bd/leads"),
+  mk("Partners & Onboarding", "/bd/partners"),
+  mk("Onboarding CMS", "/bd/onboarding"),
+  mk("Invite Codes", "/bd/invitations"),
+  mk("Commissions", "/bd/commissions"),
+  mk("Config", "/bd/config"),
+]);
+
 // Unified Admin sidebar: Inbox request tools (Applications, Role Requests, Documents)
 // live directly on the Admin Hub dashboard, while Instructor / Intern / Ambassador
 // areas sit in collapsible sub-groups.
@@ -255,6 +276,7 @@ const ADMIN_NAV_ITEMS: NavItem[] = [
     mk("Badges", "/ambassadors/admin/badges"),
     mk("Settings", "/ambassadors/admin/settings"),
   ]),
+  BD_GROUP,
   mk("Birthdays", "/admin/birthdays"),
   mk("Announcements", "/admin/announcements"),
   mk("Learn", "/learn"),
@@ -349,6 +371,8 @@ const DOMAIN_TITLE: Record<string, string> = {
   operations: "Operations",
   "lms-authoring": "Authoring",
   organization: "Partners",
+  partners: "Business Development",
+  bd: "Business Development",
 };
 
 /**
@@ -469,6 +493,32 @@ function getNavItems(
     }
     return OPERATIONS_NAV_ITEMS;
   }
+  if (pathname.startsWith("/bd")) {
+    if (activeRole === "admin") {
+      return ADMIN_NAV_ITEMS;
+    }
+    return [BD_GROUP, ...OPERATIONS_NAV_ITEMS];
+  }
+  if (pathname.startsWith("/partners")) {
+    if (activeRole === "admin") {
+      return ADMIN_NAV_ITEMS;
+    }
+    if (pathname.startsWith("/partners/onboarding")) {
+      return [
+        mk("Onboarding", "/partners/onboarding"),
+        mk("Learn", "/learn"),
+      ];
+    }
+    return [
+      mk("Overview", "/partners"),
+      mk("Lead Pool", "/partners/pool"),
+      mk("My Assignments", "/partners/assignments"),
+      mk("Commissions", "/partners/commissions"),
+      mk("Materials", "/partners/resources"),
+      mk("Personal Documents", "/partners/documents"),
+      mk("Learn", "/learn"),
+    ];
+  }
   if (pathname.startsWith("/admin")) {
     return ADMIN_NAV_ITEMS;
   }
@@ -585,6 +635,9 @@ function getNavItems(
       mk("Learn", "/learn"),
     ];
   }
+  if (activeRole === "bd_applicant") {
+    return [mk("Onboarding", "/partners/onboarding")];
+  }
   if (activeRole === "instructor") {
     return buildInstructorNavItems(instructorGrants);
   }
@@ -619,6 +672,17 @@ function getNavItems(
       mk("Directory", "/mentors"),
       mk("Learn", "/learn"),
       mk("Profile & Settings", "/mentor/profile"),
+    ];
+  }
+  if (activeRole === "bd_partner") {
+    return [
+      mk("Overview", "/partners"),
+      mk("Lead Pool", "/partners/pool"),
+      mk("My Assignments", "/partners/assignments"),
+      mk("Commissions", "/partners/commissions"),
+      mk("Materials", "/partners/resources"),
+      mk("Personal Documents", "/partners/documents"),
+      mk("Learn", "/learn"),
     ];
   }
   if (activeRole === "storekeeper") {
@@ -979,16 +1043,16 @@ function NavLinkItem({
         <div
           data-tour={tourSlug}
           className={cn(
-            "flex items-center justify-between gap-3 rounded-[10px] px-4 py-3 text-sm transition-all cursor-pointer select-none outline-none focus-visible:ring-1 focus-visible:ring-[#653F84] dark:focus-visible:ring-[#A77DFF]",
+            "flex items-center justify-between gap-2.5 rounded-[10px] px-3.5 py-2.5 text-[13px] leading-snug transition-all cursor-pointer select-none outline-none focus-visible:ring-1 focus-visible:ring-[#653F84] dark:focus-visible:ring-[#A77DFF]",
             isSelfActive || isChildActive
               ? "border-2 border-[#653F84] dark:border-[#A77DFF] bg-transparent font-semibold text-[#653F84] dark:text-[#A77DFF]"
               : "border-2 border-transparent text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
           )}
           onClick={() => setOpen((v) => !v)}
         >
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <Icon className="h-5 w-5 shrink-0" />
-            <span className="truncate">{item.label}</span>
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <Icon className="h-4 w-4 shrink-0" />
+            <span>{item.label}</span>
           </div>
           <ChevronDown
             className={cn("h-4 w-4 shrink-0 transition-transform duration-200 text-muted-foreground", !open && "-rotate-90")}
@@ -1014,7 +1078,7 @@ function NavLinkItem({
                   )}
                 >
                   <ChildIcon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{child.label}</span>
+                  <span>{child.label}</span>
                 </Link>
               );
             })}
@@ -1134,7 +1198,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           ? "/ambassadors/profile"
           : activeRole === "applicant"
             ? "/instructors/status"
-            : activeRole === "instructor" || activeRole === "facilitator"
+            : activeRole === "bd_applicant"
+              ? "/partners/onboarding"
+              : activeRole === "instructor" || activeRole === "facilitator"
               ? "/instructors/profile"
               : activeRole === "mentor"
                 ? "/mentor/profile"

@@ -29,6 +29,7 @@ const ROLE_OPTIONS = [
   { value: "teacher", label: "Teacher" },
   { value: "facilitator", label: "Facilitator" },
   { value: "organization", label: "Organization" },
+  { value: "bd_partner", label: "BD Partner" },
 ]
 
 const CONFIGURABLE_ROLE_OPTIONS = [
@@ -39,6 +40,7 @@ const CONFIGURABLE_ROLE_OPTIONS = [
   { value: "teacher", label: "Teacher" },
   { value: "facilitator", label: "Facilitator" },
   { value: "organization", label: "Organization" },
+  { value: "bd_partner", label: "BD Partner" },
 ]
 
 const QUESTION_TYPE_OPTIONS: Array<{ value: ApplyQuestionType; label: string }> = [
@@ -74,6 +76,7 @@ const ROLE_COLOR: Record<string, string> = {
   teacher: "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300",
   facilitator: "bg-teal-100 text-teal-700 dark:bg-teal-500/20 dark:text-teal-300",
   organization: "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
+  bd_partner: "bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300",
 }
 
 type Tab = "applications" | "questions"
@@ -133,6 +136,12 @@ export default function AdminApplications() {
                 className="flex items-center justify-center gap-1.5 h-9 px-4 rounded-[10px] bg-[#653F84] border-0 text-sm font-medium text-white hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
               >
                 <Users size={14} /> Instructor Applications <ArrowUpRight size={14} />
+              </Link>
+              <Link
+                to="/bd/partners"
+                className="flex items-center justify-center gap-1.5 h-9 px-4 rounded-[10px] bg-[#653F84] border-0 text-sm font-medium text-white hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+              >
+                BD Onboarding <ArrowUpRight size={14} />
               </Link>
               <Link
                 to="/admin/role-requests"
@@ -545,6 +554,12 @@ function ApplicationDetailDialog({ id, onClose }: { id: string; onClose: () => v
                         <Button variant="outline" className="w-full h-auto py-2.5 px-4 rounded-[10px] border-2 border-[#653F84] text-white hover:bg-[#653F84]/20"
                           onClick={() => onboard.mutate()} disabled={approve.isPending || reject.isPending || onboard.isPending || !internshipReady}>
                           {onboard.isPending ? "Sending…" : "Send to Instructor Onboarding"}
+                        </Button>
+                      )}
+                      {app.role === "bd_partner" && (
+                        <Button variant="outline" className="w-full h-auto py-2.5 px-4 rounded-[10px] border-2 border-[#653F84] text-foreground hover:bg-[#653F84]/15"
+                          onClick={() => onboard.mutate()} disabled={approve.isPending || reject.isPending || onboard.isPending}>
+                          {onboard.isPending ? "Sending…" : "Send to BD Onboarding"}
                         </Button>
                       )}
                     </CardContent>

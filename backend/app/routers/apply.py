@@ -129,17 +129,36 @@ async def submit_application(
     if existing_app:
         raise HTTPException(status_code=400, detail="A pending application already exists for this email")
 
-    # Resolve invite code → user
+    # Resolve invite code → admin batch InvitationCode (scoped to role) or user referral
     invited_by_id = None
+    batch_invitation = None
     if invite_code and invite_code.strip():
+        from datetime import datetime, timezone
+        from app.models.instructors.invitation_code import InvitationCode
+
         code = invite_code.strip().upper()
-        amb = (await db.execute(
-            select(User).where(User.invite_code == code, User.status == "active")
-        )).scalars().first()
-        if amb:
-            invited_by_id = amb.id
-        elif invite_required:
-            raise HTTPException(status_code=400, detail="Invalid or inactive invite code")
+        batch_invitation = (
+            await db.execute(
+                select(InvitationCode).where(
+                    InvitationCode.code == code,
+                    InvitationCode.is_active.is_(True),
+                    InvitationCode.kind == role,
+                )
+            )
+        ).scalars().first()
+        if batch_invitation:
+            if batch_invitation.expires_at and batch_invitation.expires_at < datetime.now(timezone.utc):
+                raise HTTPException(status_code=400, detail="Invitation code has expired")
+            if batch_invitation.used_count >= batch_invitation.max_uses:
+                raise HTTPException(status_code=400, detail="Invitation code has reached its usage limit")
+        else:
+            amb = (await db.execute(
+                select(User).where(User.invite_code == code, User.status == "active")
+            )).scalars().first()
+            if amb:
+                invited_by_id = amb.id
+            elif invite_required:
+                raise HTTPException(status_code=400, detail="Invalid or inactive invite code")
 
     parsed_answers: dict = {}
     if answers:
@@ -262,6 +281,8 @@ async def submit_application(
         answers=parsed_answers,
     )
     db.add(app)
+    if batch_invitation is not None:
+        batch_invitation.used_count += 1
 
     # Notify admins
     from app.services.notification import create_notification as notify

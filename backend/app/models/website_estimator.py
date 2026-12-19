@@ -25,6 +25,7 @@ class WebsiteAudienceGroup(Base):
     goals = Column(JSONB, nullable=False, default=list, server_default="[]")
     display_order = Column(Integer, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True, server_default="true")
+    show_in_sales = Column(Boolean, nullable=False, default=True, server_default="true")
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,
@@ -71,6 +72,7 @@ class WebsiteEstimatorProgram(Base):
     default_location = Column(String(128), nullable=False, default="On-site at venue")
     display_order = Column(Integer, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True, server_default="true")
+    show_in_sales = Column(Boolean, nullable=False, default=True, server_default="true")
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,

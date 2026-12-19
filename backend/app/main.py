@@ -58,8 +58,10 @@ from app.routers.spine import router as spine_router
 from app.routers.teams import router as teams_router
 from app.routers.video import router as video_router
 from app.routers.mentors import router as mentors_router
+from app.routers.contractor_agreements import router as contractor_agreements_router
 from app.routers.operations_test_accounts import router as operations_test_accounts_router
 from app.routers.booth import public_router as booth_public_router, ops_router as booth_ops_router
+from app.routers.sales import router as sales_router
 from app.workers.heartbeat import HEARTBEAT_KEY
 from app.workers.settings import redis_settings
 
@@ -126,6 +128,7 @@ async def lifespan(app: FastAPI):
         from sqlalchemy import text
         async with engine.begin() as conn:
             await conn.execute(text("ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'organization';"))
+            await conn.execute(text("ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'bd_partner';"))
             await conn.run_sync(
                 lambda sync_conn: MegaEvent.__table__.create(sync_conn, checkfirst=True)
             )
@@ -445,6 +448,12 @@ app.include_router(operations_test_accounts_router)
 # CubeSat Booth: public kiosk capture & operations management
 app.include_router(booth_public_router)
 app.include_router(booth_ops_router)
+
+# Business Development Partner & Sales CRM domain: /sales/*
+app.include_router(sales_router)
+
+# Unified Independent Contractor Agreements: /contractor-agreements/*
+app.include_router(contractor_agreements_router)
 
 
 @app.get("/health", tags=["health"])

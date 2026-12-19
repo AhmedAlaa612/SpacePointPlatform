@@ -69,7 +69,44 @@ async def _engine():
 
     engine = create_async_engine(settings.DATABASE_URL_TEST)
     async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                """
+                DO $$
+                BEGIN
+                    IF EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'sales_lead_offerings' AND column_name = 'website_program_id'
+                    ) THEN
+                        DROP TABLE sales_lead_offerings;
+                    END IF;
+                END$$;
+                """
+            )
+        )
         await conn.run_sync(lambda sync_conn: Base.metadata.create_all(sync_conn, checkfirst=True))
+        await conn.execute(text("ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'bd_partner';"))
+        await conn.execute(text("ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'bd_applicant';"))
+        await conn.execute(text("ALTER TABLE website_programs ADD COLUMN IF NOT EXISTS show_on_website BOOLEAN NOT NULL DEFAULT TRUE;"))
+        await conn.execute(text("ALTER TABLE website_programs ADD COLUMN IF NOT EXISTS show_in_sales BOOLEAN NOT NULL DEFAULT TRUE;"))
+        await conn.execute(text("ALTER TABLE website_programs ADD COLUMN IF NOT EXISTS commission_category_key VARCHAR(64);"))
+        await conn.execute(text("ALTER TABLE website_estimator_programs ADD COLUMN IF NOT EXISTS show_in_sales BOOLEAN NOT NULL DEFAULT TRUE;"))
+        await conn.execute(text("ALTER TABLE website_audience_groups ADD COLUMN IF NOT EXISTS show_in_sales BOOLEAN NOT NULL DEFAULT TRUE;"))
+        await conn.execute(text("ALTER TABLE shop_items ADD COLUMN IF NOT EXISTS show_in_sales BOOLEAN NOT NULL DEFAULT FALSE;"))
+        await conn.execute(text("ALTER TABLE sales_leads ADD COLUMN IF NOT EXISTS attachments JSONB NOT NULL DEFAULT '[]'::jsonb;"))
+        await conn.execute(text("ALTER TABLE sales_leads ADD COLUMN IF NOT EXISTS hide_contact_details BOOLEAN NOT NULL DEFAULT FALSE;"))
+        await conn.execute(text("ALTER TABLE sales_partner_profiles ADD COLUMN IF NOT EXISTS onboarding_started_at TIMESTAMPTZ;"))
+        await conn.execute(text("ALTER TABLE sales_partner_profiles ADD COLUMN IF NOT EXISTS onboarding_deadline TIMESTAMPTZ;"))
+        await conn.execute(text("ALTER TABLE sales_partner_profiles ADD COLUMN IF NOT EXISTS onboarding_extension_used BOOLEAN NOT NULL DEFAULT FALSE;"))
+        await conn.execute(text("ALTER TABLE sales_partner_profiles ADD COLUMN IF NOT EXISTS onboarding_submitted_at TIMESTAMPTZ;"))
+        await conn.execute(text("ALTER TABLE sales_onboarding_items ADD COLUMN IF NOT EXISTS stage_id UUID REFERENCES sales_onboarding_stages(id) ON DELETE CASCADE;"))
+        await conn.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS website_url VARCHAR(512);"))
+        await conn.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS website_domain VARCHAR(255);"))
+        await conn.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS aliases JSONB NOT NULL DEFAULT '[]'::jsonb;"))
+        await conn.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS parent_organization_id UUID REFERENCES organizations(id) ON DELETE SET NULL;"))
+        await conn.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS source VARCHAR(64);"))
+        await conn.execute(text("ALTER TABLE contacts ADD COLUMN IF NOT EXISTS source VARCHAR(64);"))
+        await conn.execute(text("ALTER TABLE commercial_documents ADD COLUMN IF NOT EXISTS sales_lead_id UUID REFERENCES sales_leads(id) ON DELETE SET NULL;"))
         await conn.execute(text("ALTER TABLE learner_teams ADD COLUMN IF NOT EXISTS final_lock_penalty DOUBLE PRECISION;"))
         await conn.execute(text("ALTER TABLE learner_teams ADD COLUMN IF NOT EXISTS final_lock_notes VARCHAR(255);"))
         await conn.execute(text("ALTER TABLE lms_program_team_item_progress ADD COLUMN IF NOT EXISTS penalty_points DOUBLE PRECISION;"))

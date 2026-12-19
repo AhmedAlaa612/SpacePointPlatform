@@ -1,7 +1,7 @@
 """Shared constants for the unified public application pipeline (/apply/*)."""
 
 # Roles a member of the public can self-apply for via /apply/{role}.
-VALID_ROLES = {"ambassador", "intern", "teacher", "facilitator"}
+VALID_ROLES = {"ambassador", "intern", "teacher", "facilitator", "bd_partner"}
 
 # All application roles that support configurable form fields & custom questions.
 CONFIGURABLE_APPLY_ROLES = {
@@ -12,10 +12,11 @@ CONFIGURABLE_APPLY_ROLES = {
     "instructor",
     "organization",
     "student",
+    "bd_partner",
 }
 
 # Roles whose apply form collects a CV upload.
-ROLES_WITH_CV = {"ambassador", "intern", "teacher", "facilitator"}
+ROLES_WITH_CV = {"ambassador", "intern", "teacher", "facilitator", "bd_partner"}
 
 # Roles that must supply a valid invite code to apply.
 ROLES_REQUIRING_CODE = {"teacher"}
@@ -36,6 +37,10 @@ ROLE_SOURCES: dict[str, list[dict[str, str]]] = {
     "ambassador": [{"key": "public", "label": "Public applicants"}],
     "teacher": [{"key": "public", "label": "Public applicants"}],
     "facilitator": [{"key": "public", "label": "Public applicants"}],
+    "bd_partner": [
+        {"key": "public", "label": "Public applicants"},
+        {"key": "student", "label": "Existing students"},
+    ],
 }
 
 SOURCE_RULE_STATES = ("hidden", "optional", "required")

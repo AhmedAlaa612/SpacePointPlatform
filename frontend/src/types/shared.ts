@@ -31,7 +31,9 @@ export type Role =
   // so multi-role accounts carrying it type-check and label correctly.
   | "observer"
   | "organization"
-  | "mentor";
+  | "mentor"
+  | "bd_applicant"
+  | "bd_partner";
 
 /**
  * There is deliberately no `ROLE_DOMAIN` map. One existed until I0-1
@@ -63,6 +65,8 @@ export const ROLE_LABEL: Record<Role, string> = {
   observer: "Observer",
   organization: "Organization",
   mentor: "Mentor",
+  bd_applicant: "BD Partner Application",
+  bd_partner: "BD Partner",
 };
 
 export type OrgSandboxRole = "owner" | "coordinator" | "instructor" | "judge" | "observer";

@@ -39,6 +39,8 @@ export function roleHomePath(role: Role | null, orgRole: OrgSandboxRole | null =
     case "lms_author": return "/lms-authoring/courses";
     case "organization": return orgRoleHomePath(orgRole);
     case "mentor": return "/mentor/settings";
+    case "bd_applicant": return "/partners/onboarding";
+    case "bd_partner": return "/partners";
     // Safety net only — activeRole should never be observer (see
     // resolveActiveRole + RoleSwitcher filtering). Observers run the
     // student engine, so /learn is the sane landing if it ever happens.
@@ -48,7 +50,7 @@ export function roleHomePath(role: Role | null, orgRole: OrgSandboxRole | null =
   }
 }
 
-const STUDENT_ONLY_ROLES: ReadonlySet<Role> = new Set(["student", "observer", "applicant"]);
+const STUDENT_ONLY_ROLES: ReadonlySet<Role> = new Set(["student", "observer", "applicant", "bd_applicant"]);
 
 /**
  * True when the user is a student (or observer/student-applicant) with no

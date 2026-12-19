@@ -25,9 +25,10 @@ const ROLE_LABEL: Record<string, string> = {
   teacher: "Teacher",
   facilitator: "Facilitator",
   instructor: "Instructor",
+  bd_partner: "BD Partner",
 }
 
-const DEFAULT_CV_ROLES = new Set(["ambassador", "intern", "teacher", "facilitator"])
+const DEFAULT_CV_ROLES = new Set(["ambassador", "intern", "teacher", "facilitator", "bd_partner"])
 const DEFAULT_CODE_ROLES = new Set(["teacher", "instructor"])
 
 interface Props {

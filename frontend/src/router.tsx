@@ -158,6 +158,11 @@ import MentorsManagement from "@/pages/operations/mentors/MentorsManagement";
 import MentorSettings from "@/pages/mentors/MentorSettings";
 import MentorApply from "@/pages/mentors/apply/MentorApply";
 
+// Business Development Partner & Sales CRM domain
+import PartnerOnboarding from "@/pages/sales/PartnerOnboarding";
+import PartnerPortal from "@/pages/sales/PartnerPortal";
+import BdOperations from "@/pages/sales/BdOperations";
+
 // LMS student surface (LMS D1) — a separate surface in the same app: own shell,
 // own login/signup, no portal chrome. See pages/learn/LearnShell.tsx.
 import { LearnShell } from "@/pages/learn/LearnShell";
@@ -305,7 +310,7 @@ const authLayoutRoute = createRoute({
 
     return (
       <div className="min-h-screen bg-background text-foreground">
-        {activeRole === "applicant" ? (
+        {activeRole === "applicant" || activeRole === "bd_applicant" ? (
           <ApplicantShell>
             <Outlet />
           </ApplicantShell>
@@ -342,6 +347,7 @@ const documentsRoute = createRoute({
     const role = localStorage.getItem("active_role") as Role | null;
     if (role === "admin") throw redirect({ to: "/admin/documents" });
     if (role === "instructor" || role === "facilitator") throw redirect({ to: "/instructors/personal-documents" });
+    if (role === "bd_partner") throw redirect({ to: "/partners/documents" });
     if (role === "ambassador" || role === "teacher") throw redirect({ to: "/ambassadors/documents" });
     throw redirect({ to: "/interns/documents" });
   },
@@ -1005,6 +1011,80 @@ const operationsRoutes = [
   createRoute({ getParentRoute: po, path: "/mentors/list", component: () => <MentorsManagement initialTab="roster" /> }),
   createRoute({ getParentRoute: po, path: "/mentors/applications", component: () => <MentorsManagement initialTab="applications" /> }),
   createRoute({ getParentRoute: po, path: "/mentors/topics", component: () => <MentorsManagement initialTab="topics" /> }),
+  createRoute({
+    getParentRoute: po,
+    path: "/bd",
+    beforeLoad: () => { throw redirect({ to: "/bd/assignments" }); },
+  }),
+  createRoute({
+    getParentRoute: po,
+    path: "/bd/assignments",
+    beforeLoad: () => { throw redirect({ to: "/bd/assignments" }); },
+  }),
+  createRoute({
+    getParentRoute: po,
+    path: "/bd/leads",
+    beforeLoad: () => { throw redirect({ to: "/bd/leads" }); },
+  }),
+  createRoute({
+    getParentRoute: po,
+    path: "/bd/partners",
+    beforeLoad: () => { throw redirect({ to: "/bd/partners" }); },
+  }),
+  createRoute({
+    getParentRoute: po,
+    path: "/bd/commissions",
+    beforeLoad: () => { throw redirect({ to: "/bd/commissions" }); },
+  }),
+  createRoute({
+    getParentRoute: po,
+    path: "/bd/config",
+    beforeLoad: () => { throw redirect({ to: "/bd/config" }); },
+  }),
+];
+
+const bdLayoutRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/bd",
+  beforeLoad: () => {
+    const r = localStorage.getItem("active_role");
+    if (r !== "admin" && r !== "operations") {
+      throw redirect({ to: "/" });
+    }
+  },
+  component: () => <Outlet />,
+});
+
+const pbd = () => bdLayoutRoute;
+const bdRoutes = [
+  createRoute({ getParentRoute: pbd, path: "/", beforeLoad: () => { throw redirect({ to: "/bd/assignments" }); } }),
+  createRoute({ getParentRoute: pbd, path: "/assignments", component: () => <BdOperations initialTab="assignments" /> }),
+  createRoute({ getParentRoute: pbd, path: "/leads", component: () => <BdOperations initialTab="leads" /> }),
+  createRoute({ getParentRoute: pbd, path: "/partners", component: () => <BdOperations initialTab="partners" /> }),
+  createRoute({ getParentRoute: pbd, path: "/onboarding", component: () => <BdOperations initialTab="onboarding" /> }),
+  createRoute({ getParentRoute: pbd, path: "/invitations", component: () => <BdOperations initialTab="invitations" /> }),
+  createRoute({ getParentRoute: pbd, path: "/commissions", component: () => <BdOperations initialTab="commissions" /> }),
+  createRoute({ getParentRoute: pbd, path: "/config", component: () => <BdOperations initialTab="config" /> }),
+];
+
+const partnersLayoutRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/partners",
+  beforeLoad: () => {
+    if (!tokens.access) throw redirect({ to: "/login" });
+  },
+  component: () => <Outlet />,
+});
+
+const pp = () => partnersLayoutRoute;
+const partnersRoutes = [
+  createRoute({ getParentRoute: pp, path: "/", component: () => <PartnerPortal initialTab="overview" /> }),
+  createRoute({ getParentRoute: pp, path: "/pool", component: () => <PartnerPortal initialTab="pool" /> }),
+  createRoute({ getParentRoute: pp, path: "/assignments", component: () => <PartnerPortal initialTab="assignments" /> }),
+  createRoute({ getParentRoute: pp, path: "/commissions", component: () => <PartnerPortal initialTab="commissions" /> }),
+  createRoute({ getParentRoute: pp, path: "/resources", component: () => <PartnerPortal initialTab="resources" /> }),
+  createRoute({ getParentRoute: pp, path: "/documents", component: PersonalDocuments }),
+  createRoute({ getParentRoute: pp, path: "/onboarding", component: PartnerOnboarding }),
 ];
 
 const organizationSignupRoute = createRoute({
@@ -1261,6 +1341,20 @@ const applyMentorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/apply/mentor",
   component: MentorApply,
+});
+
+const applyBdPartnerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/apply/bd-partner",
+  component: () => <ApplyFlow role="bd_partner" />,
+});
+const applyBdPartnerCodeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/apply/bd-partner/$code",
+  component: () => {
+    const { code } = applyBdPartnerCodeRoute.useParams();
+    return <ApplyFlow role="bd_partner" prefillCode={code} />;
+  },
 });
 
 // ── Learn layout (LMS D1) — sibling of authLayoutRoute, not a child ─────────
@@ -1700,6 +1794,8 @@ const routeTree = rootRoute.addChildren([
   applyInstructorRoute,
   applyInstructorWithCodeRoute,
   applyMentorRoute,
+  applyBdPartnerRoute,
+  applyBdPartnerCodeRoute,
   authLayoutRoute.addChildren([
     indexRoute,
     documentsRoute,
@@ -1727,12 +1823,14 @@ const routeTree = rootRoute.addChildren([
     sessionsCalendarRoute,
     adminProfileRoute,
     operationsLayoutRoute.addChildren(operationsRoutes),
+    bdLayoutRoute.addChildren(bdRoutes),
     organizationLayoutRoute.addChildren(organizationRoutes),
     judgeLayoutRoute.addChildren(judgeRoutes),
     lmsAuthoringLayoutRoute.addChildren(lmsAuthoringRoutes),
     internsLayoutRoute.addChildren(internsRoutes),
     ambassadorsLayoutRoute.addChildren(ambassadorsRoutes),
     instructorsLayoutRoute.addChildren(instructorsRoutes),
+    partnersLayoutRoute.addChildren(partnersRoutes),
   ]),
 ]);
 

@@ -40,6 +40,7 @@ import {
   openCommercialDocPdfApi,
   updateClientIndividualApi,
 } from "@/api/inventory"
+import { sendWebsiteLeadToPoolApi } from "@/api/sales"
 import { PaginationBar } from "@/components/ui/PaginationBar"
 import { useToast } from "@/components/ui/toast"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
@@ -682,6 +683,15 @@ function ProgramRequestDrawer({
     onError: (e) => toast.error(getErrorMessage(e, "Could not update client status")),
   })
 
+  const sendToBdPoolMut = useMutation({
+    mutationFn: () => sendWebsiteLeadToPoolApi(request.id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["sales"] })
+      toast.success("Sent to Business Development Pool")
+    },
+    onError: (e) => toast.error(getErrorMessage(e, "Could not send to BD Pool")),
+  })
+
   const currentLabels = request.labels ?? []
   const quickLabelPool = useMemo(
     () =>
@@ -772,14 +782,24 @@ function ProgramRequestDrawer({
               {request.organization_name || request.contact_name || request.email}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close drawer"
-            className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-[10px] border border-border bg-card text-foreground hover:bg-muted cursor-pointer"
-          >
-            <X size={16} />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={sendToBdPoolMut.isPending}
+              onClick={() => sendToBdPoolMut.mutate()}
+              className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs font-semibold hover:bg-secondary cursor-pointer disabled:opacity-50"
+            >
+              Send to BD Pool
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close drawer"
+              className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-[10px] border border-border bg-card text-foreground hover:bg-muted cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         {/* Pipeline Status & Labels */}

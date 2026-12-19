@@ -179,6 +179,7 @@ async def approve_application(
         "teacher":    UserRole.teacher,
         "facilitator": UserRole.facilitator,
         "organization": UserRole.organization,
+        "bd_partner": UserRole.bd_partner,
     }
     user_role = role_map.get(app.role)
     if not user_role:
@@ -223,8 +224,10 @@ async def approve_application(
         await db.flush()
         await ensure_card_number(db, new_user)
     else:
-        if user_role not in (new_user.roles or []):
-            new_user.roles = list(new_user.roles or []) + [user_role]
+        roles = [r for r in (new_user.roles or []) if not (app.role == "bd_partner" and r == UserRole.bd_applicant)]
+        if user_role not in roles:
+            roles.append(user_role)
+        new_user.roles = roles
         new_user.status = "active"
 
     # Ambassador teacher-referral points — admin approval is now the single
@@ -238,6 +241,40 @@ async def approve_application(
         await approve_internship(
             db, user=new_user, university_id_number=university_id_number,
             start_date=start_date, department=None, approve=body.internship,
+        )
+
+    if app.role == "bd_partner":
+        from app.models.sales.partner import SalesPartnerProfile
+        from app.services.contractor_agreements import get_active_agreement, issue_contractor_agreement
+
+        prof = await db.get(SalesPartnerProfile, new_user.id)
+        if prof is None:
+            prof = SalesPartnerProfile(
+                user_id=new_user.id,
+                onboarding_status="approved",
+                partner_status="active",
+                country=app.country,
+                reviewed_by=current_user.id,
+                reviewed_at=datetime.now(timezone.utc),
+                admin_notes=body.admin_notes,
+            )
+            db.add(prof)
+        else:
+            prof.onboarding_status = "approved"
+            prof.partner_status = "active"
+            prof.reviewed_by = current_user.id
+            prof.reviewed_at = datetime.now(timezone.utc)
+            if body.admin_notes is not None:
+                prof.admin_notes = body.admin_notes
+        await db.flush()
+        existing_ag = await get_active_agreement(db, new_user.id)
+        schedules = ["A", "B"] if (existing_ag and "B" in (existing_ag.schedules or [])) else ["A"]
+        await issue_contractor_agreement(
+            db,
+            new_user,
+            schedules,
+            issued_by_user_id=current_user.id,
+            notify=False,
         )
 
     if app.role == "organization":
@@ -344,8 +381,87 @@ async def onboard_application(
     here — those freeze at whatever moment onboarding actually completes,
     not now."""
     app = await _get_pending(db, app_id)
-    if app.role != "intern":
-        raise HTTPException(status_code=400, detail="Only intern applications can be sent to onboarding")
+    if app.role not in ("intern", "bd_partner"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only intern and bd_partner applications can be sent to onboarding",
+        )
+
+    if app.role == "bd_partner":
+        from datetime import date, timedelta
+        from app.models.sales.partner import SalesPartnerProfile
+        from app.services.sales.config import ensure_sales_defaults_seeded, get_time_limits
+
+        await ensure_sales_defaults_seeded(db)
+        tl = await get_time_limits(db)
+        now = datetime.now(timezone.utc)
+        new_user = (
+            await db.execute(select(User).where(user_email_matches(app.email)))
+        ).scalars().first()
+        if new_user is None:
+            app_birthdate = None
+            if (app.answers or {}).get("birthdate"):
+                try:
+                    app_birthdate = date.fromisoformat(app.answers["birthdate"])
+                except Exception:
+                    pass
+            new_user = User(
+                full_name=app.full_name,
+                email=normalize_user_email(app.email),
+                password_hash=app.password_hash,
+                phone=app.phone,
+                country=app.country,
+                city_id=app.city_id,
+                city_other=(app.answers or {}).get("city_other") or (app.answers or {}).get("city"),
+                birthdate=app_birthdate,
+                roles=[UserRole.bd_applicant],
+                status="active",
+                invited_by_id=app.invited_by_id,
+            )
+            db.add(new_user)
+            await db.flush()
+            await ensure_card_number(db, new_user)
+        else:
+            if UserRole.bd_applicant not in (new_user.roles or []) and UserRole.bd_partner not in (new_user.roles or []):
+                new_user.roles = list(new_user.roles or []) + [UserRole.bd_applicant]
+
+        prof = await db.get(SalesPartnerProfile, new_user.id)
+        if prof is None:
+            prof = SalesPartnerProfile(
+                user_id=new_user.id,
+                onboarding_status="in_progress",
+                partner_status="active",
+                country=app.country or "UAE",
+                onboarding_started_at=now,
+                onboarding_deadline=now + timedelta(days=tl.onboarding_deadline_days),
+            )
+            db.add(prof)
+        else:
+            prof.onboarding_status = "in_progress"
+            if prof.onboarding_started_at is None:
+                prof.onboarding_started_at = now
+            if prof.onboarding_deadline is None:
+                prof.onboarding_deadline = now + timedelta(days=tl.onboarding_deadline_days)
+            if app.country and not prof.country:
+                prof.country = app.country
+
+        app.status = "onboarding"
+        app.admin_notes = body.admin_notes
+        app.reviewed_by = current_user.id
+        app.reviewed_at = datetime.now(timezone.utc)
+
+        await notify(
+            db,
+            new_user.id,
+            "BD Partner Onboarding Ready",
+            "Your BD Partner application moved to onboarding. Complete the onboarding steps to proceed.",
+            type="sales_onboarding_ready",
+            link="/partners/onboarding",
+        )
+        email_sent = await send_moved_to_onboarding_email(new_user.email, new_user.full_name)
+        await db.commit()
+        return {"detail": "onboarding", "user_id": str(new_user.id), "email_sent": email_sent}
+
     if body.internship is None:
         raise HTTPException(status_code=400, detail="internship letter details are required to send an intern application to onboarding")
 
