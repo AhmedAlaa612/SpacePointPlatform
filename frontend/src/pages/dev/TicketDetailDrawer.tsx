@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Eye,
   FileText,
   MessageSquare,
   MoreHorizontal,
@@ -45,6 +46,7 @@ import {
 import { getPortalDocsArticlesApi } from "@/api/portalDocs";
 import type {
   DevAttachment,
+  DevTicketLinkInput,
   DevTicketUpdatePayload,
   DevTicketWorkflowPayload,
   ReviewDecision,
@@ -70,6 +72,12 @@ import {
 } from "@/components/dev/ticketUtils";
 import { TicketEditForm } from "@/components/dev/TicketEditForm";
 import { TicketAttachmentItem } from "@/components/dev/TicketAttachmentItem";
+import {
+  extractClipboardFiles,
+  extractDroppedFiles,
+} from "@/components/dev/fileInputUtils";
+import { PendingFilesList } from "@/components/dev/PendingFilesList";
+import { TicketLinksEditor } from "@/components/dev/TicketLinksEditor";
 
 const SECTION_LABEL_CLASS =
   "text-xs font-bold uppercase tracking-wider text-muted-foreground";
@@ -103,13 +111,20 @@ export function TicketDetailDrawer({
   const [editing, setEditing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showContext, setShowContext] = useState(false);
-  const [showReads, setShowReads] = useState(false);
+  const [showReads, setShowReads] = useState(true);
 
   // Inline stage action bar (below header)
   const [stageAction, setStageAction] = useState<TicketStatus | null>(null);
   const [stagePriority, setStagePriority] = useState<TicketPriority>("medium");
   const [stageReviewerId, setStageReviewerId] = useState("");
   const [stageNote, setStageNote] = useState("");
+  const [stageDocIds, setStageDocIds] = useState<string[]>([]);
+  const [stageDocSearch, setStageDocSearch] = useState("");
+  const [stageLinks, setStageLinks] = useState<DevTicketLinkInput[]>([]);
+  const [stageFiles, setStageFiles] = useState<File[]>([]);
+  const [stageDragging, setStageDragging] = useState(false);
+  const [requestDragging, setRequestDragging] = useState(false);
+  const [commentDragging, setCommentDragging] = useState(false);
 
   // Review + Resolution editing
   const [reviewNote, setReviewNote] = useState("");
@@ -136,6 +151,7 @@ export function TicketDetailDrawer({
   const commentFileRef = useRef<HTMLInputElement>(null);
   const requestFileRef = useRef<HTMLInputElement>(null);
   const resolutionFileRef = useRef<HTMLInputElement>(null);
+  const stageFileRef = useRef<HTMLInputElement>(null);
 
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ["dev-tickets"] });
@@ -161,10 +177,15 @@ export function TicketDetailDrawer({
     staleTime: 60_000,
   });
 
+  const docPickerQuery =
+    stageAction === "under_review" || stageAction === "resolved" ? stageDocSearch : docSearch;
+
   const { data: allDocs = [] } = useQuery({
-    queryKey: ["portal-docs", "picker", docSearch],
-    queryFn: () => getPortalDocsArticlesApi({ q: docSearch.trim() || undefined }),
-    enabled: !!ticketId && linkingDoc,
+    queryKey: ["portal-docs", "picker", docPickerQuery],
+    queryFn: () => getPortalDocsArticlesApi({ q: docPickerQuery.trim() || undefined }),
+    enabled:
+      !!ticketId &&
+      (linkingDoc || stageAction === "under_review" || stageAction === "resolved"),
     staleTime: 15_000,
   });
 
@@ -193,10 +214,17 @@ export function TicketDetailDrawer({
     setEditing(false);
     setMenuOpen(false);
     setShowContext(false);
-    setShowReads(false);
+    setShowReads(true);
     setStageAction(null);
     setStageNote("");
     setStageReviewerId("");
+    setStageDocIds([]);
+    setStageDocSearch("");
+    setStageLinks([]);
+    setStageFiles([]);
+    setStageDragging(false);
+    setRequestDragging(false);
+    setCommentDragging(false);
     setReviewNote("");
     setEditingResolution(false);
     setResolutionDraft("");
@@ -241,13 +269,30 @@ export function TicketDetailDrawer({
   });
 
   const workflowMut = useMutation({
-    mutationFn: (payload: DevTicketWorkflowPayload) =>
-      applyDevTicketWorkflowActionApi(ticketId!, payload),
-    onSuccess: (_data, payload) => {
+    mutationFn: async (vars: {
+      payload: DevTicketWorkflowPayload;
+      files?: File[];
+    }) => {
+      const updated = await applyDevTicketWorkflowActionApi(ticketId!, vars.payload);
+      const failed: string[] = [];
+      for (const file of vars.files ?? []) {
+        try {
+          await uploadDevTicketAttachmentApi(ticketId!, file, undefined, undefined, true);
+        } catch {
+          failed.push(file.name);
+        }
+      }
+      return { updated, failed };
+    },
+    onSuccess: ({ failed }, { payload }) => {
       invalidateAll();
       setStageAction(null);
       setStageNote("");
       setStageReviewerId("");
+      setStageDocIds([]);
+      setStageDocSearch("");
+      setStageLinks([]);
+      setStageFiles([]);
       const targetStatus =
         payload.action === "move"
           ? payload.target_status
@@ -258,7 +303,13 @@ export function TicketDetailDrawer({
               : payload.action === "review"
                 ? "under_review"
                 : "resolved";
-      toast.success(`Moved to ${TICKET_STATUS_LABEL[targetStatus]}`);
+      if (failed.length > 0) {
+        toast.error(
+          `Moved to ${TICKET_STATUS_LABEL[targetStatus]}, failed uploads: ${failed.join(", ")}`,
+        );
+      } else {
+        toast.success(`Moved to ${TICKET_STATUS_LABEL[targetStatus]}`);
+      }
     },
     onError: (e) => toast.error(ticketErrorDetail(e, "Could not update ticket stage")),
   });
@@ -276,7 +327,7 @@ export function TicketDetailDrawer({
 
   const commentMut = useMutation({
     mutationFn: async () => {
-      const body = commentBody.trim();
+      const body = commentBody.trim() || "Attached files";
       const created = flagClarification
         ? await requestDevTicketClarificationApi(ticketId!, body)
         : await addDevTicketCommentApi(ticketId!, {
@@ -377,6 +428,14 @@ export function TicketDetailDrawer({
     () => (ticket?.attachments ?? []).filter((a) => a.is_resolution),
     [ticket?.attachments],
   );
+  const contextLinks = useMemo(
+    () => (ticket?.links ?? []).filter((l) => !l.is_review),
+    [ticket?.links],
+  );
+  const reviewLinks = useMemo(
+    () => (ticket?.links ?? []).filter((l) => l.is_review),
+    [ticket?.links],
+  );
 
   if (!ticketId) return null;
 
@@ -396,7 +455,7 @@ export function TicketDetailDrawer({
   const openStageAction = (target: TicketStatus) => {
     if (!ticket) return;
     if (target === "under_dev" && ticket.status !== "resolved") {
-      workflowMut.mutate({ action: "move", target_status: "under_dev" });
+      workflowMut.mutate({ payload: { action: "move", target_status: "under_dev" } });
       return;
     }
     setStageAction(target);
@@ -408,6 +467,10 @@ export function TicketDetailDrawer({
         : "");
     setStageReviewerId(defaultReviewer);
     setStageNote("");
+    setStageDocIds(ticket.linked_articles.map((a) => a.id));
+    setStageDocSearch("");
+    setStageLinks([]);
+    setStageFiles([]);
   };
 
   const submitStageAction = () => {
@@ -420,9 +483,19 @@ export function TicketDetailDrawer({
     if (stageAction === "under_review") {
       payload.reviewer_user_id = stageReviewerId;
       payload.note = stageNote.trim();
+      payload.linked_article_ids = stageDocIds;
+      if (stageLinks.length > 0) payload.links = stageLinks;
     }
-    if (stageAction === "resolved") payload.note = stageNote.trim();
-    workflowMut.mutate(payload);
+    if (stageAction === "resolved") {
+      payload.note = stageNote.trim();
+      payload.linked_article_ids = stageDocIds;
+      if (stageLinks.length > 0) payload.links = stageLinks;
+    }
+    workflowMut.mutate({
+      payload,
+      files:
+        stageAction === "under_review" || stageAction === "resolved" ? stageFiles : undefined,
+    });
   };
 
   const cyclePriority = () => {
@@ -730,6 +803,150 @@ export function TicketDetailDrawer({
                   </div>
                 )}
 
+                {(stageAction === "under_review" || stageAction === "resolved") && (
+                  <div className="grid grid-cols-1 gap-4 rounded-[10px] border border-border bg-background/60 p-3 lg:grid-cols-2">
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={SECTION_LABEL_CLASS}>Docs to attach</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            void navigate({
+                              to: "/docs",
+                              search: {
+                                create: "1",
+                                ticketId: ticket.id,
+                                ticketNumber: ticket.ticket_number,
+                              } as never,
+                            });
+                          }}
+                          className="text-xs font-bold text-affair hover:underline dark:text-primary"
+                        >
+                          + New doc
+                        </button>
+                      </div>
+                      <input
+                        value={stageDocSearch}
+                        onChange={(e) => setStageDocSearch(e.target.value)}
+                        placeholder="Search documentation..."
+                        className={cn(INPUT_CLASS, "h-8")}
+                      />
+                      <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+                        {allDocs.length === 0 ? (
+                          <span className="text-xs text-muted-foreground">No docs found.</span>
+                        ) : (
+                          allDocs.map((doc) => {
+                            const selected = stageDocIds.includes(doc.id);
+                            return (
+                              <button
+                                key={doc.id}
+                                type="button"
+                                onClick={() =>
+                                  setStageDocIds((prev) =>
+                                    prev.includes(doc.id)
+                                      ? prev.filter((id) => id !== doc.id)
+                                      : [...prev, doc.id],
+                                  )
+                                }
+                                className={cn(
+                                  "rounded-[10px] border px-2.5 py-1 text-xs font-medium transition-colors",
+                                  selected
+                                    ? "border-primary bg-primary/10 text-primary"
+                                    : "border-border text-foreground hover:border-primary",
+                                )}
+                              >
+                                {doc.title}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-3">
+                      <div className="flex flex-col gap-1.5">
+                        <span className={SECTION_LABEL_CLASS}>Links (demo, PR, staging)</span>
+                        <TicketLinksEditor
+                          links={stageLinks}
+                          editable
+                          defaultExpanded
+                          placeholderUrl="https://loom.com/share/..."
+                          onAdd={(link) => setStageLinks((prev) => [...prev, link])}
+                          onRemove={(idx) =>
+                            setStageLinks((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                        />
+                      </div>
+
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setStageDragging(true);
+                        }}
+                        onDragLeave={(e) => {
+                          if (e.currentTarget === e.target) setStageDragging(false);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setStageDragging(false);
+                          const dropped = extractDroppedFiles(e);
+                          if (dropped.length > 0) {
+                            setStageFiles((prev) => [...prev, ...dropped]);
+                          }
+                        }}
+                        onPaste={(e) => {
+                          const pasted = extractClipboardFiles(e);
+                          if (pasted.length > 0) {
+                            e.preventDefault();
+                            setStageFiles((prev) => [...prev, ...pasted]);
+                            toast.success(`Pasted ${pasted.length} file${pasted.length === 1 ? "" : "s"}`);
+                          }
+                        }}
+                        className={cn(
+                          "flex flex-col gap-2 rounded-[10px] border-2 border-dashed p-2.5 transition-colors",
+                          stageDragging
+                            ? "border-primary bg-primary/5"
+                            : "border-border",
+                        )}
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => stageFileRef.current?.click()}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:border-primary"
+                          >
+                            <Paperclip size={13} />
+                            Attach files{stageFiles.length > 0 ? ` (${stageFiles.length})` : ""}
+                          </button>
+                          <span className="text-[11px] text-muted-foreground">
+                            Drop, paste, or upload
+                          </span>
+                          <input
+                            ref={stageFileRef}
+                            type="file"
+                            multiple
+                            className="hidden"
+                            onChange={(e) => {
+                              const picked = Array.from(e.target.files ?? []);
+                              e.target.value = "";
+                              if (picked.length > 0) {
+                                setStageFiles((prev) => [...prev, ...picked]);
+                              }
+                            }}
+                          />
+                        </div>
+                        <PendingFilesList
+                          files={stageFiles}
+                          onRemove={(idx) =>
+                            setStageFiles((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -838,6 +1055,30 @@ export function TicketDetailDrawer({
                       <p className="whitespace-pre-wrap rounded-[10px] border border-border bg-background/70 px-3 py-2 text-sm text-foreground">
                         {ticket.review_feedback}
                       </p>
+                    )}
+                    {reviewLinks.length > 0 && (
+                      <TicketLinksEditor links={reviewLinks} />
+                    )}
+                    {resolutionAttachments.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        {resolutionAttachments.map((att) => (
+                          <TicketAttachmentItem
+                            key={att.id}
+                            attachment={att}
+                            onDownload={(a) => void handleDownload(a)}
+                            onRemove={
+                              canRemoveAttachment(att)
+                                ? (a) => {
+                                    if (window.confirm(`Remove "${a.file_name}"?`)) {
+                                      deleteAttachmentMut.mutate(a.id);
+                                    }
+                                  }
+                                : undefined
+                            }
+                            removePending={deleteAttachmentMut.isPending}
+                          />
+                        ))}
+                      </div>
                     )}
                     {ticket.can_review && (
                       <div className="flex flex-col gap-2 pt-1">
@@ -972,6 +1213,9 @@ export function TicketDetailDrawer({
                         )}
                       </div>
                     )}
+                    {reviewLinks.length > 0 && (
+                      <TicketLinksEditor links={reviewLinks} />
+                    )}
                     {resolutionAttachments.length > 0 && (
                       <div className="flex flex-col gap-2">
                         {resolutionAttachments.map((att) => (
@@ -1054,13 +1298,81 @@ export function TicketDetailDrawer({
                     </dl>
                   )}
 
-                  {/* 1-click upload */}
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {/* Context Links */}
+                  {(contextLinks.length > 0 || ticket.can_manage || ticket.can_edit) && (
+                    <div className="flex flex-col gap-1.5 pt-1">
+                      <span className={SECTION_LABEL_CLASS}>Links</span>
+                      <TicketLinksEditor
+                        links={contextLinks}
+                        editable={ticket.can_manage || ticket.can_edit}
+                        disabled={patchMut.isPending}
+                        placeholderUrl="https://figma.com/... or https://..."
+                        onAdd={(link) =>
+                          patchMut.mutate({
+                            links: [
+                              ...ticket.links.map((l) => ({
+                                id: l.id,
+                                url: l.url,
+                                label: l.label,
+                                is_review: l.is_review,
+                              })),
+                              { ...link, is_review: false },
+                            ],
+                          })
+                        }
+                        onRemove={(_idx, removed) =>
+                          patchMut.mutate({
+                            links: ticket.links
+                              .filter((l) => l.id !== removed.id)
+                              .map((l) => ({
+                                id: l.id,
+                                url: l.url,
+                                label: l.label,
+                                is_review: l.is_review,
+                              })),
+                          })
+                        }
+                      />
+                    </div>
+                  )}
+
+                  {/* Drop / paste / click upload */}
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setRequestDragging(true);
+                    }}
+                    onDragLeave={(e) => {
+                      if (e.currentTarget === e.target) setRequestDragging(false);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setRequestDragging(false);
+                      const dropped = extractDroppedFiles(e);
+                      if (dropped.length > 0) {
+                        uploadMut.mutate({ files: dropped, isResolution: false });
+                      }
+                    }}
+                    onPaste={(e) => {
+                      const pasted = extractClipboardFiles(e);
+                      if (pasted.length > 0) {
+                        e.preventDefault();
+                        uploadMut.mutate({ files: pasted, isResolution: false });
+                      }
+                    }}
+                    tabIndex={0}
+                    className={cn(
+                      "flex flex-wrap items-center gap-3 rounded-[10px] border-2 border-dashed p-2.5 outline-none transition-colors focus:border-primary",
+                      requestDragging
+                        ? "border-primary bg-primary/5"
+                        : "border-border",
+                    )}
+                  >
                     <button
                       type="button"
                       disabled={uploadMut.isPending}
                       onClick={() => requestFileRef.current?.click()}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-border px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary disabled:opacity-50"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary disabled:opacity-50"
                     >
                       <Paperclip size={13} />
                       {uploadMut.isPending ? "Uploading..." : "Attach files"}
@@ -1072,14 +1384,15 @@ export function TicketDetailDrawer({
                       className="hidden"
                       onChange={(e) => {
                         const files = Array.from(e.target.files ?? []);
+                        e.target.value = "";
                         if (files.length > 0) {
                           uploadMut.mutate({ files, isResolution: false });
                         }
                       }}
                     />
                     <span className="text-xs tabular-nums text-muted-foreground">
-                      {formatBytes(ticket.attachment_used_bytes)} of{" "}
-                      {formatBytes(ticket.attachment_limit_bytes)} used
+                      Drop, paste, or upload · {formatBytes(ticket.attachment_used_bytes)} of{" "}
+                      {formatBytes(ticket.attachment_limit_bytes)}
                     </span>
                   </div>
 
@@ -1188,35 +1501,49 @@ export function TicketDetailDrawer({
                   </div>
 
                   {/* Unified Composer */}
-                  <div className="flex flex-col gap-2.5 rounded-[10px] border-2 border-border bg-[var(--sp-card-bg)] p-3">
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setCommentDragging(true);
+                    }}
+                    onDragLeave={(e) => {
+                      if (e.currentTarget === e.target) setCommentDragging(false);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setCommentDragging(false);
+                      const dropped = extractDroppedFiles(e);
+                      if (dropped.length > 0) {
+                        setCommentFiles((prev) => [...prev, ...dropped]);
+                      }
+                    }}
+                    className={cn(
+                      "flex flex-col gap-2.5 rounded-[10px] border-2 bg-[var(--sp-card-bg)] p-3 transition-colors",
+                      commentDragging ? "border-primary bg-primary/5" : "border-border",
+                    )}
+                  >
                     <textarea
                       rows={3}
                       value={commentBody}
                       onChange={(e) => setCommentBody(e.target.value)}
-                      placeholder="Write an update or ask a question"
+                      onPaste={(e) => {
+                        const pasted = extractClipboardFiles(e);
+                        if (pasted.length > 0) {
+                          e.preventDefault();
+                          setCommentFiles((prev) => [...prev, ...pasted]);
+                          toast.success(`Pasted ${pasted.length} file${pasted.length === 1 ? "" : "s"}`);
+                        }
+                      }}
+                      placeholder="Write an update, ask a question, or paste/drop files"
                       className="w-full resize-none bg-transparent text-sm text-foreground outline-none"
                     />
-                    {commentFiles.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {commentFiles.map((file, idx) => (
-                          <span
-                            key={`${file.name}-${file.lastModified}-${idx}`}
-                            className="inline-flex items-center gap-1.5 rounded-[10px] border border-border px-2 py-0.5 text-xs text-muted-foreground"
-                          >
-                            {file.name} ({formatBytes(file.size)})
-                            <button
-                              type="button"
-                              aria-label={`Remove ${file.name}`}
-                              onClick={() =>
-                                setCommentFiles((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                            >
-                              <X size={12} />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    <PendingFilesList
+                      files={commentFiles}
+                      disabled={commentMut.isPending}
+                      onRemove={(idx) =>
+                        setCommentFiles((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                    />
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
                       <div className="flex flex-wrap items-center gap-2">
                         {ticket.can_comment_internal && !flagClarification && (
@@ -1265,9 +1592,15 @@ export function TicketDetailDrawer({
                         <button
                           type="button"
                           onClick={() => commentFileRef.current?.click()}
-                          className="inline-flex h-8 items-center gap-1 rounded-[10px] border border-border px-2.5 text-xs font-medium text-muted-foreground hover:border-primary hover:text-foreground"
+                          className={cn(
+                            "inline-flex h-8 items-center gap-1 rounded-[10px] border px-2.5 text-xs font-medium transition-colors",
+                            commentFiles.length > 0
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "border-border text-muted-foreground hover:border-primary hover:text-foreground",
+                          )}
                         >
-                          <Paperclip size={13} /> Attach
+                          <Paperclip size={13} />
+                          Attach{commentFiles.length > 0 ? ` (${commentFiles.length})` : ""}
                         </button>
                         <input
                           ref={commentFileRef}
@@ -1275,17 +1608,20 @@ export function TicketDetailDrawer({
                           multiple
                           className="hidden"
                           onChange={(e) => {
-                            setCommentFiles((prev) => [
-                              ...prev,
-                              ...Array.from(e.target.files ?? []),
-                            ]);
+                            const picked = Array.from(e.target.files ?? []);
                             e.target.value = "";
+                            if (picked.length > 0) {
+                              setCommentFiles((prev) => [...prev, ...picked]);
+                            }
                           }}
                         />
                       </div>
                       <button
                         type="button"
-                        disabled={commentMut.isPending || !commentBody.trim()}
+                        disabled={
+                          commentMut.isPending ||
+                          (!commentBody.trim() && commentFiles.length === 0)
+                        }
                         onClick={() => commentMut.mutate()}
                         className="inline-flex h-8 items-center gap-1.5 rounded-[10px] bg-primary px-3.5 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
                       >
@@ -1640,35 +1976,61 @@ export function TicketDetailDrawer({
                   </div>
                 )}
 
-                {/* Read Receipts (collapsible) */}
-                {ticket.reads.length > 0 &&
-                  (ticket.status === "under_review" || ticket.status === "resolved") && (
-                    <div className="flex flex-col gap-2 border-t border-border pt-4">
-                      <button
-                        type="button"
-                        onClick={() => setShowReads((v) => !v)}
-                        className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground"
-                      >
-                        <span>Read Receipts ({ticket.reads.length})</span>
-                        {showReads ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                      </button>
-                      {showReads && (
-                        <ul className="flex flex-col gap-1.5 text-xs">
-                          {ticket.reads.map((r) => (
-                            <li
-                              key={r.user_id}
-                              className="flex items-center justify-between gap-2 text-foreground"
+                {/* Seen By / Opened Tracking (all statuses, dev + admin) */}
+                {ticket.can_manage && (
+                  <div className="flex flex-col gap-2 border-t border-border pt-4">
+                    <button
+                      type="button"
+                      onClick={() => setShowReads((v) => !v)}
+                      className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Eye size={13} /> Seen By ({ticket.reads.length})
+                      </span>
+                      {showReads ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                    </button>
+                    {showReads && (
+                      <div className="flex flex-col gap-2 text-xs">
+                        {ticket.status === "under_review" && ticket.reviewer_user_id && (() => {
+                          const reviewerRead = ticket.reads.find(
+                            (r) => r.user_id === ticket.reviewer_user_id,
+                          );
+                          return (
+                            <p
+                              className={cn(
+                                "rounded-[10px] border px-2.5 py-1.5 text-xs",
+                                reviewerRead
+                                  ? "border-green-600/40 bg-green-600/5 text-green-700 dark:text-green-400"
+                                  : "border-border text-muted-foreground",
+                              )}
                             >
-                              <span>{r.full_name}</span>
-                              <span className="tabular-nums text-muted-foreground">
-                                {formatTicketDateTime(r.last_read_at)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
+                              {reviewerRead
+                                ? `Reviewer opened ${formatTicketDateTime(reviewerRead.last_read_at)}`
+                                : `${ticket.reviewer_name ?? "Reviewer"} has not opened this yet`}
+                            </p>
+                          );
+                        })()}
+                        {ticket.reads.length === 0 ? (
+                          <p className="text-muted-foreground">No one else has opened this yet.</p>
+                        ) : (
+                          <ul className="flex flex-col gap-1.5">
+                            {ticket.reads.map((r) => (
+                              <li
+                                key={r.user_id}
+                                className="flex items-center justify-between gap-2 text-foreground"
+                              >
+                                <span className="min-w-0 break-words">{r.full_name}</span>
+                                <span className="shrink-0 tabular-nums text-muted-foreground">
+                                  {formatTicketDateTime(r.last_read_at)}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </aside>
             </div>
           </>

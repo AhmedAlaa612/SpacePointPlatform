@@ -52,6 +52,12 @@ import {
 } from "@/components/dev/ticketUtils";
 import { TicketEditForm } from "@/components/dev/TicketEditForm";
 import { TicketAttachmentItem } from "@/components/dev/TicketAttachmentItem";
+import {
+  extractClipboardFiles,
+  extractDroppedFiles,
+} from "@/components/dev/fileInputUtils";
+import { PendingFilesList } from "@/components/dev/PendingFilesList";
+import { TicketLinksEditor } from "@/components/dev/TicketLinksEditor";
 
 const SECTION_LABEL_CLASS =
   "text-xs font-bold uppercase tracking-wider text-muted-foreground";
@@ -75,6 +81,8 @@ export function ReporterTicketDetailDrawer({
   const toast = useToast();
   const [reply, setReply] = useState("");
   const [replyFiles, setReplyFiles] = useState<File[]>([]);
+  const [requestDragging, setRequestDragging] = useState(false);
+  const [replyDragging, setReplyDragging] = useState(false);
   const [reviewNote, setReviewNote] = useState("");
   const [editing, setEditing] = useState(false);
   const replyFileRef = useRef<HTMLInputElement>(null);
@@ -146,7 +154,7 @@ export function ReporterTicketDetailDrawer({
   const commentMut = useMutation({
     mutationFn: async () => {
       const created = await addDevTicketCommentApi(ticketId!, {
-        body: reply.trim(),
+        body: reply.trim() || "Attached files",
         is_internal: false,
       });
       const failed: string[] = [];
@@ -238,6 +246,14 @@ export function ReporterTicketDetailDrawer({
   const resolutionAttachments = useMemo(
     () => (ticket?.attachments ?? []).filter((a) => a.is_resolution),
     [ticket?.attachments],
+  );
+  const contextLinks = useMemo(
+    () => (ticket?.links ?? []).filter((l) => !l.is_review),
+    [ticket?.links],
+  );
+  const reviewLinks = useMemo(
+    () => (ticket?.links ?? []).filter((l) => l.is_review),
+    [ticket?.links],
   );
 
   if (!ticketId) return null;
@@ -456,6 +472,20 @@ export function ReporterTicketDetailDrawer({
                         {ticket.review_feedback}
                       </p>
                     )}
+                    {reviewLinks.length > 0 && (
+                      <TicketLinksEditor links={reviewLinks} />
+                    )}
+                    {resolutionAttachments.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        {resolutionAttachments.map((att) => (
+                          <TicketAttachmentItem
+                            key={att.id}
+                            attachment={att}
+                            onDownload={(a) => void handleDownload(a)}
+                          />
+                        ))}
+                      </div>
+                    )}
                     {ticket.can_review && (
                       <div className="flex flex-col gap-2 pt-1">
                         <textarea
@@ -513,6 +543,9 @@ export function ReporterTicketDetailDrawer({
                     <p className="whitespace-pre-wrap text-sm text-foreground">
                       {ticket.resolution_message || "Resolved."}
                     </p>
+                    {reviewLinks.length > 0 && (
+                      <TicketLinksEditor links={reviewLinks} />
+                    )}
                     {resolutionAttachments.length > 0 && (
                       <div className="flex flex-col gap-2">
                         {resolutionAttachments.map((att) => (
@@ -543,13 +576,78 @@ export function ReporterTicketDetailDrawer({
                     </p>
                   )}
 
+                  {(contextLinks.length > 0 || ticket.can_edit) && (
+                    <div className="flex flex-col gap-1.5 pt-1">
+                      <span className={SECTION_LABEL_CLASS}>Links</span>
+                      <TicketLinksEditor
+                        links={contextLinks}
+                        editable={ticket.can_edit}
+                        disabled={editMut.isPending}
+                        placeholderUrl="https://figma.com/... or https://..."
+                        onAdd={(link) =>
+                          editMut.mutate({
+                            links: [
+                              ...ticket.links
+                                .filter((l) => !l.is_review)
+                                .map((l) => ({
+                                  id: l.id,
+                                  url: l.url,
+                                  label: l.label,
+                                  is_review: false,
+                                })),
+                              { ...link, is_review: false },
+                            ],
+                          })
+                        }
+                        onRemove={(_idx, removed) =>
+                          editMut.mutate({
+                            links: ticket.links
+                              .filter((l) => !l.is_review && l.id !== removed.id)
+                              .map((l) => ({
+                                id: l.id,
+                                url: l.url,
+                                label: l.label,
+                                is_review: false,
+                              })),
+                          })
+                        }
+                      />
+                    </div>
+                  )}
+
                   {canComment && (
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setRequestDragging(true);
+                      }}
+                      onDragLeave={(e) => {
+                        if (e.currentTarget === e.target) setRequestDragging(false);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setRequestDragging(false);
+                        const dropped = extractDroppedFiles(e);
+                        if (dropped.length > 0) uploadMut.mutate(dropped);
+                      }}
+                      onPaste={(e) => {
+                        const pasted = extractClipboardFiles(e);
+                        if (pasted.length > 0) {
+                          e.preventDefault();
+                          uploadMut.mutate(pasted);
+                        }
+                      }}
+                      tabIndex={0}
+                      className={cn(
+                        "flex flex-wrap items-center gap-3 rounded-[10px] border-2 border-dashed p-2.5 outline-none transition-colors focus:border-primary",
+                        requestDragging ? "border-primary bg-primary/5" : "border-border",
+                      )}
+                    >
                       <button
                         type="button"
                         disabled={uploadMut.isPending}
                         onClick={() => uploadRef.current?.click()}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-border px-2.5 text-xs font-medium text-foreground hover:border-primary disabled:opacity-50"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:border-primary disabled:opacity-50"
                       >
                         <Paperclip size={13} />
                         {uploadMut.isPending ? "Uploading..." : "Attach files"}
@@ -561,12 +659,13 @@ export function ReporterTicketDetailDrawer({
                         className="hidden"
                         onChange={(e) => {
                           const files = Array.from(e.target.files ?? []);
+                          e.target.value = "";
                           if (files.length > 0) uploadMut.mutate(files);
                         }}
                       />
                       <span className="text-xs tabular-nums text-muted-foreground">
-                        {formatBytes(ticket.attachment_used_bytes)} of{" "}
-                        {formatBytes(ticket.attachment_limit_bytes)} used
+                        Drop, paste, or upload · {formatBytes(ticket.attachment_used_bytes)} of{" "}
+                        {formatBytes(ticket.attachment_limit_bytes)}
                       </span>
                     </div>
                   )}
@@ -660,43 +759,63 @@ export function ReporterTicketDetailDrawer({
                   </div>
 
                   {canComment && (
-                    <div className="flex flex-col gap-2.5 rounded-[10px] border-2 border-border bg-[var(--sp-card-bg)] p-3">
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setReplyDragging(true);
+                      }}
+                      onDragLeave={(e) => {
+                        if (e.currentTarget === e.target) setReplyDragging(false);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setReplyDragging(false);
+                        const dropped = extractDroppedFiles(e);
+                        if (dropped.length > 0) {
+                          setReplyFiles((prev) => [...prev, ...dropped]);
+                        }
+                      }}
+                      className={cn(
+                        "flex flex-col gap-2.5 rounded-[10px] border-2 bg-[var(--sp-card-bg)] p-3 transition-colors",
+                        replyDragging ? "border-primary bg-primary/5" : "border-border",
+                      )}
+                    >
                       <textarea
                         rows={3}
                         value={reply}
                         onChange={(e) => setReply(e.target.value)}
-                        placeholder="Write a reply"
+                        onPaste={(e) => {
+                          const pasted = extractClipboardFiles(e);
+                          if (pasted.length > 0) {
+                            e.preventDefault();
+                            setReplyFiles((prev) => [...prev, ...pasted]);
+                            toast.success(`Pasted ${pasted.length} file${pasted.length === 1 ? "" : "s"}`);
+                          }
+                        }}
+                        placeholder="Write a reply or paste/drop files"
                         className="w-full resize-none bg-transparent text-sm text-foreground outline-none"
                       />
-                      {replyFiles.length > 0 && (
-                        <div className="flex flex-wrap gap-2">
-                          {replyFiles.map((file, idx) => (
-                            <span
-                              key={`${file.name}-${file.lastModified}-${idx}`}
-                              className="inline-flex items-center gap-1.5 rounded-[10px] border border-border px-2 py-0.5 text-xs text-muted-foreground"
-                            >
-                              {file.name} ({formatBytes(file.size)})
-                              <button
-                                type="button"
-                                aria-label={`Remove ${file.name}`}
-                                onClick={() =>
-                                  setReplyFiles((prev) => prev.filter((_, i) => i !== idx))
-                                }
-                              >
-                                <X size={12} />
-                              </button>
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                      <PendingFilesList
+                        files={replyFiles}
+                        disabled={commentMut.isPending}
+                        onRemove={(idx) =>
+                          setReplyFiles((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                      />
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => replyFileRef.current?.click()}
-                            className="inline-flex h-8 items-center gap-1 rounded-[10px] border border-border px-2.5 text-xs font-medium text-muted-foreground hover:border-primary hover:text-foreground"
+                            className={cn(
+                              "inline-flex h-8 items-center gap-1 rounded-[10px] border px-2.5 text-xs font-medium transition-colors",
+                              replyFiles.length > 0
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border text-muted-foreground hover:border-primary hover:text-foreground",
+                            )}
                           >
-                            <Paperclip size={13} /> Attach
+                            <Paperclip size={13} />
+                            Attach{replyFiles.length > 0 ? ` (${replyFiles.length})` : ""}
                           </button>
                           <input
                             ref={replyFileRef}
@@ -704,17 +823,20 @@ export function ReporterTicketDetailDrawer({
                             multiple
                             className="hidden"
                             onChange={(e) => {
-                              setReplyFiles((prev) => [
-                                ...prev,
-                                ...Array.from(e.target.files ?? []),
-                              ]);
+                              const picked = Array.from(e.target.files ?? []);
                               e.target.value = "";
+                              if (picked.length > 0) {
+                                setReplyFiles((prev) => [...prev, ...picked]);
+                              }
                             }}
                           />
                         </div>
                         <button
                           type="button"
-                          disabled={commentMut.isPending || !reply.trim()}
+                          disabled={
+                            commentMut.isPending ||
+                            (!reply.trim() && replyFiles.length === 0)
+                          }
                           onClick={() => commentMut.mutate()}
                           className="inline-flex h-8 items-center gap-1.5 rounded-[10px] bg-primary px-3.5 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
                         >

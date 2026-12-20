@@ -7,8 +7,10 @@ DEV-0001 numbering, queue positioning and async notification dispatch.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select, true
@@ -50,6 +52,97 @@ def normalize_labels(raw) -> list[str]:
         if cleaned and cleaned not in out:
             out.append(cleaned)
     return out[:20]
+
+
+def normalize_ticket_links(
+    raw_links,
+    *,
+    actor_id: uuid.UUID,
+    actor_name: str,
+    existing_links: list[dict] | None = None,
+    force_review: bool = False,
+    allow_review_flag: bool = True,
+) -> list[dict]:
+    existing_by_id = {
+        str(item["id"]): item
+        for item in (existing_links or [])
+        if isinstance(item, dict) and item.get("id")
+    }
+    now_iso = now_utc().isoformat()
+    out: list[dict] = []
+    seen: set[tuple[str, bool]] = set()
+    for item in raw_links or []:
+        if isinstance(item, dict):
+            raw_id = item.get("id")
+            raw_url = item.get("url")
+            raw_label = item.get("label")
+            raw_is_review = bool(item.get("is_review", False))
+        else:
+            raw_id = getattr(item, "id", None)
+            raw_url = getattr(item, "url", None)
+            raw_label = getattr(item, "label", None)
+            raw_is_review = bool(getattr(item, "is_review", False))
+
+        url = (raw_url or "").strip()
+        if not url:
+            continue
+        if "://" not in url:
+            scheme_match = re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$", url)
+            if scheme_match and not re.match(r"^\d+(/|$)", scheme_match.group(2)):
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    detail="Links must use a valid http:// or https:// URL",
+                )
+            url = f"https://{url}"
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail="Links must use a valid http:// or https:// URL",
+            )
+        url = url[:2000]
+
+        prev = existing_by_id.get(str(raw_id)) if raw_id else None
+        is_review = (
+            True
+            if force_review
+            else (
+                bool(prev.get("is_review", False))
+                if (prev is not None and not allow_review_flag)
+                else (raw_is_review if allow_review_flag else False)
+            )
+        )
+        key = (url, is_review)
+        if key in seen:
+            continue
+        seen.add(key)
+
+        label = (raw_label or "").strip()[:120] or None
+        if prev is not None:
+            out.append(
+                {
+                    "id": str(prev["id"]),
+                    "url": url,
+                    "label": label,
+                    "is_review": is_review,
+                    "added_by_user_id": prev.get("added_by_user_id") or str(actor_id),
+                    "added_by_name": prev.get("added_by_name") or actor_name,
+                    "created_at": prev.get("created_at") or now_iso,
+                }
+            )
+        else:
+            out.append(
+                {
+                    "id": str(uuid.uuid4()),
+                    "url": url,
+                    "label": label,
+                    "is_review": is_review,
+                    "added_by_user_id": str(actor_id),
+                    "added_by_name": actor_name,
+                    "created_at": now_iso,
+                }
+            )
+    return out[:30]
 
 
 def roles_of(user: User) -> set[str]:

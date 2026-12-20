@@ -72,6 +72,23 @@ class ReadReceiptOut(BaseModel):
     last_read_at: datetime
 
 
+class TicketLinkIn(BaseModel):
+    id: Optional[str] = Field(default=None, max_length=64)
+    url: str = Field(min_length=3, max_length=2000)
+    label: Optional[str] = Field(default=None, max_length=120)
+    is_review: bool = False
+
+
+class TicketLinkOut(BaseModel):
+    id: str
+    url: str
+    label: Optional[str] = None
+    is_review: bool = False
+    added_by_user_id: Optional[uuid.UUID] = None
+    added_by_name: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
 class TimeEntryIn(BaseModel):
     category_label: str = Field(min_length=1, max_length=40)
     minutes: int = Field(gt=0, le=100_000)
@@ -110,6 +127,7 @@ class DevTicketCreate(BaseModel):
     needed_by_date: Optional[date] = None
     context_meta: Optional[dict[str, Any]] = None
     labels: Optional[list[str]] = None
+    links: Optional[list[TicketLinkIn]] = None
     assignee_ids: Optional[list[uuid.UUID]] = None
 
 
@@ -120,6 +138,7 @@ class DevTicketUpdate(BaseModel):
     description: Optional[str] = None
     resolution_message: Optional[str] = Field(default=None, min_length=1, max_length=5000)
     labels: Optional[list[str]] = None
+    links: Optional[list[TicketLinkIn]] = None
     visibility: Optional[TicketVisibility] = None
     needed_by_date: Optional[date] = None
     expected_date: Optional[date] = None
@@ -144,6 +163,8 @@ class DevTicketWorkflowIn(BaseModel):
     priority: Optional[TicketPriority] = None
     reviewer_user_id: Optional[uuid.UUID] = None
     note: str = Field(default="", max_length=5000)
+    linked_article_ids: Optional[list[uuid.UUID]] = None
+    links: Optional[list[TicketLinkIn]] = None
 
 
 class ClarificationRequestIn(BaseModel):
@@ -184,6 +205,7 @@ class TicketCardOut(BaseModel):
     assignees: list[AssigneeOut] = Field(default_factory=list)
     comment_count: int = 0
     attachment_count: int = 0
+    link_count: int = 0
     doc_link_count: int = 0
     unread_comment_count: int = 0
     linked_articles: list[ArticleBrief] = Field(default_factory=list)
@@ -208,6 +230,7 @@ class TicketDetailOut(TicketCardOut):
     updated_at: datetime
     comments: list[CommentOut] = Field(default_factory=list)
     attachments: list[AttachmentOut] = Field(default_factory=list)
+    links: list[TicketLinkOut] = Field(default_factory=list)
     reads: list[ReadReceiptOut] = Field(default_factory=list)
     time_entries: list[TimeEntryOut] = Field(default_factory=list)
     total_logged_minutes: int = 0

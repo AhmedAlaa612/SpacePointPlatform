@@ -14,10 +14,17 @@ import {
   TICKET_PRIORITY_ORDER,
   TICKET_TYPE_LABEL,
   type DevTicketDetail,
+  type DevTicketLinkInput,
   type TicketPriority,
   type TicketType,
 } from "@/types/devTickets";
 import { formatBytes, ticketErrorDetail } from "@/components/dev/ticketUtils";
+import {
+  extractClipboardFiles,
+  extractDroppedFiles,
+} from "@/components/dev/fileInputUtils";
+import { PendingFilesList } from "@/components/dev/PendingFilesList";
+import { TicketLinksEditor } from "@/components/dev/TicketLinksEditor";
 
 const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 
@@ -58,6 +65,8 @@ export function CreateTicketModal({
   const [neededBy, setNeededBy] = useState("");
   const [priority, setPriority] = useState<TicketPriority>("medium");
   const [files, setFiles] = useState<File[]>([]);
+  const [links, setLinks] = useState<DevTicketLinkInput[]>([]);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -77,6 +86,8 @@ export function CreateTicketModal({
     setNeededBy("");
     setPriority("medium");
     setFiles([]);
+    setLinks([]);
+    setDragging(false);
     setError(null);
   }, [open, defaultType, allowedTypes]);
 
@@ -105,6 +116,7 @@ export function CreateTicketModal({
         visibility: "general",
         reporter_role: reporterRole,
         needed_by_date: neededBy || null,
+        links: links.length > 0 ? links : undefined,
         context_meta: captureContext(activeRole),
       });
       const failedFiles: string[] = [];
@@ -134,20 +146,36 @@ export function CreateTicketModal({
 
   if (!open) return null;
 
+  const appendFiles = (incoming: File[], notifyPaste = false) => {
+    if (incoming.length === 0) return;
+    setError(null);
+    setFiles((prev) => {
+      const next = [...prev];
+      let total = prev.reduce((sum, file) => sum + file.size, 0);
+      let added = 0;
+      for (const f of incoming) {
+        if (total + f.size > MAX_ATTACHMENT_BYTES) {
+          setError(
+            `Attachments exceed the 100 MB per-ticket limit (${formatBytes(total)} already selected).`,
+          );
+          break;
+        }
+        total += f.size;
+        next.push(f);
+        added += 1;
+      }
+      if (notifyPaste && added > 0) {
+        toast.success(`Pasted ${added} file${added === 1 ? "" : "s"}`);
+      }
+      return next;
+    });
+  };
+
   const handleFiles = (picked: FileList | null) => {
     if (!picked || picked.length === 0) return;
-    const next = [...files];
-    let total = files.reduce((sum, file) => sum + file.size, 0);
-    for (const f of Array.from(picked)) {
-      if (total + f.size > MAX_ATTACHMENT_BYTES) {
-        setError(`Attachments exceed the 100 MB per-ticket limit (${formatBytes(total)} already selected).`);
-        break;
-      }
-      total += f.size;
-      next.push(f);
-    }
-    setFiles(next);
+    const list = Array.from(picked);
     if (fileInputRef.current) fileInputRef.current.value = "";
+    appendFiles(list);
   };
 
   const submit = () => {
@@ -177,7 +205,16 @@ export function CreateTicketModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[90dvh] w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-[10px] border border-border bg-[var(--sp-card-bg)] p-5 text-foreground shadow-2xl">
+      <div
+        onPaste={(e) => {
+          const pasted = extractClipboardFiles(e);
+          if (pasted.length > 0) {
+            e.preventDefault();
+            appendFiles(pasted, true);
+          }
+        }}
+        className="flex max-h-[90dvh] w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-[10px] border border-border bg-[var(--sp-card-bg)] p-5 text-foreground shadow-2xl"
+      >
         <div className="flex items-center justify-between">
           <h2 className="font-display text-lg font-semibold">
             {type === "feature" ? "Request a Feature" : type === "task" ? "New Task" : "Report a Problem"}
@@ -273,53 +310,69 @@ export function CreateTicketModal({
         </div>
 
         <div>
-          <label className={LABEL_CLASS}>Attachments</label>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-border px-3 text-xs font-medium text-foreground transition-colors hover:border-primary"
-            >
-              <Paperclip size={14} />
-              Add files
-            </button>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {files.length > 0
-                ? `${files.length} file${files.length === 1 ? "" : "s"} (${formatBytes(
-                    files.reduce((sum, file) => sum + file.size, 0),
-                  )} of 100 MB)`
-                : "Up to 100 MB per ticket"}
-            </span>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => handleFiles(e.target.files)}
+          <label className={LABEL_CLASS}>Context links</label>
+          <div className="mt-1">
+            <TicketLinksEditor
+              links={links}
+              editable
+              placeholderUrl="https://figma.com/... or https://..."
+              onAdd={(link) => setLinks((prev) => [...prev, link])}
+              onRemove={(idx) => setLinks((prev) => prev.filter((_, i) => i !== idx))}
             />
           </div>
-          {files.length > 0 && (
-            <ul className="mt-2 space-y-1">
-              {files.map((file, idx) => (
-                <li
-                  key={`${file.name}-${idx}`}
-                  className="flex items-center justify-between gap-2 rounded-[10px] border border-border px-2.5 py-1.5 text-xs"
-                >
-                  <span className="text-foreground">
-                    {file.name} <span className="text-muted-foreground tabular-nums">({formatBytes(file.size)})</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
-                    className="text-muted-foreground transition-colors hover:text-destructive"
-                    aria-label={`Remove ${file.name}`}
-                  >
-                    <X size={13} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+        </div>
+
+        <div>
+          <label className={LABEL_CLASS}>Attachments</label>
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={(e) => {
+              if (e.currentTarget === e.target) setDragging(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              appendFiles(extractDroppedFiles(e));
+            }}
+            className={cn(
+              "mt-1 flex flex-col gap-2 rounded-[10px] border-2 border-dashed p-3 transition-colors",
+              dragging
+                ? "border-primary bg-primary/5"
+                : "border-border bg-background/50",
+            )}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:border-primary"
+              >
+                <Paperclip size={14} />
+                Add files
+              </button>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {files.length > 0
+                  ? `${files.length} file${files.length === 1 ? "" : "s"} (${formatBytes(
+                      files.reduce((sum, file) => sum + file.size, 0),
+                    )} of 100 MB)`
+                  : "Drop, paste, or upload (up to 100 MB)"}
+              </span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => handleFiles(e.target.files)}
+              />
+            </div>
+            <PendingFilesList
+              files={files}
+              onRemove={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+            />
+          </div>
         </div>
 
         {error && (

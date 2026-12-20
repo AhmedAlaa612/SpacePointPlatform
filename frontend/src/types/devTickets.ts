@@ -94,6 +94,23 @@ export interface DevReadReceipt {
   last_read_at: string;
 }
 
+export interface DevTicketLink {
+  id: string;
+  url: string;
+  label: string | null;
+  is_review: boolean;
+  added_by_user_id: string | null;
+  added_by_name: string | null;
+  created_at: string | null;
+}
+
+export interface DevTicketLinkInput {
+  id?: string;
+  url: string;
+  label?: string | null;
+  is_review?: boolean;
+}
+
 export interface DevTimeEntry {
   id: string;
   category_label: string;
@@ -131,6 +148,7 @@ export interface DevTicketCard {
   assignees: DevAssignee[];
   comment_count: number;
   attachment_count: number;
+  link_count: number;
   doc_link_count: number;
   unread_comment_count: number;
   linked_articles: DevArticleBrief[];
@@ -155,6 +173,7 @@ export interface DevTicketDetail extends DevTicketCard {
   updated_at: string;
   comments: DevComment[];
   attachments: DevAttachment[];
+  links: DevTicketLink[];
   reads: DevReadReceipt[];
   time_entries: DevTimeEntry[];
   total_logged_minutes: number;
@@ -263,6 +282,7 @@ export interface DevTicketCreatePayload {
   needed_by_date?: string | null;
   context_meta?: Record<string, unknown> | null;
   labels?: string[] | null;
+  links?: DevTicketLinkInput[] | null;
   assignee_ids?: string[] | null;
 }
 
@@ -273,6 +293,7 @@ export interface DevTicketUpdatePayload {
   description?: string;
   resolution_message?: string;
   labels?: string[];
+  links?: DevTicketLinkInput[];
   visibility?: TicketVisibility;
   needed_by_date?: string | null;
   expected_date?: string | null;
@@ -288,8 +309,21 @@ export type DevTicketWorkflowPayload =
       priority?: TicketPriority;
       reviewer_user_id?: string;
       note?: string;
+      linked_article_ids?: string[];
+      links?: DevTicketLinkInput[];
     }
   | { action: "queue"; priority: TicketPriority }
   | { action: "start" }
-  | { action: "review"; reviewer_user_id: string; note: string }
-  | { action: "resolve"; note: string };
+  | {
+      action: "review";
+      reviewer_user_id: string;
+      note: string;
+      linked_article_ids?: string[];
+      links?: DevTicketLinkInput[];
+    }
+  | {
+      action: "resolve";
+      note: string;
+      linked_article_ids?: string[];
+      links?: DevTicketLinkInput[];
+    };

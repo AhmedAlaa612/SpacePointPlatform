@@ -33,6 +33,7 @@ from app.schemas.dev_tickets import (
     ReviewDecisionIn,
     TicketCardOut,
     TicketDetailOut,
+    TicketLinkOut,
     TimeEntryIn,
     TimeEntryOut,
 )
@@ -55,6 +56,7 @@ from app.services.dev_tickets.common import (
     next_queue_position,
     next_ticket_number,
     normalize_labels,
+    normalize_ticket_links,
     now_utc,
     resolve_reporter_role,
     validate_internal_users,
@@ -211,6 +213,7 @@ async def hydrate_cards(
                 assignees=assignee_map.get(t.id, []),
                 comment_count=comment_counts.get(t.id, 0),
                 attachment_count=att_counts.get(t.id, 0),
+                link_count=len(t.links or []),
                 doc_link_count=len(article_map.get(t.id, [])),
                 unread_comment_count=unread_map.get(t.id, 0),
                 linked_articles=article_map.get(t.id, []),
@@ -313,7 +316,7 @@ async def serialize_detail(
     ]
 
     reads: list[ReadReceiptOut] = []
-    if include_internal and ticket.status in ("under_review", "resolved"):
+    if include_internal:
         read_rows = (
             await db.execute(
                 select(DevTicketRead.user_id, User.full_name, DevTicketRead.last_read_at)
@@ -355,6 +358,27 @@ async def serialize_detail(
         or (is_operations(viewer) and ticket.visibility == "general")
     )
 
+    links_out: list[TicketLinkOut] = []
+    for raw_link in ticket.links or []:
+        if not isinstance(raw_link, dict) or not raw_link.get("url"):
+            continue
+        raw_added_by = raw_link.get("added_by_user_id")
+        try:
+            added_by_uuid = uuid.UUID(str(raw_added_by)) if raw_added_by else None
+        except ValueError:
+            added_by_uuid = None
+        links_out.append(
+            TicketLinkOut(
+                id=str(raw_link.get("id") or uuid.uuid4()),
+                url=str(raw_link["url"]),
+                label=raw_link.get("label"),
+                is_review=bool(raw_link.get("is_review", False)),
+                added_by_user_id=added_by_uuid,
+                added_by_name=raw_link.get("added_by_name"),
+                created_at=raw_link.get("created_at"),
+            )
+        )
+
     used_bytes = sum(int(a.size_bytes) for a in visible_attachments)
     card_data = card.model_dump()
     card_data["attachment_used_bytes"] = used_bytes
@@ -378,6 +402,7 @@ async def serialize_detail(
         updated_at=ticket.updated_at,
         comments=comments,
         attachments=flat_attachments,
+        links=links_out,
         reads=reads,
         time_entries=time_entries,
         total_logged_minutes=total_logged_minutes,
@@ -447,6 +472,16 @@ async def create_ticket(
         title=payload.title.strip(),
         description=payload.description.strip(),
         labels=normalize_labels(payload.labels) if payload.labels is not None else [],
+        links=(
+            normalize_ticket_links(
+                payload.links,
+                actor_id=actor.id,
+                actor_name=actor.full_name,
+                allow_review_flag=internal_actor,
+            )
+            if payload.links is not None
+            else []
+        ),
         queue_position=None,
         needed_by_date=payload.needed_by_date,
         expected_date=None,
@@ -558,11 +593,11 @@ async def update_ticket(
             detail="Only the reporter, developers, or admins can edit this ticket",
         )
     if not is_dev_or_admin(actor):
-        restricted_fields = set(values) - {"title", "description", "needed_by_date"}
+        restricted_fields = set(values) - {"title", "description", "needed_by_date", "links"}
         if restricted_fields:
             raise HTTPException(
                 status.HTTP_403_FORBIDDEN,
-                detail="Reporters may only edit the title, description, and needed-by date",
+                detail="Reporters may only edit the title, description, needed-by date, and links",
             )
     if "visibility" in values and not is_admin(actor):
         raise HTTPException(
@@ -611,6 +646,26 @@ async def update_ticket(
         ticket.priority = values["priority"]
     if "labels" in values and values["labels"] is not None:
         ticket.labels = normalize_labels(values["labels"])
+    if "links" in values and values["links"] is not None:
+        internal_actor = is_dev_or_admin(actor)
+        existing_links = list(ticket.links or [])
+        normalized = normalize_ticket_links(
+            values["links"],
+            actor_id=actor.id,
+            actor_name=actor.full_name,
+            existing_links=existing_links,
+            allow_review_flag=internal_actor,
+        )
+        if not internal_actor:
+            # Preserve existing review links that reporters cannot edit or remove.
+            existing_review = [
+                item for item in existing_links if isinstance(item, dict) and item.get("is_review")
+            ]
+            seen_ids = {item["id"] for item in normalized}
+            normalized.extend(
+                item for item in existing_review if str(item.get("id")) not in seen_ids
+            )
+        ticket.links = normalized[:30]
     if "needed_by_date" in values:
         ticket.needed_by_date = values["needed_by_date"]
     if "expected_date" in values:
@@ -759,6 +814,36 @@ async def apply_workflow_action(
 
     now = now_utc()
     notifications: list[tuple[str, list[uuid.UUID], dict]] = []
+
+    if payload.linked_article_ids is not None:
+        await _sync_linked_articles(db, ticket, payload.linked_article_ids, actor)
+
+    if payload.links:
+        is_review_transition = (
+            payload.target_status in ("under_review", "resolved")
+            or payload.action in ("review", "resolve")
+        )
+        existing_links = list(ticket.links or [])
+        new_links = normalize_ticket_links(
+            payload.links,
+            actor_id=actor.id,
+            actor_name=actor.full_name,
+            existing_links=existing_links,
+            force_review=is_review_transition,
+            allow_review_flag=True,
+        )
+        merged = list(existing_links)
+        seen_keys = {
+            (str(item.get("url")), bool(item.get("is_review", False)))
+            for item in merged
+            if isinstance(item, dict)
+        }
+        for item in new_links:
+            key = (item["url"], bool(item.get("is_review", False)))
+            if key not in seen_keys:
+                seen_keys.add(key)
+                merged.append(item)
+        ticket.links = merged[:30]
 
     if payload.action == "move":
         target_status = payload.target_status

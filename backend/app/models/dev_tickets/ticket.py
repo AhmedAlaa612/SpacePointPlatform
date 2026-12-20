@@ -75,6 +75,7 @@ class DevTicket(Base):
     title = Column(String(200), nullable=False)
     description = Column(Text, nullable=False)
     labels = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    links = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
     queue_position = Column(Integer, nullable=True, index=True)
     needed_by_date = Column(Date, nullable=True)
     expected_date = Column(Date, nullable=True)

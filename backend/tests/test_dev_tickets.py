@@ -1141,3 +1141,102 @@ async def test_attachment_inline_preview_header(client, db):
     )
     assert dl_inline.headers["content-disposition"].startswith("inline;")
     assert dl_inline.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.asyncio
+async def test_ticket_links_workflow_docs_and_all_status_reads(client, db):
+    ops = await _make_user(db, roles=["operations"], full_name="Ops Links")
+    dev = await _make_user(db, roles=["developer"], full_name="Dev Links")
+    admin = await _make_user(db, roles=["admin"], full_name="Admin Links")
+
+    doc = PortalDocsArticle(
+        id=uuid.uuid4(),
+        title="Release walkthrough",
+        slug=f"release-{uuid.uuid4().hex[:6]}",
+        content_md="# Release",
+        status="published",
+        visible_roles=[],
+        is_all_roles=True,
+    )
+    db.add(doc)
+    await db.flush()
+
+    # Invalid javascript: URL rejected on create
+    bad = await client.post(
+        "/dev-tickets",
+        json={
+            "type": "feature",
+            "title": "Bad link ticket",
+            "description": "Should fail",
+            "links": [{"url": "javascript:alert(1)", "label": "XSS"}],
+        },
+        headers=_headers(ops),
+    )
+    assert bad.status_code == 400
+
+    # Auto-https prefixing works on create
+    created = await client.post(
+        "/dev-tickets",
+        json={
+            "type": "feature",
+            "title": "Links and reads flow",
+            "description": "Check Loom link",
+            "links": [{"url": "example.com/context", "label": "Context"}],
+        },
+        headers=_headers(ops),
+    )
+    assert created.status_code == 201, created.text
+    tid = created.json()["id"]
+    assert created.json()["links"][0]["url"] == "https://example.com/context"
+    assert created.json()["links"][0]["is_review"] is False
+    assert created.json()["link_count"] == 1
+
+    # Reporter can update context links on their ticket
+    updated = await client.patch(
+        f"/dev-tickets/{tid}",
+        json={
+            "links": [
+                {"id": created.json()["links"][0]["id"], "url": "https://example.com/context", "label": "Context"},
+                {"url": "https://example.com/figma", "label": "Design"},
+            ]
+        },
+        headers=_headers(ops),
+    )
+    assert updated.status_code == 200, updated.text
+    assert len(updated.json()["links"]) == 2
+
+    # Reads are returned for dev/admin even while ticket is still in submitted status
+    await client.post(f"/dev-tickets/{tid}/read", headers=_headers(ops))
+    dev_detail = (await client.get(f"/dev-tickets/{tid}", headers=_headers(dev))).json()
+    assert any(r["user_id"] == str(ops.id) for r in dev_detail["reads"])
+
+    # Moving to under_review attaches docs + review links in the same call
+    moved = await client.post(
+        f"/dev-tickets/{tid}/workflow",
+        json={
+            "action": "move",
+            "target_status": "under_review",
+            "reviewer_user_id": str(admin.id),
+            "note": "Ready for check",
+            "linked_article_ids": [str(doc.id)],
+            "links": [{"url": "loom.com/share/demo123", "label": "Demo video"}],
+        },
+        headers=_headers(dev),
+    )
+    assert moved.status_code == 200, moved.text
+    md = moved.json()
+    assert [a["id"] for a in md["linked_articles"]] == [str(doc.id)]
+    review_links = [l for l in md["links"] if l["is_review"]]
+    assert len(review_links) == 1
+    assert review_links[0]["url"] == "https://loom.com/share/demo123"
+
+    # Reporter cannot drop existing review links when editing their context links
+    rep_patch = await client.patch(
+        f"/dev-tickets/{tid}",
+        json={"links": [{"url": "https://example.com/only-context", "label": "Only context"}]},
+        headers=_headers(ops),
+    )
+    assert rep_patch.status_code == 200, rep_patch.text
+    assert any(l["url"] == "https://loom.com/share/demo123" and l["is_review"] for l in rep_patch.json()["links"])
+    assert any(l["url"] == "https://example.com/only-context" and not l["is_review"] for l in rep_patch.json()["links"])
+
