@@ -429,8 +429,8 @@ select optgroup {
 /* Intercom Fin launcher & notification position on mobile.
    Intercom's native widget script hardcodes `bottom: 20px; right: 20px` on mobile web
    and ignores vertical spacing from the Intercom dashboard (which only applies to desktop/tablets).
-   On mobile (/learn/*), this places the launcher directly over the bottom navigation ("Sign up" button).
-   We raise the launcher and notification bubble above the LearnMobileTabBar (~115px + safe-area).
+   On mobile (/learn/*), this places the launcher directly over the bottom navigation.
+   We raise the launcher and notification bubble above the single-row 64px LearnMobileTabBar (+ safe-area).
    Chat windows (.intercom-messenger) are strictly excluded so the messenger opens full screen. */
 @media (max-width: 767px) {
 
@@ -442,13 +442,13 @@ select optgroup {
   html body [class*="intercom-lightweight-app-launcher"],
   #intercom-container .intercom-launcher-frame,
   #intercom-container .intercom-launcher-badge-frame {
-    bottom: calc(125px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   html body .intercom-notifications-frame,
   html body iframe[name="intercom-notifications-frame"],
   #intercom-container .intercom-notifications-frame {
-    bottom: calc(190px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(142px + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
 

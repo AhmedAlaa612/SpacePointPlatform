@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftRight, Bell, Briefcase, GraduationCap, LogOut, User } from "lucide-react";
+import { ArrowLeftRight, Bell, Briefcase, GraduationCap, HelpCircle, LogOut, Moon, Sun, User } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { TutorialLauncherMenu } from "@/components/ui/SpacePointTourCard";
+import { toggleTheme } from "@/components/layout/ThemeToggle";
 import { useAuth } from "@/context/AuthContext";
+import { useTour } from "@/context/TourContext";
 import { getIntakeEligibilityApi } from "@/api/instructors/applicant";
 import { getInternshipIntakeEligibilityApi } from "@/api/internship";
+import { getStudentNavigationConfigApi } from "@/api/lmsNavigation";
 import { getNotificationsApi, markAllReadApi } from "@/api/notifications";
+import { STUDENT_NAVIGATION_QUERY_KEY } from "@/lib/studentNavigation";
 import type { TourActionGuide, TourStepDef } from "@/lib/tours";
 import { cn } from "@/lib/utils";
 import { isStudentOnlyAccount, roleHomePath } from "@/lib/roleHome";
@@ -68,8 +72,19 @@ export function LearnTutorialButton({
     queryFn: getInternshipIntakeEligibilityApi,
     enabled: !!currentUser && isStudentOnlyAccount(roles),
   });
+  const { data: navigationConfig } = useQuery({
+    queryKey: STUDENT_NAVIGATION_QUERY_KEY,
+    queryFn: getStudentNavigationConfigApi,
+    enabled: !!currentUser,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
 
-  const internshipGuides: TourActionGuide[] = internshipEligibility?.eligible
+  const canShowInternshipGuide =
+    Boolean(internshipEligibility?.eligible) &&
+    Boolean(navigationConfig?.visible_items.includes("internship-apply"));
+
+  const internshipGuides: TourActionGuide[] = canShowInternshipGuide
     ? [
         {
           id: "action-learn-internship",
@@ -184,9 +199,16 @@ export function LearnNotificationsBell({
       {open && (
         <div
           className={cn(
-            "absolute z-50 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-popover shadow-lg",
-            align === "left" ? "left-0" : "right-0",
-            side === "top" ? "bottom-full mb-2" : "top-full mt-2",
+            "z-50 overflow-hidden rounded-[10px] border border-border bg-popover shadow-lg",
+            side === "top"
+              ? cn(
+                  "absolute bottom-full mb-2 w-80 max-w-[calc(100vw-2rem)]",
+                  align === "left" ? "left-0" : "right-0",
+                )
+              : cn(
+                  "fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:top-full sm:mt-2 sm:w-80",
+                  align === "left" ? "sm:left-0" : "sm:right-0",
+                ),
           )}
         >
           <div className="border-b border-border px-4 py-3">
@@ -221,6 +243,7 @@ export function openInternshipApplicationModal(surface: "desktop" | "mobile") {
 
 export function LearnProfileMenu({ surface }: { surface: "desktop" | "mobile" }) {
   const { currentUser, roles, setActiveRole, logout } = useAuth();
+  const { startTour } = useTour();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [instructorModalOpen, setInstructorModalOpen] = useState(false);
@@ -250,6 +273,10 @@ export function LearnProfileMenu({ surface }: { surface: "desktop" | "mobile" })
 
   const isApplicant = roles.includes("applicant");
   const canApplyAsStudent = isStudentOnlyAccount(roles);
+  const staffTargetRole =
+    currentUser?.role && currentUser.role !== "student"
+      ? currentUser.role
+      : roles.find((r) => r !== "student" && r !== "observer" && r !== "applicant") ?? null;
 
   const { data: instructorEligibility } = useQuery({
     queryKey: ["instructor-intake-eligibility"],
@@ -278,18 +305,32 @@ export function LearnProfileMenu({ surface }: { surface: "desktop" | "mobile" })
         <DropdownMenuTrigger asChild>
           <button
             data-tour="learn-profile-trigger"
-            className="flex items-center gap-2.5 rounded-[10px] p-1 pr-2.5 hover:bg-foreground/5 transition-colors cursor-pointer"
+            className={cn(
+              "flex items-center gap-2.5 rounded-[10px] p-1 hover:bg-foreground/5 transition-colors cursor-pointer",
+              surface === "desktop" && "w-full min-w-0 pr-2.5",
+            )}
           >
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10 font-display text-xs font-bold text-primary">
               {initials}
             </span>
-            <span className="hidden lg:block text-left">
+            <span className="hidden min-w-0 flex-1 break-words lg:block text-left">
               <span className="block text-sm font-medium text-foreground leading-tight">{currentUser?.full_name}</span>
               <span className="block text-[11px] text-muted-foreground leading-tight">Explorer</span>
             </span>
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent>
+        <DropdownMenuContent side={surface === "mobile" ? "bottom" : "top"} align="end">
+          {surface === "mobile" && currentUser && (
+            <>
+              <div className="px-2 py-1.5">
+                <p className="text-sm font-semibold text-foreground leading-tight">{currentUser.full_name}</p>
+                <p className="text-[11px] text-muted-foreground leading-tight">
+                  {staffTargetRole ? "Staff" : "Explorer"}
+                </p>
+              </div>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuItem onClick={() => void navigate({ to: "/learn/profile" })}>
             <User className="size-3.5" /> Profile
           </DropdownMenuItem>
@@ -324,6 +365,26 @@ export function LearnProfileMenu({ surface }: { surface: "desktop" | "mobile" })
             <DropdownMenuItem onClick={() => setInstructorModalOpen(true)}>
               <GraduationCap className="size-3.5" /> Apply as instructor
             </DropdownMenuItem>
+          )}
+          {surface === "mobile" && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => toggleTheme()}>
+                <Moon className="size-3.5 dark:hidden" />
+                <Sun className="hidden size-3.5 dark:block" />
+                <span className="dark:hidden">Dark mode</span>
+                <span className="hidden dark:inline">Light mode</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                data-tour="learn-tutorial-btn"
+                onClick={() => {
+                  setMenuOpen(false);
+                  startTour();
+                }}
+              >
+                <HelpCircle className="size-3.5" /> Guided tutorial
+              </DropdownMenuItem>
+            </>
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => void handleLogout()} variant="destructive">

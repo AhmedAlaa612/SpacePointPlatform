@@ -71,8 +71,8 @@ export function LearnSidebar({
     queryFn: getInternshipIntakeEligibilityApi,
     enabled: !!user && isStudentOnlyAccount(roles),
   });
-  const effectiveNavigationConfig = navigationConfig ?? DEFAULT_STUDENT_NAVIGATION_CONFIG;
-  const visibleNavKeys = new Set(effectiveNavigationConfig.visible_items);
+  const effectiveNavigationConfig = navigationConfig ?? (user ? null : DEFAULT_STUDENT_NAVIGATION_CONFIG);
+  const visibleNavKeys = new Set(effectiveNavigationConfig?.visible_items ?? []);
   const visibleNavItems = NAV_ITEMS.filter(
     (item) =>
       visibleNavKeys.has(item.key) &&
@@ -165,7 +165,7 @@ export function LearnSidebar({
             but clicking Home (which goes to /learn/home, a plain route with
             no such redirect) always shows the normal dashboard instead, so
             this is the persistent quick-return the client asked for. */}
-        {myProgram && effectiveNavigationConfig.show_active_program_shortcut && (
+        {myProgram && effectiveNavigationConfig?.show_active_program_shortcut && (
           <Link
             to="/learn/checklists/$assignmentId"
             params={{ assignmentId: myProgram.assignment_id }}
@@ -187,17 +187,22 @@ export function LearnSidebar({
             </div>
           </Link>
         )}
-        <div className="flex items-center gap-1 border-t border-border pt-3">
-          <ThemeToggle />
+        <div className="flex flex-col gap-2 border-t border-border pt-3">
           {user ? (
             <>
-              <LearnTutorialButton align="left" side="top" />
-              <TicketLauncherMenu compact align="left" side="top" />
-              <LearnNotificationsBell align="left" side="top" />
-              <LearnProfileMenu surface="desktop" />
+              <div className="flex items-center justify-between gap-1">
+                <ThemeToggle />
+                <LearnTutorialButton align="left" side="top" />
+                <TicketLauncherMenu compact align="left" side="top" />
+                <LearnNotificationsBell align="left" side="top" />
+              </div>
+              <div className="w-full min-w-0">
+                <LearnProfileMenu surface="desktop" />
+              </div>
             </>
           ) : (
-            <>
+            <div className="flex items-center gap-1">
+              <ThemeToggle />
               <Link
                 to="/learn/login"
                 className="flex h-9 flex-1 items-center justify-center rounded-xl px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
@@ -210,7 +215,7 @@ export function LearnSidebar({
               >
                 Sign up
               </Link>
-            </>
+            </div>
           )}
         </div>
         <BackToPortalButton />
