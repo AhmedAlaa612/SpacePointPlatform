@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ui/toast";
 import { Spinner } from "@/components/ui/primitives";
+import { SplitSelectButton } from "@/components/ui/SplitButton";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { InlineMediaPreview } from "@/components/dev/InlineMediaPreview";
 import {
@@ -237,7 +238,9 @@ export default function PortalDocs() {
 
   // Category creation
   const [addingCategory, setAddingCategory] = useState(false);
+  const [addingEditorCategory, setAddingEditorCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
+  const newEditorCatInputRef = useRef<HTMLInputElement>(null);
 
   // Editor form fields (direct on background)
   const [title, setTitle] = useState("");
@@ -310,6 +313,7 @@ export default function PortalDocs() {
       invalidateDocs();
       setNewCategoryName("");
       setAddingCategory(false);
+      setAddingEditorCategory(false);
       setCategoryId(cat.id);
       toast.success("Category created");
     },
@@ -906,19 +910,68 @@ export default function PortalDocs() {
                 <label className={LABEL_CLASS} htmlFor="doc-category">
                   Category
                 </label>
-                <select
+                <SplitSelectButton
                   id="doc-category"
+                  ariaLabel="Category"
                   value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
-                  className={INPUT_CLASS}
-                >
-                  <option value="">Uncategorized</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCategoryId}
+                  options={[
+                    { value: "", label: "Uncategorized" },
+                    ...categories.map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                      meta: c.article_count,
+                    })),
+                  ]}
+                  actionLabel={
+                    <>
+                      <Plus size={13} /> New
+                    </>
+                  }
+                  onAction={() => {
+                    setAddingEditorCategory(true);
+                    requestAnimationFrame(() => newEditorCatInputRef.current?.focus());
+                  }}
+                />
+                {addingEditorCategory && (
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <input
+                      ref={newEditorCatInputRef}
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && newCategoryName.trim()) {
+                          e.preventDefault();
+                          createCategoryMut.mutate(newCategoryName.trim());
+                        } else if (e.key === "Escape") {
+                          setAddingEditorCategory(false);
+                          setNewCategoryName("");
+                        }
+                      }}
+                      placeholder="New category name"
+                      aria-label="New category name"
+                      className="h-9 min-w-0 flex-1 rounded-[10px] border-2 border-border bg-transparent px-3 text-xs text-foreground outline-none focus:border-affair dark:focus:border-primary"
+                    />
+                    <button
+                      type="button"
+                      disabled={createCategoryMut.isPending || !newCategoryName.trim()}
+                      onClick={() => createCategoryMut.mutate(newCategoryName.trim())}
+                      className="h-9 shrink-0 rounded-[10px] bg-primary px-3 text-xs font-bold text-primary-foreground disabled:opacity-50"
+                    >
+                      {createCategoryMut.isPending ? "Adding..." : "Add"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingEditorCategory(false);
+                        setNewCategoryName("");
+                      }}
+                      className="h-9 shrink-0 rounded-[10px] border border-border px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-col gap-1.5">
