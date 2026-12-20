@@ -1391,21 +1391,28 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
         >
           {/* Mobile top bar */}
-          <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between rounded-none border-b border-border bg-[#EDEAE6] dark:bg-black px-4 md:hidden">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              className="-ml-2 rounded-lg p-2 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
-              aria-label="Open menu"
+          <header className="sticky top-0 z-20 grid h-16 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-1 rounded-none border-b border-border bg-[#EDEAE6] dark:bg-black px-3 md:hidden">
+            <div className="flex items-center justify-self-start gap-0.5">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="-ml-1 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+                aria-label="Open menu"
+              >
+                <Menu size={22} />
+              </button>
+              <TicketLauncherMenu compact align="left" side="bottom" />
+            </div>
+            <Link
+              to="/"
+              className="flex min-w-0 items-center justify-self-center overflow-hidden"
+              aria-label="SpacePoint home"
+              data-tour="portal-brand"
             >
-              <Menu size={22} />
-            </button>
-            <Link to="/" className="absolute left-1/2 -translate-x-1/2" aria-label="SpacePoint home" data-tour="portal-brand">
-              <DomainIcon className="h-9 w-auto" />
+              <DomainIcon className="h-7 w-auto max-w-full sm:h-8" />
             </Link>
-            <div className="flex items-center gap-0.5">
-              <TicketLauncherMenu compact align="right" side="bottom" />
-              <ThemeToggle />
+            <div className="flex items-center justify-self-end gap-0.5">
+              <ThemeToggle className="rounded-xl p-1.5 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground" />
               <NotificationsBell />
               <Avatar to={profileTo} size="sm" />
             </div>
