@@ -22,6 +22,7 @@ import { formatBytes, ticketErrorDetail } from "@/components/dev/ticketUtils";
 import {
   extractClipboardFiles,
   extractDroppedFiles,
+  isUploadAborted,
 } from "@/components/dev/fileInputUtils";
 import { PendingFilesList } from "@/components/dev/PendingFilesList";
 import { TicketLinksEditor } from "@/components/dev/TicketLinksEditor";
@@ -66,6 +67,9 @@ export function CreateTicketModal({
   const [priority, setPriority] = useState<TicketPriority>("medium");
   const [files, setFiles] = useState<File[]>([]);
   const [uploadProgress, setUploadProgress] = useState<Record<number, number>>({});
+  const [canceledIndices, setCanceledIndices] = useState<Record<number, boolean>>({});
+  const canceledRef = useRef<Set<number>>(new Set());
+  const uploadControllersRef = useRef<Map<number, AbortController>>(new Map());
   const [links, setLinks] = useState<DevTicketLinkInput[]>([]);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +92,9 @@ export function CreateTicketModal({
     setPriority("medium");
     setFiles([]);
     setUploadProgress({});
+    setCanceledIndices({});
+    canceledRef.current.clear();
+    uploadControllersRef.current.clear();
     setLinks([]);
     setDragging(false);
     setError(null);
@@ -108,6 +115,16 @@ export function CreateTicketModal({
 
   const mutation = useMutation({
     mutationFn: async () => {
+      const filesToUpload = [...files];
+      if (filesToUpload.length > 0) {
+        const initial: Record<number, number> = {};
+        filesToUpload.forEach((_, idx) => {
+          initial[idx] = 0;
+        });
+        setUploadProgress(initial);
+        setCanceledIndices({});
+        canceledRef.current.clear();
+      }
       const reporterRole =
         activeRole && roles.includes(activeRole) ? activeRole : (roles[0] ?? undefined);
       const ticket = await createDevTicketApi({
@@ -122,15 +139,15 @@ export function CreateTicketModal({
         context_meta: captureContext(activeRole),
       });
       const failedFiles: string[] = [];
-      if (files.length > 0) {
-        const initial: Record<number, number> = {};
-        files.forEach((_, idx) => {
-          initial[idx] = 0;
-        });
-        setUploadProgress(initial);
-      }
-      for (let idx = 0; idx < files.length; idx += 1) {
-        const file = files[idx];
+      let canceledCount = 0;
+      for (let idx = 0; idx < filesToUpload.length; idx += 1) {
+        if (canceledRef.current.has(idx)) {
+          canceledCount += 1;
+          continue;
+        }
+        const file = filesToUpload[idx];
+        const ctrl = new AbortController();
+        uploadControllersRef.current.set(idx, ctrl);
         try {
           await uploadDevTicketAttachmentApi(
             ticket.id,
@@ -139,18 +156,28 @@ export function CreateTicketModal({
             undefined,
             false,
             (pct) => setUploadProgress((prev) => ({ ...prev, [idx]: pct })),
+            ctrl.signal,
           );
-        } catch {
-          failedFiles.push(file.name);
+        } catch (err) {
+          if (isUploadAborted(err)) {
+            canceledCount += 1;
+          } else {
+            failedFiles.push(file.name);
+          }
+        } finally {
+          uploadControllersRef.current.delete(idx);
         }
       }
-      return { ticket, failedFiles };
+      return { ticket, failedFiles, canceledCount };
     },
-    onSuccess: ({ ticket, failedFiles }) => {
+    onSuccess: ({ ticket, failedFiles, canceledCount }) => {
       setUploadProgress({});
+      setCanceledIndices({});
       void qc.invalidateQueries({ queryKey: ["dev-tickets"] });
       if (failedFiles.length > 0) {
         toast.error(`Ticket created, but these attachments failed: ${failedFiles.join(", ")}`);
+      } else if (canceledCount > 0) {
+        toast.success(`Ticket ${ticket.ticket_number} created (${canceledCount} upload canceled)`);
       } else {
         toast.success(`Ticket ${ticket.ticket_number} created`);
       }
@@ -159,6 +186,7 @@ export function CreateTicketModal({
     },
     onError: (err) => {
       setUploadProgress({});
+      setCanceledIndices({});
       setError(ticketErrorDetail(err, "Could not create the ticket"));
     },
   });
@@ -391,6 +419,12 @@ export function CreateTicketModal({
               files={files}
               disabled={mutation.isPending}
               progressByIndex={mutation.isPending ? uploadProgress : undefined}
+              canceledIndices={canceledIndices}
+              onCancel={(idx) => {
+                canceledRef.current.add(idx);
+                uploadControllersRef.current.get(idx)?.abort();
+                setCanceledIndices((prev) => ({ ...prev, [idx]: true }));
+              }}
               onRemove={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
             />
           </div>

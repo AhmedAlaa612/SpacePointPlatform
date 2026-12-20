@@ -75,6 +75,7 @@ import { TicketAttachmentItem } from "@/components/dev/TicketAttachmentItem";
 import {
   extractClipboardFiles,
   extractDroppedFiles,
+  isUploadAborted,
 } from "@/components/dev/fileInputUtils";
 import {
   PendingFilesList,
@@ -127,10 +128,12 @@ export function TicketDetailDrawer({
   const [stageLinks, setStageLinks] = useState<DevTicketLinkInput[]>([]);
   const [stageFiles, setStageFiles] = useState<File[]>([]);
   const [stageUploadProgress, setStageUploadProgress] = useState<Record<number, number>>({});
+  const [stageCanceledIndices, setStageCanceledIndices] = useState<Record<number, boolean>>({});
   const [stageDragging, setStageDragging] = useState(false);
   const [requestDragging, setRequestDragging] = useState(false);
   const [commentDragging, setCommentDragging] = useState(false);
   const [commentUploadProgress, setCommentUploadProgress] = useState<Record<number, number>>({});
+  const [commentCanceledIndices, setCommentCanceledIndices] = useState<Record<number, boolean>>({});
   const [activeRequestUploads, setActiveRequestUploads] = useState<ActiveUploadItem[]>([]);
   const [activeResolutionUploads, setActiveResolutionUploads] = useState<ActiveUploadItem[]>([]);
 
@@ -160,6 +163,36 @@ export function TicketDetailDrawer({
   const requestFileRef = useRef<HTMLInputElement>(null);
   const resolutionFileRef = useRef<HTMLInputElement>(null);
   const stageFileRef = useRef<HTMLInputElement>(null);
+  const uploadControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const commentControllersRef = useRef<Map<number, AbortController>>(new Map());
+  const stageControllersRef = useRef<Map<number, AbortController>>(new Map());
+  const stageCanceledRef = useRef<Set<number>>(new Set());
+
+  const cancelActiveUpload = (id: string, isResolution: boolean) => {
+    uploadControllersRef.current.get(id)?.abort();
+    uploadControllersRef.current.delete(id);
+    const setList = isResolution ? setActiveResolutionUploads : setActiveRequestUploads;
+    setList((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, status: "canceled" } : row)),
+    );
+    window.setTimeout(() => {
+      setList((prev) => prev.filter((row) => row.id !== id));
+    }, 1500);
+  };
+
+  useEffect(() => {
+    const upCtrls = uploadControllersRef.current;
+    const cmCtrls = commentControllersRef.current;
+    const stCtrls = stageControllersRef.current;
+    return () => {
+      upCtrls.forEach((ctrl) => ctrl.abort());
+      upCtrls.clear();
+      cmCtrls.forEach((ctrl) => ctrl.abort());
+      cmCtrls.clear();
+      stCtrls.forEach((ctrl) => ctrl.abort());
+      stCtrls.clear();
+    };
+  }, [ticketId]);
 
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ["dev-tickets"] });
@@ -231,10 +264,13 @@ export function TicketDetailDrawer({
     setStageLinks([]);
     setStageFiles([]);
     setStageUploadProgress({});
+    setStageCanceledIndices({});
+    stageCanceledRef.current.clear();
     setStageDragging(false);
     setRequestDragging(false);
     setCommentDragging(false);
     setCommentUploadProgress({});
+    setCommentCanceledIndices({});
     setActiveRequestUploads([]);
     setActiveResolutionUploads([]);
     setReviewNote("");
@@ -285,18 +321,27 @@ export function TicketDetailDrawer({
       payload: DevTicketWorkflowPayload;
       files?: File[];
     }) => {
-      const updated = await applyDevTicketWorkflowActionApi(ticketId!, vars.payload);
-      const failed: string[] = [];
-      const uploadList = vars.files ?? [];
+      const uploadList = [...(vars.files ?? [])];
       if (uploadList.length > 0) {
         const init: Record<number, number> = {};
         uploadList.forEach((_, idx) => {
           init[idx] = 0;
         });
         setStageUploadProgress(init);
+        setStageCanceledIndices({});
+        stageCanceledRef.current.clear();
       }
+      const updated = await applyDevTicketWorkflowActionApi(ticketId!, vars.payload);
+      const failed: string[] = [];
+      let canceledCount = 0;
       for (let idx = 0; idx < uploadList.length; idx += 1) {
+        if (stageCanceledRef.current.has(idx)) {
+          canceledCount += 1;
+          continue;
+        }
         const file = uploadList[idx];
+        const ctrl = new AbortController();
+        stageControllersRef.current.set(idx, ctrl);
         try {
           await uploadDevTicketAttachmentApi(
             ticketId!,
@@ -305,14 +350,21 @@ export function TicketDetailDrawer({
             undefined,
             true,
             (pct) => setStageUploadProgress((prev) => ({ ...prev, [idx]: pct })),
+            ctrl.signal,
           );
-        } catch {
-          failed.push(file.name);
+        } catch (err) {
+          if (isUploadAborted(err)) {
+            canceledCount += 1;
+          } else {
+            failed.push(file.name);
+          }
+        } finally {
+          stageControllersRef.current.delete(idx);
         }
       }
-      return { updated, failed };
+      return { updated, failed, canceledCount };
     },
-    onSuccess: ({ failed }, { payload }) => {
+    onSuccess: ({ failed, canceledCount }, { payload }) => {
       invalidateAll();
       setStageAction(null);
       setStageNote("");
@@ -322,6 +374,7 @@ export function TicketDetailDrawer({
       setStageLinks([]);
       setStageFiles([]);
       setStageUploadProgress({});
+      setStageCanceledIndices({});
       const targetStatus =
         payload.action === "move"
           ? payload.target_status
@@ -336,12 +389,17 @@ export function TicketDetailDrawer({
         toast.error(
           `Moved to ${TICKET_STATUS_LABEL[targetStatus]}, failed uploads: ${failed.join(", ")}`,
         );
+      } else if (canceledCount > 0) {
+        toast.success(
+          `Moved to ${TICKET_STATUS_LABEL[targetStatus]} (${canceledCount} upload canceled)`,
+        );
       } else {
         toast.success(`Moved to ${TICKET_STATUS_LABEL[targetStatus]}`);
       }
     },
     onError: (e) => {
       setStageUploadProgress({});
+      setStageCanceledIndices({});
       toast.error(ticketErrorDetail(e, "Could not update ticket stage"));
     },
   });
@@ -359,6 +417,15 @@ export function TicketDetailDrawer({
 
   const commentMut = useMutation({
     mutationFn: async () => {
+      const filesToUpload = [...commentFiles];
+      if (filesToUpload.length > 0) {
+        const init: Record<number, number> = {};
+        filesToUpload.forEach((_, idx) => {
+          init[idx] = 0;
+        });
+        setCommentUploadProgress(init);
+        setCommentCanceledIndices({});
+      }
       const body = commentBody.trim() || "Attached files";
       const created = flagClarification
         ? await requestDevTicketClarificationApi(ticketId!, body)
@@ -367,15 +434,11 @@ export function TicketDetailDrawer({
             is_internal: commentAudience === "internal",
           });
       const failed: string[] = [];
-      if (commentFiles.length > 0) {
-        const init: Record<number, number> = {};
-        commentFiles.forEach((_, idx) => {
-          init[idx] = 0;
-        });
-        setCommentUploadProgress(init);
-      }
+      let canceledCount = 0;
       await Promise.all(
-        commentFiles.map(async (file, idx) => {
+        filesToUpload.map(async (file, idx) => {
+          const ctrl = new AbortController();
+          commentControllersRef.current.set(idx, ctrl);
           try {
             await uploadDevTicketAttachmentApi(
               ticketId!,
@@ -384,28 +447,39 @@ export function TicketDetailDrawer({
               undefined,
               false,
               (pct) => setCommentUploadProgress((prev) => ({ ...prev, [idx]: pct })),
+              ctrl.signal,
             );
-          } catch {
-            failed.push(file.name);
+          } catch (err) {
+            if (isUploadAborted(err)) {
+              canceledCount += 1;
+            } else {
+              failed.push(file.name);
+            }
+          } finally {
+            commentControllersRef.current.delete(idx);
           }
         }),
       );
-      return { failed, wasClarification: flagClarification };
+      return { failed, canceledCount, wasClarification: flagClarification };
     },
-    onSuccess: ({ failed, wasClarification }) => {
+    onSuccess: ({ failed, canceledCount, wasClarification }) => {
       setCommentBody("");
       setCommentFiles([]);
       setCommentUploadProgress({});
+      setCommentCanceledIndices({});
       setFlagClarification(false);
       if (commentFileRef.current) commentFileRef.current.value = "";
       invalidateAll();
       if (wasClarification) toast.success("Clarification request sent");
       if (failed.length > 0) {
         toast.error(`Comment sent, failed uploads: ${failed.join(", ")}`);
+      } else if (canceledCount > 0) {
+        toast.success(`Comment sent (${canceledCount} upload canceled)`);
       }
     },
     onError: (e) => {
       setCommentUploadProgress({});
+      setCommentCanceledIndices({});
       toast.error(ticketErrorDetail(e, "Could not send message"));
     },
   });
@@ -426,8 +500,11 @@ export function TicketDetailDrawer({
       setList((prev) => [...prev, ...batch.map((b) => b.item)]);
 
       const failed: string[] = [];
+      let canceledCount = 0;
       await Promise.all(
         batch.map(async ({ file, item }) => {
+          const ctrl = new AbortController();
+          uploadControllersRef.current.set(item.id, ctrl);
           try {
             await uploadDevTicketAttachmentApi(
               ticketId!,
@@ -444,27 +521,36 @@ export function TicketDetailDrawer({
                   ),
                 );
               },
+              ctrl.signal,
             );
             setList((prev) => prev.filter((row) => row.id !== item.id));
-          } catch {
-            failed.push(file.name);
-            setList((prev) =>
-              prev.map((row) => (row.id === item.id ? { ...row, status: "error" } : row)),
-            );
-            window.setTimeout(() => {
-              setList((prev) => prev.filter((row) => row.id !== item.id));
-            }, 2500);
+          } catch (err) {
+            if (isUploadAborted(err)) {
+              canceledCount += 1;
+            } else {
+              failed.push(file.name);
+              setList((prev) =>
+                prev.map((row) => (row.id === item.id ? { ...row, status: "error" } : row)),
+              );
+              window.setTimeout(() => {
+                setList((prev) => prev.filter((row) => row.id !== item.id));
+              }, 2500);
+            }
+          } finally {
+            uploadControllersRef.current.delete(item.id);
           }
         }),
       );
-      return failed;
+      return { failed, canceledCount };
     },
-    onSuccess: (failed) => {
+    onSuccess: ({ failed, canceledCount }) => {
       if (requestFileRef.current) requestFileRef.current.value = "";
       if (resolutionFileRef.current) resolutionFileRef.current.value = "";
       invalidateAll();
       if (failed.length > 0) {
         toast.error(`Failed uploads: ${failed.join(", ")}`);
+      } else if (canceledCount > 0) {
+        toast.success("Upload canceled");
       } else {
         toast.success("Uploaded");
       }
@@ -1018,7 +1104,17 @@ export function TicketDetailDrawer({
                         <PendingFilesList
                           files={stageFiles}
                           disabled={workflowMut.isPending}
-                          progressByIndex={workflowMut.isPending ? stageUploadProgress : undefined}
+                          progressByIndex={
+                            workflowMut.isPending || Object.keys(stageUploadProgress).length > 0
+                              ? stageUploadProgress
+                              : undefined
+                          }
+                          canceledIndices={stageCanceledIndices}
+                          onCancel={(idx) => {
+                            stageCanceledRef.current.add(idx);
+                            stageControllersRef.current.get(idx)?.abort();
+                            setStageCanceledIndices((prev) => ({ ...prev, [idx]: true }));
+                          }}
                           onRemove={(idx) =>
                             setStageFiles((prev) => prev.filter((_, i) => i !== idx))
                           }
@@ -1141,7 +1237,10 @@ export function TicketDetailDrawer({
                       <TicketLinksEditor links={reviewLinks} />
                     )}
                     {activeResolutionUploads.length > 0 && (
-                      <UploadingFilesList items={activeResolutionUploads} />
+                      <UploadingFilesList
+                        items={activeResolutionUploads}
+                        onCancel={(id) => cancelActiveUpload(id, true)}
+                      />
                     )}
                     {resolutionAttachments.length > 0 && (
                       <div className="flex flex-col gap-2">
@@ -1301,7 +1400,10 @@ export function TicketDetailDrawer({
                       <TicketLinksEditor links={reviewLinks} />
                     )}
                     {activeResolutionUploads.length > 0 && (
-                      <UploadingFilesList items={activeResolutionUploads} />
+                      <UploadingFilesList
+                        items={activeResolutionUploads}
+                        onCancel={(id) => cancelActiveUpload(id, true)}
+                      />
                     )}
                     {resolutionAttachments.length > 0 && (
                       <div className="flex flex-col gap-2">
@@ -1484,7 +1586,10 @@ export function TicketDetailDrawer({
                   </div>
 
                   {activeRequestUploads.length > 0 && (
-                    <UploadingFilesList items={activeRequestUploads} />
+                    <UploadingFilesList
+                      items={activeRequestUploads}
+                      onCancel={(id) => cancelActiveUpload(id, false)}
+                    />
                   )}
 
                   {requestAttachments.length > 0 && (
@@ -1631,7 +1736,16 @@ export function TicketDetailDrawer({
                     <PendingFilesList
                       files={commentFiles}
                       disabled={commentMut.isPending}
-                      progressByIndex={commentMut.isPending ? commentUploadProgress : undefined}
+                      progressByIndex={
+                        commentMut.isPending || Object.keys(commentUploadProgress).length > 0
+                          ? commentUploadProgress
+                          : undefined
+                      }
+                      canceledIndices={commentCanceledIndices}
+                      onCancel={(idx) => {
+                        commentControllersRef.current.get(idx)?.abort();
+                        setCommentCanceledIndices((prev) => ({ ...prev, [idx]: true }));
+                      }}
                       onRemove={(idx) =>
                         setCommentFiles((prev) => prev.filter((_, i) => i !== idx))
                       }
@@ -1718,7 +1832,11 @@ export function TicketDetailDrawer({
                         className="inline-flex h-8 items-center gap-1.5 rounded-[10px] bg-primary px-3.5 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
                       >
                         <MessageSquare size={13} />
-                        {commentMut.isPending ? "Sending..." : "Send"}
+                        {commentMut.isPending
+                          ? commentFiles.length > 0
+                            ? "Uploading..."
+                            : "Sending..."
+                          : "Send"}
                       </button>
                     </div>
                   </div>

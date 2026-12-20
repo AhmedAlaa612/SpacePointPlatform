@@ -55,6 +55,7 @@ import { TicketAttachmentItem } from "@/components/dev/TicketAttachmentItem";
 import {
   extractClipboardFiles,
   extractDroppedFiles,
+  isUploadAborted,
 } from "@/components/dev/fileInputUtils";
 import {
   PendingFilesList,
@@ -86,6 +87,7 @@ export function ReporterTicketDetailDrawer({
   const [reply, setReply] = useState("");
   const [replyFiles, setReplyFiles] = useState<File[]>([]);
   const [replyUploadProgress, setReplyUploadProgress] = useState<Record<number, number>>({});
+  const [replyCanceledIndices, setReplyCanceledIndices] = useState<Record<number, boolean>>({});
   const [activeRequestUploads, setActiveRequestUploads] = useState<ActiveUploadItem[]>([]);
   const [requestDragging, setRequestDragging] = useState(false);
   const [replyDragging, setReplyDragging] = useState(false);
@@ -93,6 +95,30 @@ export function ReporterTicketDetailDrawer({
   const [editing, setEditing] = useState(false);
   const replyFileRef = useRef<HTMLInputElement>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
+  const uploadControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const replyControllersRef = useRef<Map<number, AbortController>>(new Map());
+
+  const cancelActiveUpload = (id: string) => {
+    uploadControllersRef.current.get(id)?.abort();
+    uploadControllersRef.current.delete(id);
+    setActiveRequestUploads((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, status: "canceled" } : row)),
+    );
+    window.setTimeout(() => {
+      setActiveRequestUploads((prev) => prev.filter((row) => row.id !== id));
+    }, 1500);
+  };
+
+  useEffect(() => {
+    const reqCtrls = uploadControllersRef.current;
+    const repCtrls = replyControllersRef.current;
+    return () => {
+      reqCtrls.forEach((ctrl) => ctrl.abort());
+      reqCtrls.clear();
+      repCtrls.forEach((ctrl) => ctrl.abort());
+      repCtrls.clear();
+    };
+  }, [ticketId]);
 
   const isOps = roles.includes("operations");
 
@@ -159,20 +185,25 @@ export function ReporterTicketDetailDrawer({
 
   const commentMut = useMutation({
     mutationFn: async () => {
+      const filesToUpload = [...replyFiles];
+      if (filesToUpload.length > 0) {
+        const init: Record<number, number> = {};
+        filesToUpload.forEach((_, idx) => {
+          init[idx] = 0;
+        });
+        setReplyUploadProgress(init);
+        setReplyCanceledIndices({});
+      }
       const created = await addDevTicketCommentApi(ticketId!, {
         body: reply.trim() || "Attached files",
         is_internal: false,
       });
       const failed: string[] = [];
-      if (replyFiles.length > 0) {
-        const init: Record<number, number> = {};
-        replyFiles.forEach((_, idx) => {
-          init[idx] = 0;
-        });
-        setReplyUploadProgress(init);
-      }
+      let canceledCount = 0;
       await Promise.all(
-        replyFiles.map(async (file, idx) => {
+        filesToUpload.map(async (file, idx) => {
+          const ctrl = new AbortController();
+          replyControllersRef.current.set(idx, ctrl);
           try {
             await uploadDevTicketAttachmentApi(
               ticketId!,
@@ -181,26 +212,37 @@ export function ReporterTicketDetailDrawer({
               undefined,
               false,
               (pct) => setReplyUploadProgress((prev) => ({ ...prev, [idx]: pct })),
+              ctrl.signal,
             );
-          } catch {
-            failed.push(file.name);
+          } catch (err) {
+            if (isUploadAborted(err)) {
+              canceledCount += 1;
+            } else {
+              failed.push(file.name);
+            }
+          } finally {
+            replyControllersRef.current.delete(idx);
           }
         }),
       );
-      return failed;
+      return { failed, canceledCount };
     },
-    onSuccess: (failed) => {
+    onSuccess: ({ failed, canceledCount }) => {
       setReply("");
       setReplyFiles([]);
       setReplyUploadProgress({});
+      setReplyCanceledIndices({});
       if (replyFileRef.current) replyFileRef.current.value = "";
       invalidate();
       if (failed.length > 0) {
         toast.error(`Reply posted, failed uploads: ${failed.join(", ")}`);
+      } else if (canceledCount > 0) {
+        toast.success(`Reply posted (${canceledCount} upload canceled)`);
       }
     },
     onError: (e) => {
       setReplyUploadProgress({});
+      setReplyCanceledIndices({});
       toast.error(ticketErrorDetail(e, "Could not post the reply"));
     },
   });
@@ -220,8 +262,11 @@ export function ReporterTicketDetailDrawer({
       setActiveRequestUploads((prev) => [...prev, ...batch.map((b) => b.item)]);
 
       const failed: string[] = [];
+      let canceledCount = 0;
       await Promise.all(
         batch.map(async ({ file, item }) => {
+          const ctrl = new AbortController();
+          uploadControllersRef.current.set(item.id, ctrl);
           try {
             await uploadDevTicketAttachmentApi(
               ticketId!,
@@ -238,26 +283,35 @@ export function ReporterTicketDetailDrawer({
                   ),
                 );
               },
+              ctrl.signal,
             );
             setActiveRequestUploads((prev) => prev.filter((row) => row.id !== item.id));
-          } catch {
-            failed.push(file.name);
-            setActiveRequestUploads((prev) =>
-              prev.map((row) => (row.id === item.id ? { ...row, status: "error" } : row)),
-            );
-            window.setTimeout(() => {
-              setActiveRequestUploads((prev) => prev.filter((row) => row.id !== item.id));
-            }, 2500);
+          } catch (err) {
+            if (isUploadAborted(err)) {
+              canceledCount += 1;
+            } else {
+              failed.push(file.name);
+              setActiveRequestUploads((prev) =>
+                prev.map((row) => (row.id === item.id ? { ...row, status: "error" } : row)),
+              );
+              window.setTimeout(() => {
+                setActiveRequestUploads((prev) => prev.filter((row) => row.id !== item.id));
+              }, 2500);
+            }
+          } finally {
+            uploadControllersRef.current.delete(item.id);
           }
         }),
       );
-      return failed;
+      return { failed, canceledCount };
     },
-    onSuccess: (failed) => {
+    onSuccess: ({ failed, canceledCount }) => {
       if (uploadRef.current) uploadRef.current.value = "";
       invalidate();
       if (failed.length > 0) {
         toast.error(`Failed uploads: ${failed.join(", ")}`);
+      } else if (canceledCount > 0) {
+        toast.success(`Upload canceled`);
       } else {
         toast.success("Uploaded");
       }
@@ -729,7 +783,7 @@ export function ReporterTicketDetailDrawer({
                   )}
 
                   {activeRequestUploads.length > 0 && (
-                    <UploadingFilesList items={activeRequestUploads} />
+                    <UploadingFilesList items={activeRequestUploads} onCancel={cancelActiveUpload} />
                   )}
 
                   {requestAttachments.length > 0 && (
@@ -860,7 +914,16 @@ export function ReporterTicketDetailDrawer({
                       <PendingFilesList
                         files={replyFiles}
                         disabled={commentMut.isPending}
-                        progressByIndex={commentMut.isPending ? replyUploadProgress : undefined}
+                        progressByIndex={
+                          commentMut.isPending || Object.keys(replyUploadProgress).length > 0
+                            ? replyUploadProgress
+                            : undefined
+                        }
+                        canceledIndices={replyCanceledIndices}
+                        onCancel={(idx) => {
+                          replyControllersRef.current.get(idx)?.abort();
+                          setReplyCanceledIndices((prev) => ({ ...prev, [idx]: true }));
+                        }}
                         onRemove={(idx) =>
                           setReplyFiles((prev) => prev.filter((_, i) => i !== idx))
                         }
@@ -904,7 +967,11 @@ export function ReporterTicketDetailDrawer({
                           className="inline-flex h-8 items-center gap-1.5 rounded-[10px] bg-primary px-3.5 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
                         >
                           <MessageSquare size={13} />
-                          {commentMut.isPending ? "Sending..." : "Send"}
+                          {commentMut.isPending
+                            ? replyFiles.length > 0
+                              ? "Uploading..."
+                              : "Sending..."
+                            : "Send"}
                         </button>
                       </div>
                     </div>

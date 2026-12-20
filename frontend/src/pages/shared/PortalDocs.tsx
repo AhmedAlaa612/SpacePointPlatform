@@ -26,6 +26,7 @@ import {
   UploadingFilesList,
   type ActiveUploadItem,
 } from "@/components/dev/PendingFilesList";
+import { isUploadAborted } from "@/components/dev/fileInputUtils";
 import {
   extractEmbeddedMediaRefs,
   PendingFilePreview,
@@ -266,7 +267,22 @@ export default function PortalDocs() {
   );
   const [pendingMediaFiles, setPendingMediaFiles] = useState<File[]>([]);
   const [pendingMediaProgress, setPendingMediaProgress] = useState<Record<number, number>>({});
+  const [pendingMediaCanceled, setPendingMediaCanceled] = useState<Record<number, boolean>>({});
+  const pendingCanceledRef = useRef<Set<number>>(new Set());
   const [activeMediaUploads, setActiveMediaUploads] = useState<ActiveUploadItem[]>([]);
+  const mediaControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const pendingControllersRef = useRef<Map<number, AbortController>>(new Map());
+
+  const cancelActiveMediaUpload = (id: string) => {
+    mediaControllersRef.current.get(id)?.abort();
+    mediaControllersRef.current.delete(id);
+    setActiveMediaUploads((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, status: "canceled" } : row)),
+    );
+    window.setTimeout(() => {
+      setActiveMediaUploads((prev) => prev.filter((row) => row.id !== id));
+    }, 1500);
+  };
 
   // Import Markdown modal
   const [importOpen, setImportOpen] = useState(false);
@@ -338,29 +354,40 @@ export default function PortalDocs() {
         content_md: contentMd,
         ticket_ids: linkedTicketIds,
       };
+      const filesToUpload = [...pendingMediaFiles];
+      if (filesToUpload.length > 0) {
+        const init: Record<number, number> = {};
+        filesToUpload.forEach((_, idx) => {
+          init[idx] = 0;
+        });
+        setPendingMediaProgress(init);
+        setPendingMediaCanceled({});
+        pendingCanceledRef.current.clear();
+      }
       const saved: PortalDocsArticleDetail =
         mode === "edit" && activeArticle
           ? await updatePortalDocsArticleApi(activeArticle.id, payload)
           : await createPortalDocsArticleApi(payload);
 
       const failedMedia: string[] = [];
+      let canceledCount = 0;
       let rewrittenMd = contentMd;
       let changedMd = false;
 
-      if (pendingMediaFiles.length > 0) {
-        const init: Record<number, number> = {};
-        pendingMediaFiles.forEach((_, idx) => {
-          init[idx] = 0;
-        });
-        setPendingMediaProgress(init);
-      }
-      for (let idx = 0; idx < pendingMediaFiles.length; idx += 1) {
-        const file = pendingMediaFiles[idx];
+      for (let idx = 0; idx < filesToUpload.length; idx += 1) {
+        if (pendingCanceledRef.current.has(idx)) {
+          canceledCount += 1;
+          continue;
+        }
+        const file = filesToUpload[idx];
+        const ctrl = new AbortController();
+        pendingControllersRef.current.set(idx, ctrl);
         try {
           const uploaded = await uploadPortalDocsMediaApi(
             saved.id,
             file,
             (pct) => setPendingMediaProgress((prev) => ({ ...prev, [idx]: pct })),
+            ctrl.signal,
           );
           const tokenRe = new RegExp(
             `(\\]\\()pending:${escapeRegExp(file.name)}(\\))`,
@@ -370,20 +397,27 @@ export default function PortalDocs() {
             rewrittenMd = rewrittenMd.replace(tokenRe, `$1media:${uploaded.id}$2`);
             changedMd = true;
           }
-        } catch {
-          failedMedia.push(file.name);
+        } catch (err) {
+          if (isUploadAborted(err)) {
+            canceledCount += 1;
+          } else {
+            failedMedia.push(file.name);
+          }
+        } finally {
+          pendingControllersRef.current.delete(idx);
         }
       }
 
       if (changedMd) {
         await updatePortalDocsArticleApi(saved.id, { content_md: rewrittenMd });
       }
-      return { saved, failedMedia };
+      return { saved, failedMedia, canceledCount };
     },
-    onSuccess: ({ saved, failedMedia }) => {
+    onSuccess: ({ saved, failedMedia, canceledCount }) => {
       invalidateDocs();
       setPendingMediaFiles([]);
       setPendingMediaProgress({});
+      setPendingMediaCanceled({});
       setSelectedSlug(saved.slug);
       setMode("reader");
       void navigate({
@@ -393,12 +427,15 @@ export default function PortalDocs() {
       });
       if (failedMedia.length > 0) {
         toast.error(`Saved, but failed media uploads: ${failedMedia.join(", ")}`);
+      } else if (canceledCount > 0) {
+        toast.success(`Saved (${canceledCount} upload canceled)`);
       } else {
         toast.success(docStatus === "published" ? "Published" : "Draft saved");
       }
     },
     onError: (e) => {
       setPendingMediaProgress({});
+      setPendingMediaCanceled({});
       toast.error(ticketErrorDetail(e, "Could not save document"));
     },
   });
@@ -430,33 +467,48 @@ export default function PortalDocs() {
       setActiveMediaUploads((prev) => [...prev, ...batch.map((b) => b.item)]);
 
       const failed: string[] = [];
+      let canceledCount = 0;
       for (const { file, item } of batch) {
+        const ctrl = new AbortController();
+        mediaControllersRef.current.set(item.id, ctrl);
         try {
-          await uploadPortalDocsMediaApi(articleId, file, (pct) => {
-            setActiveMediaUploads((prev) =>
-              prev.map((row) =>
-                row.id === item.id
-                  ? { ...row, percent: pct, status: pct >= 100 ? "saving" : "uploading" }
-                  : row,
-              ),
-            );
-          });
-          setActiveMediaUploads((prev) => prev.filter((row) => row.id !== item.id));
-        } catch {
-          failed.push(file.name);
-          setActiveMediaUploads((prev) =>
-            prev.map((row) => (row.id === item.id ? { ...row, status: "error" } : row)),
+          await uploadPortalDocsMediaApi(
+            articleId,
+            file,
+            (pct) => {
+              setActiveMediaUploads((prev) =>
+                prev.map((row) =>
+                  row.id === item.id
+                    ? { ...row, percent: pct, status: pct >= 100 ? "saving" : "uploading" }
+                    : row,
+                ),
+              );
+            },
+            ctrl.signal,
           );
-          window.setTimeout(() => {
-            setActiveMediaUploads((prev) => prev.filter((row) => row.id !== item.id));
-          }, 2500);
+          setActiveMediaUploads((prev) => prev.filter((row) => row.id !== item.id));
+        } catch (err) {
+          if (isUploadAborted(err)) {
+            canceledCount += 1;
+          } else {
+            failed.push(file.name);
+            setActiveMediaUploads((prev) =>
+              prev.map((row) => (row.id === item.id ? { ...row, status: "error" } : row)),
+            );
+            window.setTimeout(() => {
+              setActiveMediaUploads((prev) => prev.filter((row) => row.id !== item.id));
+            }, 2500);
+          }
+        } finally {
+          mediaControllersRef.current.delete(item.id);
         }
       }
-      return failed;
+      return { failed, canceledCount };
     },
-    onSuccess: (failed) => {
+    onSuccess: ({ failed, canceledCount }) => {
       invalidateDocs();
       if (failed.length > 0) toast.error(`Failed uploads: ${failed.join(", ")}`);
+      else if (canceledCount > 0) toast.success("Upload canceled");
       else toast.success("Media uploaded");
     },
     onError: (e) => toast.error(ticketErrorDetail(e, "Upload failed")),
@@ -1128,13 +1180,14 @@ export default function PortalDocs() {
                   <div className="flex flex-col gap-2">
                     {pendingMediaFiles.map((file, idx) => {
                       const pct = saveArticleMut.isPending ? pendingMediaProgress[idx] : undefined;
+                      const isCanceled = Boolean(pendingMediaCanceled[idx]);
                       const hasProgress = typeof pct === "number";
                       return (
                         <div
                           key={`${file.name}-${file.lastModified}-${idx}`}
                           className={cn(
                             "flex flex-col gap-2 rounded-[10px] border bg-[var(--sp-card-bg)] p-2.5 text-xs",
-                            hasProgress ? "border-primary/40" : "border-border",
+                            hasProgress && !isCanceled ? "border-primary/40" : "border-border",
                           )}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1150,37 +1203,58 @@ export default function PortalDocs() {
                               </span>
                             </span>
                             <div className="flex shrink-0 items-center gap-1.5">
-                              {hasProgress && (
-                                <span className="tabular-nums font-semibold text-primary">
-                                  {pct >= 100 ? "Saving..." : `${pct}%`}
-                                </span>
+                              {hasProgress &&
+                                (isCanceled ? (
+                                  <span className="text-muted-foreground">Canceled</span>
+                                ) : (
+                                  <>
+                                    <span className="tabular-nums font-semibold text-primary">
+                                      {pct >= 100 ? "Saving..." : `${pct}%`}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      aria-label={`Cancel upload of ${file.name}`}
+                                      onClick={() => {
+                                        pendingCanceledRef.current.add(idx);
+                                        pendingControllersRef.current.get(idx)?.abort();
+                                        setPendingMediaCanceled((prev) => ({ ...prev, [idx]: true }));
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-[8px] border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:border-rose-500 hover:text-rose-600 dark:hover:text-rose-400"
+                                    >
+                                      <X size={11} /> Cancel
+                                    </button>
+                                  </>
+                                ))}
+                              {!hasProgress && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={saveArticleMut.isPending}
+                                    onClick={() =>
+                                      insertEmbedAtCursor(file.name, `pending:${file.name}`)
+                                    }
+                                    className="inline-flex h-7 items-center gap-1 rounded-[10px] border border-primary px-2 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-40"
+                                  >
+                                    <CornerDownLeft size={12} /> Insert in article
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={saveArticleMut.isPending}
+                                    onClick={() =>
+                                      setPendingMediaFiles((prev) =>
+                                        prev.filter((_, i) => i !== idx),
+                                      )
+                                    }
+                                    aria-label={`Remove ${file.name}`}
+                                    className="rounded-[10px] p-1 text-muted-foreground hover:text-rose-500 disabled:opacity-40"
+                                  >
+                                    <X size={13} />
+                                  </button>
+                                </>
                               )}
-                              <button
-                                type="button"
-                                disabled={saveArticleMut.isPending}
-                                onClick={() =>
-                                  insertEmbedAtCursor(file.name, `pending:${file.name}`)
-                                }
-                                className="inline-flex h-7 items-center gap-1 rounded-[10px] border border-primary px-2 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-40"
-                              >
-                                <CornerDownLeft size={12} /> Insert in article
-                              </button>
-                              <button
-                                type="button"
-                                disabled={saveArticleMut.isPending}
-                                onClick={() =>
-                                  setPendingMediaFiles((prev) =>
-                                    prev.filter((_, i) => i !== idx),
-                                  )
-                                }
-                                aria-label={`Remove ${file.name}`}
-                                className="rounded-[10px] p-1 text-muted-foreground hover:text-rose-500 disabled:opacity-40"
-                              >
-                                <X size={13} />
-                              </button>
                             </div>
                           </div>
-                          {hasProgress && (
+                          {hasProgress && !isCanceled && (
                             <div className="h-1.5 w-full overflow-hidden rounded-full bg-border">
                               <div
                                 className="h-full rounded-full bg-primary transition-[width] duration-150"
@@ -1195,7 +1269,10 @@ export default function PortalDocs() {
                 )}
 
                 {activeMediaUploads.length > 0 && (
-                  <UploadingFilesList items={activeMediaUploads} />
+                  <UploadingFilesList
+                    items={activeMediaUploads}
+                    onCancel={cancelActiveMediaUpload}
+                  />
                 )}
 
                 {mode === "edit" && activeArticle && activeArticle.media.length > 0 && (

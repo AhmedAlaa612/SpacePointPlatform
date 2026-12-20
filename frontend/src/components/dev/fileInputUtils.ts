@@ -1,4 +1,17 @@
 import type { ClipboardEvent, DragEvent } from "react";
+import axios from "axios";
+
+/** Returns true when an Axios/fetch upload error was caused by user abort. */
+export function isUploadAborted(err: unknown): boolean {
+  if (axios.isCancel(err)) return true;
+  if (!err || typeof err !== "object") return false;
+  const e = err as { name?: string; code?: string };
+  return (
+    e.name === "CanceledError" ||
+    e.name === "AbortError" ||
+    e.code === "ERR_CANCELED"
+  );
+}
 
 function timestampTag(): string {
   const d = new Date();

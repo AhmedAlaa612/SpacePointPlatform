@@ -76,11 +76,13 @@ export const uploadPortalDocsMediaApi = (
   articleId: string,
   file: File,
   onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
 ) => {
   const form = new FormData();
   form.append("file", file);
   return api
     .post<PortalDocsMedia>(`/portal-docs/articles/${articleId}/media`, form, {
+      signal,
       onUploadProgress: onProgress
         ? (event) => {
             const total = event.total ?? file.size;
