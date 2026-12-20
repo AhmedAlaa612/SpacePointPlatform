@@ -76,7 +76,11 @@ import {
   extractClipboardFiles,
   extractDroppedFiles,
 } from "@/components/dev/fileInputUtils";
-import { PendingFilesList } from "@/components/dev/PendingFilesList";
+import {
+  PendingFilesList,
+  UploadingFilesList,
+  type ActiveUploadItem,
+} from "@/components/dev/PendingFilesList";
 import { TicketLinksEditor } from "@/components/dev/TicketLinksEditor";
 
 const SECTION_LABEL_CLASS =
@@ -122,9 +126,13 @@ export function TicketDetailDrawer({
   const [stageDocSearch, setStageDocSearch] = useState("");
   const [stageLinks, setStageLinks] = useState<DevTicketLinkInput[]>([]);
   const [stageFiles, setStageFiles] = useState<File[]>([]);
+  const [stageUploadProgress, setStageUploadProgress] = useState<Record<number, number>>({});
   const [stageDragging, setStageDragging] = useState(false);
   const [requestDragging, setRequestDragging] = useState(false);
   const [commentDragging, setCommentDragging] = useState(false);
+  const [commentUploadProgress, setCommentUploadProgress] = useState<Record<number, number>>({});
+  const [activeRequestUploads, setActiveRequestUploads] = useState<ActiveUploadItem[]>([]);
+  const [activeResolutionUploads, setActiveResolutionUploads] = useState<ActiveUploadItem[]>([]);
 
   // Review + Resolution editing
   const [reviewNote, setReviewNote] = useState("");
@@ -222,9 +230,13 @@ export function TicketDetailDrawer({
     setStageDocSearch("");
     setStageLinks([]);
     setStageFiles([]);
+    setStageUploadProgress({});
     setStageDragging(false);
     setRequestDragging(false);
     setCommentDragging(false);
+    setCommentUploadProgress({});
+    setActiveRequestUploads([]);
+    setActiveResolutionUploads([]);
     setReviewNote("");
     setEditingResolution(false);
     setResolutionDraft("");
@@ -275,9 +287,25 @@ export function TicketDetailDrawer({
     }) => {
       const updated = await applyDevTicketWorkflowActionApi(ticketId!, vars.payload);
       const failed: string[] = [];
-      for (const file of vars.files ?? []) {
+      const uploadList = vars.files ?? [];
+      if (uploadList.length > 0) {
+        const init: Record<number, number> = {};
+        uploadList.forEach((_, idx) => {
+          init[idx] = 0;
+        });
+        setStageUploadProgress(init);
+      }
+      for (let idx = 0; idx < uploadList.length; idx += 1) {
+        const file = uploadList[idx];
         try {
-          await uploadDevTicketAttachmentApi(ticketId!, file, undefined, undefined, true);
+          await uploadDevTicketAttachmentApi(
+            ticketId!,
+            file,
+            undefined,
+            undefined,
+            true,
+            (pct) => setStageUploadProgress((prev) => ({ ...prev, [idx]: pct })),
+          );
         } catch {
           failed.push(file.name);
         }
@@ -293,6 +321,7 @@ export function TicketDetailDrawer({
       setStageDocSearch("");
       setStageLinks([]);
       setStageFiles([]);
+      setStageUploadProgress({});
       const targetStatus =
         payload.action === "move"
           ? payload.target_status
@@ -311,7 +340,10 @@ export function TicketDetailDrawer({
         toast.success(`Moved to ${TICKET_STATUS_LABEL[targetStatus]}`);
       }
     },
-    onError: (e) => toast.error(ticketErrorDetail(e, "Could not update ticket stage")),
+    onError: (e) => {
+      setStageUploadProgress({});
+      toast.error(ticketErrorDetail(e, "Could not update ticket stage"));
+    },
   });
 
   const reviewMut = useMutation({
@@ -335,10 +367,24 @@ export function TicketDetailDrawer({
             is_internal: commentAudience === "internal",
           });
       const failed: string[] = [];
+      if (commentFiles.length > 0) {
+        const init: Record<number, number> = {};
+        commentFiles.forEach((_, idx) => {
+          init[idx] = 0;
+        });
+        setCommentUploadProgress(init);
+      }
       await Promise.all(
-        commentFiles.map(async (file) => {
+        commentFiles.map(async (file, idx) => {
           try {
-            await uploadDevTicketAttachmentApi(ticketId!, file, created.id);
+            await uploadDevTicketAttachmentApi(
+              ticketId!,
+              file,
+              created.id,
+              undefined,
+              false,
+              (pct) => setCommentUploadProgress((prev) => ({ ...prev, [idx]: pct })),
+            );
           } catch {
             failed.push(file.name);
           }
@@ -349,6 +395,7 @@ export function TicketDetailDrawer({
     onSuccess: ({ failed, wasClarification }) => {
       setCommentBody("");
       setCommentFiles([]);
+      setCommentUploadProgress({});
       setFlagClarification(false);
       if (commentFileRef.current) commentFileRef.current.value = "";
       invalidateAll();
@@ -357,14 +404,30 @@ export function TicketDetailDrawer({
         toast.error(`Comment sent, failed uploads: ${failed.join(", ")}`);
       }
     },
-    onError: (e) => toast.error(ticketErrorDetail(e, "Could not send message")),
+    onError: (e) => {
+      setCommentUploadProgress({});
+      toast.error(ticketErrorDetail(e, "Could not send message"));
+    },
   });
 
   const uploadMut = useMutation({
     mutationFn: async ({ files, isResolution }: { files: File[]; isResolution: boolean }) => {
+      const setList = isResolution ? setActiveResolutionUploads : setActiveRequestUploads;
+      const batch = files.map((file, idx) => ({
+        file,
+        item: {
+          id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 8)}`,
+          name: file.name,
+          size: file.size,
+          percent: 0,
+          status: "uploading" as const,
+        },
+      }));
+      setList((prev) => [...prev, ...batch.map((b) => b.item)]);
+
       const failed: string[] = [];
       await Promise.all(
-        files.map(async (file) => {
+        batch.map(async ({ file, item }) => {
           try {
             await uploadDevTicketAttachmentApi(
               ticketId!,
@@ -372,9 +435,25 @@ export function TicketDetailDrawer({
               undefined,
               undefined,
               isResolution,
+              (pct) => {
+                setList((prev) =>
+                  prev.map((row) =>
+                    row.id === item.id
+                      ? { ...row, percent: pct, status: pct >= 100 ? "saving" : "uploading" }
+                      : row,
+                  ),
+                );
+              },
             );
+            setList((prev) => prev.filter((row) => row.id !== item.id));
           } catch {
             failed.push(file.name);
+            setList((prev) =>
+              prev.map((row) => (row.id === item.id ? { ...row, status: "error" } : row)),
+            );
+            window.setTimeout(() => {
+              setList((prev) => prev.filter((row) => row.id !== item.id));
+            }, 2500);
           }
         }),
       );
@@ -938,6 +1017,8 @@ export function TicketDetailDrawer({
                         </div>
                         <PendingFilesList
                           files={stageFiles}
+                          disabled={workflowMut.isPending}
+                          progressByIndex={workflowMut.isPending ? stageUploadProgress : undefined}
                           onRemove={(idx) =>
                             setStageFiles((prev) => prev.filter((_, i) => i !== idx))
                           }
@@ -1058,6 +1139,9 @@ export function TicketDetailDrawer({
                     )}
                     {reviewLinks.length > 0 && (
                       <TicketLinksEditor links={reviewLinks} />
+                    )}
+                    {activeResolutionUploads.length > 0 && (
+                      <UploadingFilesList items={activeResolutionUploads} />
                     )}
                     {resolutionAttachments.length > 0 && (
                       <div className="flex flex-col gap-2">
@@ -1215,6 +1299,9 @@ export function TicketDetailDrawer({
                     )}
                     {reviewLinks.length > 0 && (
                       <TicketLinksEditor links={reviewLinks} />
+                    )}
+                    {activeResolutionUploads.length > 0 && (
+                      <UploadingFilesList items={activeResolutionUploads} />
                     )}
                     {resolutionAttachments.length > 0 && (
                       <div className="flex flex-col gap-2">
@@ -1396,6 +1483,10 @@ export function TicketDetailDrawer({
                     </span>
                   </div>
 
+                  {activeRequestUploads.length > 0 && (
+                    <UploadingFilesList items={activeRequestUploads} />
+                  )}
+
                   {requestAttachments.length > 0 && (
                     <div className="flex flex-col gap-2">
                       {requestAttachments.map((att) => (
@@ -1540,6 +1631,7 @@ export function TicketDetailDrawer({
                     <PendingFilesList
                       files={commentFiles}
                       disabled={commentMut.isPending}
+                      progressByIndex={commentMut.isPending ? commentUploadProgress : undefined}
                       onRemove={(idx) =>
                         setCommentFiles((prev) => prev.filter((_, i) => i !== idx))
                       }

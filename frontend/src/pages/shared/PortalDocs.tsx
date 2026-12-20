@@ -23,6 +23,10 @@ import { SplitSelectButton } from "@/components/ui/SplitButton";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { InlineMediaPreview } from "@/components/dev/InlineMediaPreview";
 import {
+  UploadingFilesList,
+  type ActiveUploadItem,
+} from "@/components/dev/PendingFilesList";
+import {
   extractEmbeddedMediaRefs,
   PendingFilePreview,
   PortalDocContent,
@@ -261,6 +265,8 @@ export default function PortalDocs() {
     search.ticketNumber ?? "",
   );
   const [pendingMediaFiles, setPendingMediaFiles] = useState<File[]>([]);
+  const [pendingMediaProgress, setPendingMediaProgress] = useState<Record<number, number>>({});
+  const [activeMediaUploads, setActiveMediaUploads] = useState<ActiveUploadItem[]>([]);
 
   // Import Markdown modal
   const [importOpen, setImportOpen] = useState(false);
@@ -341,9 +347,21 @@ export default function PortalDocs() {
       let rewrittenMd = contentMd;
       let changedMd = false;
 
-      for (const file of pendingMediaFiles) {
+      if (pendingMediaFiles.length > 0) {
+        const init: Record<number, number> = {};
+        pendingMediaFiles.forEach((_, idx) => {
+          init[idx] = 0;
+        });
+        setPendingMediaProgress(init);
+      }
+      for (let idx = 0; idx < pendingMediaFiles.length; idx += 1) {
+        const file = pendingMediaFiles[idx];
         try {
-          const uploaded = await uploadPortalDocsMediaApi(saved.id, file);
+          const uploaded = await uploadPortalDocsMediaApi(
+            saved.id,
+            file,
+            (pct) => setPendingMediaProgress((prev) => ({ ...prev, [idx]: pct })),
+          );
           const tokenRe = new RegExp(
             `(\\]\\()pending:${escapeRegExp(file.name)}(\\))`,
             "g",
@@ -365,6 +383,7 @@ export default function PortalDocs() {
     onSuccess: ({ saved, failedMedia }) => {
       invalidateDocs();
       setPendingMediaFiles([]);
+      setPendingMediaProgress({});
       setSelectedSlug(saved.slug);
       setMode("reader");
       void navigate({
@@ -378,7 +397,10 @@ export default function PortalDocs() {
         toast.success(docStatus === "published" ? "Published" : "Draft saved");
       }
     },
-    onError: (e) => toast.error(ticketErrorDetail(e, "Could not save document")),
+    onError: (e) => {
+      setPendingMediaProgress({});
+      toast.error(ticketErrorDetail(e, "Could not save document"));
+    },
   });
 
   const deleteArticleMut = useMutation({
@@ -395,12 +417,39 @@ export default function PortalDocs() {
 
   const uploadMediaNowMut = useMutation({
     mutationFn: async ({ articleId, files }: { articleId: string; files: File[] }) => {
+      const batch = files.map((file, idx) => ({
+        file,
+        item: {
+          id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 8)}`,
+          name: file.name,
+          size: file.size,
+          percent: 0,
+          status: "uploading" as const,
+        },
+      }));
+      setActiveMediaUploads((prev) => [...prev, ...batch.map((b) => b.item)]);
+
       const failed: string[] = [];
-      for (const file of files) {
+      for (const { file, item } of batch) {
         try {
-          await uploadPortalDocsMediaApi(articleId, file);
+          await uploadPortalDocsMediaApi(articleId, file, (pct) => {
+            setActiveMediaUploads((prev) =>
+              prev.map((row) =>
+                row.id === item.id
+                  ? { ...row, percent: pct, status: pct >= 100 ? "saving" : "uploading" }
+                  : row,
+              ),
+            );
+          });
+          setActiveMediaUploads((prev) => prev.filter((row) => row.id !== item.id));
         } catch {
           failed.push(file.name);
+          setActiveMediaUploads((prev) =>
+            prev.map((row) => (row.id === item.id ? { ...row, status: "error" } : row)),
+          );
+          window.setTimeout(() => {
+            setActiveMediaUploads((prev) => prev.filter((row) => row.id !== item.id));
+          }, 2500);
         }
       }
       return failed;
@@ -1077,48 +1126,76 @@ export default function PortalDocs() {
 
                 {pendingMediaFiles.length > 0 && (
                   <div className="flex flex-col gap-2">
-                    {pendingMediaFiles.map((file, idx) => (
-                      <div
-                        key={`${file.name}-${file.lastModified}-${idx}`}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-border bg-[var(--sp-card-bg)] p-2.5 text-xs"
-                      >
-                        <span className="inline-flex min-w-0 items-center gap-2 font-semibold text-foreground">
-                          {isVideoMime(file.type) ? (
-                            <Video size={13} className="shrink-0 text-affair dark:text-primary" />
-                          ) : (
-                            <FileText size={13} className="shrink-0 text-affair dark:text-primary" />
+                    {pendingMediaFiles.map((file, idx) => {
+                      const pct = saveArticleMut.isPending ? pendingMediaProgress[idx] : undefined;
+                      const hasProgress = typeof pct === "number";
+                      return (
+                        <div
+                          key={`${file.name}-${file.lastModified}-${idx}`}
+                          className={cn(
+                            "flex flex-col gap-2 rounded-[10px] border bg-[var(--sp-card-bg)] p-2.5 text-xs",
+                            hasProgress ? "border-primary/40" : "border-border",
                           )}
-                          <span className="break-words">{file.name}</span>
-                          <span className="tabular-nums text-muted-foreground">
-                            {formatBytes(file.size)}
-                          </span>
-                        </span>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              insertEmbedAtCursor(file.name, `pending:${file.name}`)
-                            }
-                            className="inline-flex h-7 items-center gap-1 rounded-[10px] border border-primary px-2 text-xs font-semibold text-primary hover:bg-primary/10"
-                          >
-                            <CornerDownLeft size={12} /> Insert in article
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPendingMediaFiles((prev) =>
-                                prev.filter((_, i) => i !== idx),
-                              )
-                            }
-                            aria-label={`Remove ${file.name}`}
-                            className="rounded-[10px] p-1 text-muted-foreground hover:text-rose-500"
-                          >
-                            <X size={13} />
-                          </button>
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex min-w-0 items-center gap-2 font-semibold text-foreground">
+                              {isVideoMime(file.type) ? (
+                                <Video size={13} className="shrink-0 text-affair dark:text-primary" />
+                              ) : (
+                                <FileText size={13} className="shrink-0 text-affair dark:text-primary" />
+                              )}
+                              <span className="break-words">{file.name}</span>
+                              <span className="tabular-nums text-muted-foreground">
+                                {formatBytes(file.size)}
+                              </span>
+                            </span>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {hasProgress && (
+                                <span className="tabular-nums font-semibold text-primary">
+                                  {pct >= 100 ? "Saving..." : `${pct}%`}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                disabled={saveArticleMut.isPending}
+                                onClick={() =>
+                                  insertEmbedAtCursor(file.name, `pending:${file.name}`)
+                                }
+                                className="inline-flex h-7 items-center gap-1 rounded-[10px] border border-primary px-2 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-40"
+                              >
+                                <CornerDownLeft size={12} /> Insert in article
+                              </button>
+                              <button
+                                type="button"
+                                disabled={saveArticleMut.isPending}
+                                onClick={() =>
+                                  setPendingMediaFiles((prev) =>
+                                    prev.filter((_, i) => i !== idx),
+                                  )
+                                }
+                                aria-label={`Remove ${file.name}`}
+                                className="rounded-[10px] p-1 text-muted-foreground hover:text-rose-500 disabled:opacity-40"
+                              >
+                                <X size={13} />
+                              </button>
+                            </div>
+                          </div>
+                          {hasProgress && (
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-border">
+                              <div
+                                className="h-full rounded-full bg-primary transition-[width] duration-150"
+                                style={{ width: `${Math.max(4, Math.min(100, pct))}%` }}
+                              />
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
+                )}
+
+                {activeMediaUploads.length > 0 && (
+                  <UploadingFilesList items={activeMediaUploads} />
                 )}
 
                 {mode === "edit" && activeArticle && activeArticle.media.length > 0 && (

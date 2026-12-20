@@ -72,11 +72,24 @@ export const updatePortalDocsArticleApi = (
 export const deletePortalDocsArticleApi = (id: string) =>
   api.delete(`/portal-docs/articles/${id}`).then((r) => r.data);
 
-export const uploadPortalDocsMediaApi = (articleId: string, file: File) => {
+export const uploadPortalDocsMediaApi = (
+  articleId: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+) => {
   const form = new FormData();
   form.append("file", file);
   return api
-    .post<PortalDocsMedia>(`/portal-docs/articles/${articleId}/media`, form)
+    .post<PortalDocsMedia>(`/portal-docs/articles/${articleId}/media`, form, {
+      onUploadProgress: onProgress
+        ? (event) => {
+            const total = event.total ?? file.size;
+            if (total > 0) {
+              onProgress(Math.min(100, Math.round((event.loaded * 100) / total)));
+            }
+          }
+        : undefined,
+    })
     .then((r) => r.data);
 };
 

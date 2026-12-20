@@ -65,6 +65,7 @@ export function CreateTicketModal({
   const [neededBy, setNeededBy] = useState("");
   const [priority, setPriority] = useState<TicketPriority>("medium");
   const [files, setFiles] = useState<File[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<Record<number, number>>({});
   const [links, setLinks] = useState<DevTicketLinkInput[]>([]);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +87,7 @@ export function CreateTicketModal({
     setNeededBy("");
     setPriority("medium");
     setFiles([]);
+    setUploadProgress({});
     setLinks([]);
     setDragging(false);
     setError(null);
@@ -120,9 +122,24 @@ export function CreateTicketModal({
         context_meta: captureContext(activeRole),
       });
       const failedFiles: string[] = [];
-      for (const file of files) {
+      if (files.length > 0) {
+        const initial: Record<number, number> = {};
+        files.forEach((_, idx) => {
+          initial[idx] = 0;
+        });
+        setUploadProgress(initial);
+      }
+      for (let idx = 0; idx < files.length; idx += 1) {
+        const file = files[idx];
         try {
-          await uploadDevTicketAttachmentApi(ticket.id, file);
+          await uploadDevTicketAttachmentApi(
+            ticket.id,
+            file,
+            undefined,
+            undefined,
+            false,
+            (pct) => setUploadProgress((prev) => ({ ...prev, [idx]: pct })),
+          );
         } catch {
           failedFiles.push(file.name);
         }
@@ -130,6 +147,7 @@ export function CreateTicketModal({
       return { ticket, failedFiles };
     },
     onSuccess: ({ ticket, failedFiles }) => {
+      setUploadProgress({});
       void qc.invalidateQueries({ queryKey: ["dev-tickets"] });
       if (failedFiles.length > 0) {
         toast.error(`Ticket created, but these attachments failed: ${failedFiles.join(", ")}`);
@@ -140,6 +158,7 @@ export function CreateTicketModal({
       onCreated?.(ticket);
     },
     onError: (err) => {
+      setUploadProgress({});
       setError(ticketErrorDetail(err, "Could not create the ticket"));
     },
   });
@@ -370,6 +389,8 @@ export function CreateTicketModal({
             </div>
             <PendingFilesList
               files={files}
+              disabled={mutation.isPending}
+              progressByIndex={mutation.isPending ? uploadProgress : undefined}
               onRemove={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
             />
           </div>
@@ -396,7 +417,11 @@ export function CreateTicketModal({
             disabled={mutation.isPending}
             className="h-10 rounded-[10px] bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
           >
-            {mutation.isPending ? "Submitting..." : "Submit Ticket"}
+            {mutation.isPending
+              ? files.length > 0
+                ? "Uploading..."
+                : "Submitting..."
+              : "Submit Ticket"}
           </button>
         </div>
       </div>

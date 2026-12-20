@@ -56,7 +56,11 @@ import {
   extractClipboardFiles,
   extractDroppedFiles,
 } from "@/components/dev/fileInputUtils";
-import { PendingFilesList } from "@/components/dev/PendingFilesList";
+import {
+  PendingFilesList,
+  UploadingFilesList,
+  type ActiveUploadItem,
+} from "@/components/dev/PendingFilesList";
 import { TicketLinksEditor } from "@/components/dev/TicketLinksEditor";
 
 const SECTION_LABEL_CLASS =
@@ -81,6 +85,8 @@ export function ReporterTicketDetailDrawer({
   const toast = useToast();
   const [reply, setReply] = useState("");
   const [replyFiles, setReplyFiles] = useState<File[]>([]);
+  const [replyUploadProgress, setReplyUploadProgress] = useState<Record<number, number>>({});
+  const [activeRequestUploads, setActiveRequestUploads] = useState<ActiveUploadItem[]>([]);
   const [requestDragging, setRequestDragging] = useState(false);
   const [replyDragging, setReplyDragging] = useState(false);
   const [reviewNote, setReviewNote] = useState("");
@@ -158,10 +164,24 @@ export function ReporterTicketDetailDrawer({
         is_internal: false,
       });
       const failed: string[] = [];
+      if (replyFiles.length > 0) {
+        const init: Record<number, number> = {};
+        replyFiles.forEach((_, idx) => {
+          init[idx] = 0;
+        });
+        setReplyUploadProgress(init);
+      }
       await Promise.all(
-        replyFiles.map(async (file) => {
+        replyFiles.map(async (file, idx) => {
           try {
-            await uploadDevTicketAttachmentApi(ticketId!, file, created.id);
+            await uploadDevTicketAttachmentApi(
+              ticketId!,
+              file,
+              created.id,
+              undefined,
+              false,
+              (pct) => setReplyUploadProgress((prev) => ({ ...prev, [idx]: pct })),
+            );
           } catch {
             failed.push(file.name);
           }
@@ -172,24 +192,62 @@ export function ReporterTicketDetailDrawer({
     onSuccess: (failed) => {
       setReply("");
       setReplyFiles([]);
+      setReplyUploadProgress({});
       if (replyFileRef.current) replyFileRef.current.value = "";
       invalidate();
       if (failed.length > 0) {
         toast.error(`Reply posted, failed uploads: ${failed.join(", ")}`);
       }
     },
-    onError: (e) => toast.error(ticketErrorDetail(e, "Could not post the reply")),
+    onError: (e) => {
+      setReplyUploadProgress({});
+      toast.error(ticketErrorDetail(e, "Could not post the reply"));
+    },
   });
 
   const uploadMut = useMutation({
     mutationFn: async (files: File[]) => {
+      const batch = files.map((file, idx) => ({
+        file,
+        item: {
+          id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 8)}`,
+          name: file.name,
+          size: file.size,
+          percent: 0,
+          status: "uploading" as const,
+        },
+      }));
+      setActiveRequestUploads((prev) => [...prev, ...batch.map((b) => b.item)]);
+
       const failed: string[] = [];
       await Promise.all(
-        files.map(async (file) => {
+        batch.map(async ({ file, item }) => {
           try {
-            await uploadDevTicketAttachmentApi(ticketId!, file);
+            await uploadDevTicketAttachmentApi(
+              ticketId!,
+              file,
+              undefined,
+              undefined,
+              false,
+              (pct) => {
+                setActiveRequestUploads((prev) =>
+                  prev.map((row) =>
+                    row.id === item.id
+                      ? { ...row, percent: pct, status: pct >= 100 ? "saving" : "uploading" }
+                      : row,
+                  ),
+                );
+              },
+            );
+            setActiveRequestUploads((prev) => prev.filter((row) => row.id !== item.id));
           } catch {
             failed.push(file.name);
+            setActiveRequestUploads((prev) =>
+              prev.map((row) => (row.id === item.id ? { ...row, status: "error" } : row)),
+            );
+            window.setTimeout(() => {
+              setActiveRequestUploads((prev) => prev.filter((row) => row.id !== item.id));
+            }, 2500);
           }
         }),
       );
@@ -670,6 +728,10 @@ export function ReporterTicketDetailDrawer({
                     </div>
                   )}
 
+                  {activeRequestUploads.length > 0 && (
+                    <UploadingFilesList items={activeRequestUploads} />
+                  )}
+
                   {requestAttachments.length > 0 && (
                     <div className="flex flex-col gap-2">
                       {requestAttachments.map((att) => (
@@ -798,6 +860,7 @@ export function ReporterTicketDetailDrawer({
                       <PendingFilesList
                         files={replyFiles}
                         disabled={commentMut.isPending}
+                        progressByIndex={commentMut.isPending ? replyUploadProgress : undefined}
                         onRemove={(idx) =>
                           setReplyFiles((prev) => prev.filter((_, i) => i !== idx))
                         }

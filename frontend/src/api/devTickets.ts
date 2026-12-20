@@ -120,6 +120,7 @@ export const uploadDevTicketAttachmentApi = (
   commentId?: string | null,
   label?: string | null,
   isResolution = false,
+  onProgress?: (percent: number) => void,
 ) => {
   const form = new FormData();
   form.append("file", file);
@@ -127,7 +128,16 @@ export const uploadDevTicketAttachmentApi = (
   if (label?.trim()) form.append("label", label.trim());
   if (isResolution) form.append("is_resolution", "true");
   return api
-    .post<DevUploadResult>(`/dev-tickets/${id}/attachments`, form)
+    .post<DevUploadResult>(`/dev-tickets/${id}/attachments`, form, {
+      onUploadProgress: onProgress
+        ? (event) => {
+            const total = event.total ?? file.size;
+            if (total > 0) {
+              onProgress(Math.min(100, Math.round((event.loaded * 100) / total)));
+            }
+          }
+        : undefined,
+    })
     .then((r) => r.data);
 };
 
