@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { marked } from "marked";
+import DOMPurify from "dompurify";
 import { cn } from "@/lib/utils";
 
 // Configure marked with github-flavored markdown & line breaks
@@ -27,7 +28,9 @@ export function MarkdownContent({ content, className }: MarkdownContentProps) {
       );
       parsed = parsed.replace(/<\/table>/gi, '</table></div>');
 
-      return parsed;
+      return DOMPurify.sanitize(parsed, {
+        ADD_ATTR: ["target", "rel"],
+      });
     } catch (e) {
       console.error("Markdown parse error:", e);
       return content;

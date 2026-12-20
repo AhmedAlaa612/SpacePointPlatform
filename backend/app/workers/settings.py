@@ -101,6 +101,13 @@ async def safe_enqueue(
         )
         return "inline"
 
+    if function == "notify_dev_ticket_job" and args:
+        from app.workers.tasks.dev_tickets import notify_dev_ticket_job
+        asyncio.create_task(
+            notify_dev_ticket_job(None, *args, **kwargs)
+        )
+        return "inline"
+
     logger.warning(
         "Task %r could not be queued and has no in-process fallback — skipped", function
     )

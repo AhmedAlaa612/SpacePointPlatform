@@ -45,6 +45,8 @@ from app.routers.interns import shared as interns_shared
 from app.routers.ambassadors import router as ambassadors_router
 from app.routers.instructors import router as instructors_router
 from app.routers.inventory import router as inventory_router
+from app.routers.dev_tickets import router as dev_tickets_router
+from app.routers.portal_docs import router as portal_docs_router
 from app.routers.games import router as games_router
 from app.routers.ground_station import router as ground_station_router
 from app.routers.instructor_assessment import router as instructor_assessment_router
@@ -120,6 +122,20 @@ async def lifespan(app: FastAPI):
         from app.models.competitions.tournament import CohortTournament, CohortTournamentMatch, CohortTournamentGoal
         from app.models.lms.book import LmsBook, LmsBookEdition, LmsBookEnrollment, LmsBookExerciseResponse, LmsBookProgress
         from app.models.scoped_access import ScopedAccessGrant
+        from app.models.dev_tickets import (
+            DevTicket,
+            DevTicketAssignee,
+            DevTicketAttachment,
+            DevTicketComment,
+            DevTicketRead,
+            DevTicketTimeEntry,
+        )
+        from app.models.portal_docs import (
+            DevTicketDocLink,
+            PortalDocsArticle,
+            PortalDocsCategory,
+            PortalDocsMedia,
+        )
         from app.models.sessions.cohort import CohortCoordinator
         from app.services.website_events import ensure_default_events_seeded
         from app.services.website_case_studies import get_or_seed_case_studies_header, seed_default_case_studies
@@ -129,6 +145,7 @@ async def lifespan(app: FastAPI):
         async with engine.begin() as conn:
             await conn.execute(text("ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'organization';"))
             await conn.execute(text("ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'bd_partner';"))
+            await conn.execute(text("ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'developer';"))
             await conn.run_sync(
                 lambda sync_conn: MegaEvent.__table__.create(sync_conn, checkfirst=True)
             )
@@ -167,6 +184,16 @@ async def lifespan(app: FastAPI):
                 CohortTournament,
                 CohortTournamentMatch,
                 CohortTournamentGoal,
+                PortalDocsCategory,
+                PortalDocsArticle,
+                PortalDocsMedia,
+                DevTicket,
+                DevTicketAssignee,
+                DevTicketComment,
+                DevTicketAttachment,
+                DevTicketRead,
+                DevTicketTimeEntry,
+                DevTicketDocLink,
             ):
                 await conn.run_sync(
                     lambda sync_conn, t=_tbl: t.__table__.create(sync_conn, checkfirst=True)
@@ -410,6 +437,8 @@ app.include_router(spine_router)
 
 # Inventory domain (I1-3): /inventory/*
 app.include_router(inventory_router)
+app.include_router(dev_tickets_router)
+app.include_router(portal_docs_router)
 
 # LMS domain (LM1-3): /lms/*
 app.include_router(lms_router)

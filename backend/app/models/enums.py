@@ -38,6 +38,10 @@ class UserRole(str, enum.Enum):
     # External Business Development Partner role (onboarding -> curated pool & lead submissions)
     bd_applicant = "bd_applicant"
     bd_partner = "bd_partner"
+    # Developer role (2026-12) — owns the technical ticketing backlog at
+    # /dev/backlog and the internal Portal Docs Wiki. Stackable like every other
+    # role (`["intern", "developer"]`); admin still passes every guard.
+    developer = "developer"
 
 
 # ── Interns domain ───────────────────────────────────────────────────────────

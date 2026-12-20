@@ -87,6 +87,7 @@ async def _engine():
         await conn.run_sync(lambda sync_conn: Base.metadata.create_all(sync_conn, checkfirst=True))
         await conn.execute(text("ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'bd_partner';"))
         await conn.execute(text("ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'bd_applicant';"))
+        await conn.execute(text("ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'developer';"))
         await conn.execute(text("ALTER TABLE website_programs ADD COLUMN IF NOT EXISTS show_on_website BOOLEAN NOT NULL DEFAULT TRUE;"))
         await conn.execute(text("ALTER TABLE website_programs ADD COLUMN IF NOT EXISTS show_in_sales BOOLEAN NOT NULL DEFAULT TRUE;"))
         await conn.execute(text("ALTER TABLE website_programs ADD COLUMN IF NOT EXISTS commission_category_key VARCHAR(64);"))

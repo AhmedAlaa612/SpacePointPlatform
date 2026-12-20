@@ -1,0 +1,857 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Link } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertCircle,
+  Calendar,
+  CheckCircle2,
+  FileText,
+  Lock,
+  MessageSquare,
+  Paperclip,
+  Pencil,
+  RotateCcw,
+  Trash2,
+  User as UserIcon,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Spinner } from "@/components/ui/primitives";
+import { useToast } from "@/components/ui/toast";
+import { useAuth } from "@/context/AuthContext";
+import {
+  addDevTicketCommentApi,
+  deleteDevTicketApi,
+  deleteDevTicketAttachmentApi,
+  downloadDevAttachmentApi,
+  getDevTicketApi,
+  markDevTicketReadApi,
+  reviewDevTicketApi,
+  updateDevTicketApi,
+  updateDevTicketAttachmentLabelApi,
+  uploadDevTicketAttachmentApi,
+} from "@/api/devTickets";
+import type {
+  DevAttachment,
+  DevTicketUpdatePayload,
+  ReviewDecision,
+} from "@/types/devTickets";
+import {
+  TICKET_PRIORITY_LABEL,
+  TICKET_STATUS_LABEL,
+  TICKET_TYPE_LABEL,
+} from "@/types/devTickets";
+import {
+  formatBytes,
+  formatTicketDate,
+  formatTicketDateTime,
+  PRIORITY_PILL_CLASS,
+  roleLabel,
+  STATUS_PILL_CLASS,
+  ticketErrorDetail,
+} from "@/components/dev/ticketUtils";
+import { TicketEditForm } from "@/components/dev/TicketEditForm";
+import { TicketAttachmentItem } from "@/components/dev/TicketAttachmentItem";
+
+const SECTION_LABEL_CLASS =
+  "text-xs font-bold uppercase tracking-wider text-muted-foreground";
+
+/**
+ * Stakeholder two-column Ticket Sheet for /my-tickets: same clean reading
+ * layout as the developer sheet with read-only metadata, prominent Expected by,
+ * linked Portal Docs, inline review actions, and public discussion.
+ */
+export function ReporterTicketDetailDrawer({
+  ticketId,
+  onClose,
+  onDeleted,
+}: {
+  ticketId: string | null;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const { user, isAdmin, roles } = useAuth();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [reply, setReply] = useState("");
+  const [replyFiles, setReplyFiles] = useState<File[]>([]);
+  const [reviewNote, setReviewNote] = useState("");
+  const [editing, setEditing] = useState(false);
+  const replyFileRef = useRef<HTMLInputElement>(null);
+  const uploadRef = useRef<HTMLInputElement>(null);
+
+  const isOps = roles.includes("operations");
+
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: ["dev-tickets"] });
+  };
+
+  const { data: ticket, isLoading, isError } = useQuery({
+    queryKey: ["dev-tickets", "detail", ticketId ?? "none"],
+    queryFn: () => getDevTicketApi(ticketId!),
+    enabled: !!ticketId,
+  });
+
+  useEffect(() => {
+    if (!ticketId) return;
+    markDevTicketReadApi(ticketId)
+      .then(() => {
+        void qc.invalidateQueries({ queryKey: ["dev-tickets", "unread-summary"] });
+        void qc.invalidateQueries({ queryKey: ["dev-tickets", "mine"] });
+        void qc.invalidateQueries({ queryKey: ["dev-tickets", "detail", ticketId] });
+      })
+      .catch(() => {});
+  }, [ticketId, qc]);
+
+  useEffect(() => {
+    setReply("");
+    setReplyFiles([]);
+    setReviewNote("");
+    setEditing(false);
+  }, [ticketId]);
+
+  useEffect(() => {
+    if (!ticketId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = "";
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [ticketId, onClose]);
+
+  const editMut = useMutation({
+    mutationFn: (payload: DevTicketUpdatePayload) => updateDevTicketApi(ticketId!, payload),
+    onSuccess: () => {
+      invalidate();
+      setEditing(false);
+      toast.success("Ticket updated");
+    },
+    onError: (e) => toast.error(ticketErrorDetail(e, "Could not update the ticket")),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: () => deleteDevTicketApi(ticketId!),
+    onSuccess: () => {
+      invalidate();
+      toast.success("Ticket deleted");
+      onDeleted();
+    },
+    onError: (e) => toast.error(ticketErrorDetail(e, "Could not delete the ticket")),
+  });
+
+  const commentMut = useMutation({
+    mutationFn: async () => {
+      const created = await addDevTicketCommentApi(ticketId!, {
+        body: reply.trim(),
+        is_internal: false,
+      });
+      const failed: string[] = [];
+      await Promise.all(
+        replyFiles.map(async (file) => {
+          try {
+            await uploadDevTicketAttachmentApi(ticketId!, file, created.id);
+          } catch {
+            failed.push(file.name);
+          }
+        }),
+      );
+      return failed;
+    },
+    onSuccess: (failed) => {
+      setReply("");
+      setReplyFiles([]);
+      if (replyFileRef.current) replyFileRef.current.value = "";
+      invalidate();
+      if (failed.length > 0) {
+        toast.error(`Reply posted, failed uploads: ${failed.join(", ")}`);
+      }
+    },
+    onError: (e) => toast.error(ticketErrorDetail(e, "Could not post the reply")),
+  });
+
+  const uploadMut = useMutation({
+    mutationFn: async (files: File[]) => {
+      const failed: string[] = [];
+      await Promise.all(
+        files.map(async (file) => {
+          try {
+            await uploadDevTicketAttachmentApi(ticketId!, file);
+          } catch {
+            failed.push(file.name);
+          }
+        }),
+      );
+      return failed;
+    },
+    onSuccess: (failed) => {
+      if (uploadRef.current) uploadRef.current.value = "";
+      invalidate();
+      if (failed.length > 0) {
+        toast.error(`Failed uploads: ${failed.join(", ")}`);
+      } else {
+        toast.success("Uploaded");
+      }
+    },
+    onError: (e) => toast.error(ticketErrorDetail(e, "Upload failed")),
+  });
+
+  const deleteAttachmentMut = useMutation({
+    mutationFn: (attachmentId: string) =>
+      deleteDevTicketAttachmentApi(ticketId!, attachmentId),
+    onSuccess: () => {
+      invalidate();
+      toast.success("Attachment removed");
+    },
+    onError: (e) => toast.error(ticketErrorDetail(e, "Could not remove attachment")),
+  });
+
+  const attachmentLabelMut = useMutation({
+    mutationFn: (vars: { attachmentId: string; label: string | null }) =>
+      updateDevTicketAttachmentLabelApi(ticketId!, vars.attachmentId, vars.label),
+    onSuccess: () => invalidate(),
+    onError: (e) => toast.error(ticketErrorDetail(e, "Could not update attachment label")),
+  });
+
+  const reviewMut = useMutation({
+    mutationFn: (vars: { decision: ReviewDecision; feedback_note: string }) =>
+      reviewDevTicketApi(ticketId!, vars),
+    onSuccess: (_data, vars) => {
+      setReviewNote("");
+      invalidate();
+      toast.success(vars.decision === "approved" ? "Approved" : "Changes requested");
+    },
+    onError: (e) => toast.error(ticketErrorDetail(e, "Could not save review decision")),
+  });
+
+  const publicComments = useMemo(
+    () => (ticket?.comments ?? []).filter((c) => !c.is_internal),
+    [ticket?.comments],
+  );
+  const requestAttachments = useMemo(
+    () => (ticket?.attachments ?? []).filter((a) => !a.comment_id && !a.is_resolution),
+    [ticket?.attachments],
+  );
+  const resolutionAttachments = useMemo(
+    () => (ticket?.attachments ?? []).filter((a) => a.is_resolution),
+    [ticket?.attachments],
+  );
+
+  if (!ticketId) return null;
+
+  const handleDownload = async (att: DevAttachment) => {
+    try {
+      await downloadDevAttachmentApi(ticketId, att.id, att.file_name);
+    } catch (e) {
+      toast.error(ticketErrorDetail(e, "Download failed"));
+    }
+  };
+
+  const canRemoveAttachment = (att: DevAttachment) =>
+    isAdmin || att.uploaded_by_user_id === user?.id;
+
+  const canComment =
+    ticket &&
+    (ticket.reporter_user_id === user?.id ||
+      isAdmin ||
+      ticket.can_manage ||
+      (isOps && ticket.visibility === "general"));
+
+  const drawer = (
+    <div
+      className="fixed inset-0 z-40 flex justify-end bg-black/70 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label={ticket ? `${ticket.ticket_number} details` : "Ticket details"}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex h-full w-full max-w-5xl flex-col overflow-hidden border-l border-border bg-background">
+        {isLoading && <Spinner className="py-20" />}
+        {isError && (
+          <div className="p-6">
+            <p className="rounded-[10px] border border-rose-500/50 px-3 py-2 text-sm text-rose-600 dark:text-rose-400">
+              Could not load this ticket.
+            </p>
+          </div>
+        )}
+        {ticket && (
+          <>
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border bg-[var(--sp-card-bg)] px-6 py-4">
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs font-bold tabular-nums text-muted-foreground">
+                    {ticket.ticket_number}
+                  </span>
+                  <span className="rounded-[10px] border border-border px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    {TICKET_TYPE_LABEL[ticket.type]}
+                  </span>
+                  <span
+                    className={cn(
+                      "rounded-[10px] border px-2 py-0.5 text-xs font-semibold",
+                      STATUS_PILL_CLASS[ticket.status],
+                    )}
+                  >
+                    {TICKET_STATUS_LABEL[ticket.status]}
+                  </span>
+                  <span
+                    className={cn(
+                      "rounded-[10px] border px-2 py-0.5 text-xs font-semibold uppercase tracking-wide",
+                      PRIORITY_PILL_CLASS[ticket.priority],
+                    )}
+                  >
+                    {TICKET_PRIORITY_LABEL[ticket.priority]}
+                  </span>
+                  {ticket.visibility === "private" && (
+                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                      <Lock size={12} /> Private
+                    </span>
+                  )}
+                </div>
+                <h2 className="font-display text-xl font-bold tracking-tight text-foreground">
+                  {ticket.title}
+                </h2>
+                <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <UserIcon size={13} />
+                    {ticket.reporter_name} ({roleLabel(ticket.reporter_role)})
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 tabular-nums">
+                    <Calendar size={13} />
+                    Submitted {formatTicketDateTime(ticket.created_at)}
+                  </span>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {ticket.can_edit && !editing && (
+                  <button
+                    type="button"
+                    onClick={() => setEditing(true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-border px-3 text-xs font-semibold text-foreground hover:border-primary"
+                  >
+                    <Pencil size={13} /> Edit
+                  </button>
+                )}
+                {ticket.can_delete && (
+                  <button
+                    type="button"
+                    disabled={deleteMut.isPending}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Delete this ticket and its comments and attachments? This cannot be undone.",
+                        )
+                      ) {
+                        deleteMut.mutate();
+                      }
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-rose-500/60 px-3 text-xs font-semibold text-rose-600 hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-400"
+                  >
+                    <Trash2 size={13} /> Delete
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close ticket details"
+                  className="rounded-[10px] p-1.5 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[1fr_320px]">
+              {/* Left Story + Discussion */}
+              <div className="flex flex-col gap-6 p-6 lg:border-r lg:border-border">
+                {ticket.needs_clarification && ticket.status !== "resolved" && (
+                  <div className="flex items-start gap-2.5 rounded-[10px] border-2 border-affair bg-affair/10 p-4 text-sm text-foreground">
+                    <AlertCircle size={16} className="mt-0.5 shrink-0 text-affair dark:text-primary" />
+                    <div className="flex flex-col gap-1">
+                      <span className="text-xs font-bold uppercase tracking-wider text-affair dark:text-primary">
+                        Clarification Needed
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        Reply below to answer and clear this request.
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {ticket.status === "under_review" && (
+                  <div
+                    className={cn(
+                      "flex flex-col gap-3 rounded-[10px] border-2 p-4",
+                      ticket.review_state === "changes_required"
+                        ? "border-rose-500 bg-rose-500/10"
+                        : ticket.review_state === "approved"
+                          ? "border-green-600 bg-green-600/10"
+                          : "border-affair bg-affair/10",
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={cn(
+                          "text-xs font-bold uppercase tracking-wider",
+                          ticket.review_state === "changes_required"
+                            ? "text-rose-600 dark:text-rose-400"
+                            : ticket.review_state === "approved"
+                              ? "text-green-700 dark:text-green-400"
+                              : "text-affair dark:text-primary",
+                        )}
+                      >
+                        {ticket.review_state === "changes_required"
+                          ? "Changes Required"
+                          : ticket.review_state === "approved"
+                            ? "Approved"
+                            : "Ready for Review"}
+                      </span>
+                      {ticket.reviewer_name && (
+                        <span className="text-xs text-muted-foreground">
+                          Reviewer: <strong className="text-foreground">{ticket.reviewer_name}</strong>
+                        </span>
+                      )}
+                    </div>
+                    {ticket.review_request_note && (
+                      <p className="whitespace-pre-wrap text-sm text-foreground">
+                        {ticket.review_request_note}
+                      </p>
+                    )}
+                    {ticket.review_feedback && (
+                      <p className="whitespace-pre-wrap rounded-[10px] border border-border bg-background/70 px-3 py-2 text-sm text-foreground">
+                        {ticket.review_feedback}
+                      </p>
+                    )}
+                    {ticket.linked_articles.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        {ticket.linked_articles.map((doc) => (
+                          <Link
+                            key={doc.id}
+                            to="/docs"
+                            search={{ slug: doc.slug } as never}
+                            onClick={onClose}
+                            className="flex items-center justify-between gap-3 rounded-[10px] border border-border bg-[var(--sp-card-bg)] px-3 py-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary"
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <FileText size={14} className="text-affair dark:text-primary" />
+                              {doc.title}
+                            </span>
+                            <span className="text-affair dark:text-primary">Open Doc</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                    {ticket.can_review && (
+                      <div className="flex flex-col gap-2 pt-1">
+                        <textarea
+                          rows={2}
+                          value={reviewNote}
+                          onChange={(e) => setReviewNote(e.target.value)}
+                          placeholder="Feedback for developer (optional)"
+                          className="w-full rounded-[10px] border-2 border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-affair dark:focus:border-primary"
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={reviewMut.isPending}
+                            onClick={() =>
+                              reviewMut.mutate({
+                                decision: "approved",
+                                feedback_note: reviewNote.trim(),
+                              })
+                            }
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border-2 border-green-600 px-3.5 text-xs font-bold text-green-700 hover:bg-green-600/10 disabled:opacity-50 dark:text-green-400"
+                          >
+                            <CheckCircle2 size={14} /> Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={reviewMut.isPending}
+                            onClick={() =>
+                              reviewMut.mutate({
+                                decision: "changes_required",
+                                feedback_note: reviewNote.trim(),
+                              })
+                            }
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border-2 border-rose-500 px-3.5 text-xs font-bold text-rose-600 hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-400"
+                          >
+                            <RotateCcw size={14} /> Request Changes
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {ticket.status === "resolved" && (
+                  <div className="flex flex-col gap-3 rounded-[10px] border-2 border-green-600 bg-green-600/10 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-green-700 dark:text-green-400">
+                        <CheckCircle2 size={14} /> What Changed
+                      </span>
+                      {ticket.resolved_at && (
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          Resolved {formatTicketDateTime(ticket.resolved_at)}
+                        </span>
+                      )}
+                    </div>
+                    <p className="whitespace-pre-wrap text-sm text-foreground">
+                      {ticket.resolution_message || "Resolved."}
+                    </p>
+                    {ticket.linked_articles.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        {ticket.linked_articles.map((doc) => (
+                          <Link
+                            key={doc.id}
+                            to="/docs"
+                            search={{ slug: doc.slug } as never}
+                            onClick={onClose}
+                            className="flex items-center justify-between gap-3 rounded-[10px] border border-border bg-[var(--sp-card-bg)] px-3 py-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary"
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <FileText size={14} className="text-affair dark:text-primary" />
+                              {doc.title}
+                            </span>
+                            <span className="text-affair dark:text-primary">Read Guide</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                    {resolutionAttachments.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        {resolutionAttachments.map((att) => (
+                          <TicketAttachmentItem
+                            key={att.id}
+                            attachment={att}
+                            onDownload={(a) => void handleDownload(a)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <section className="flex flex-col gap-3">
+                  <h3 className={SECTION_LABEL_CLASS}>Request</h3>
+                  {editing && ticket.can_edit ? (
+                    <TicketEditForm
+                      key={ticket.id}
+                      ticket={ticket}
+                      pending={editMut.isPending}
+                      onSave={(payload) => editMut.mutate(payload)}
+                      onCancel={() => setEditing(false)}
+                    />
+                  ) : (
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                      {ticket.description}
+                    </p>
+                  )}
+
+                  {canComment && (
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <button
+                        type="button"
+                        disabled={uploadMut.isPending}
+                        onClick={() => uploadRef.current?.click()}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-border px-2.5 text-xs font-medium text-foreground hover:border-primary disabled:opacity-50"
+                      >
+                        <Paperclip size={13} />
+                        {uploadMut.isPending ? "Uploading..." : "Attach files"}
+                      </button>
+                      <input
+                        ref={uploadRef}
+                        type="file"
+                        multiple
+                        className="hidden"
+                        onChange={(e) => {
+                          const files = Array.from(e.target.files ?? []);
+                          if (files.length > 0) uploadMut.mutate(files);
+                        }}
+                      />
+                      <span className="text-xs tabular-nums text-muted-foreground">
+                        {formatBytes(ticket.attachment_used_bytes)} of{" "}
+                        {formatBytes(ticket.attachment_limit_bytes)} used
+                      </span>
+                    </div>
+                  )}
+
+                  {requestAttachments.length > 0 && (
+                    <div className="flex flex-col gap-2">
+                      {requestAttachments.map((att) => (
+                        <TicketAttachmentItem
+                          key={att.id}
+                          attachment={att}
+                          onDownload={(a) => void handleDownload(a)}
+                          onRemove={
+                            canRemoveAttachment(att)
+                              ? (a) => {
+                                  if (window.confirm(`Remove "${a.file_name}"?`)) {
+                                    deleteAttachmentMut.mutate(a.id);
+                                  }
+                                }
+                              : undefined
+                          }
+                          removePending={deleteAttachmentMut.isPending}
+                          onLabelSave={
+                            canRemoveAttachment(att)
+                              ? (a, label) =>
+                                  attachmentLabelMut.mutate({
+                                    attachmentId: a.id,
+                                    label,
+                                  })
+                              : undefined
+                          }
+                          labelPending={attachmentLabelMut.isPending}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="flex flex-col gap-4 border-t border-border pt-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className={SECTION_LABEL_CLASS}>Discussion</h3>
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {publicComments.length} update{publicComments.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-2.5">
+                    {publicComments.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">No updates yet.</p>
+                    ) : (
+                      publicComments.map((c) => (
+                        <div
+                          key={c.id}
+                          className="flex flex-col gap-2 rounded-[10px] border border-border bg-[var(--sp-card-bg)] p-3.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-foreground">{c.author_name}</span>
+                              <span className="rounded-[10px] border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                                {roleLabel(c.author_role)}
+                              </span>
+                            </div>
+                            <span className="tabular-nums text-muted-foreground">
+                              {formatTicketDateTime(c.created_at)}
+                            </span>
+                          </div>
+                          <p className="whitespace-pre-wrap text-sm text-foreground">{c.body}</p>
+                          {c.attachments.length > 0 && (
+                            <div className="flex flex-col gap-2">
+                              {c.attachments.map((att) => (
+                                <TicketAttachmentItem
+                                  key={att.id}
+                                  attachment={att}
+                                  onDownload={(a) => void handleDownload(a)}
+                                  onRemove={
+                                    canRemoveAttachment(att)
+                                      ? (a) => {
+                                          if (window.confirm(`Remove "${a.file_name}"?`)) {
+                                            deleteAttachmentMut.mutate(a.id);
+                                          }
+                                        }
+                                      : undefined
+                                  }
+                                  removePending={deleteAttachmentMut.isPending}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {canComment && (
+                    <div className="flex flex-col gap-2.5 rounded-[10px] border-2 border-border bg-[var(--sp-card-bg)] p-3">
+                      <textarea
+                        rows={3}
+                        value={reply}
+                        onChange={(e) => setReply(e.target.value)}
+                        placeholder="Write a reply"
+                        className="w-full resize-none bg-transparent text-sm text-foreground outline-none"
+                      />
+                      {replyFiles.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {replyFiles.map((file, idx) => (
+                            <span
+                              key={`${file.name}-${file.lastModified}-${idx}`}
+                              className="inline-flex items-center gap-1.5 rounded-[10px] border border-border px-2 py-0.5 text-xs text-muted-foreground"
+                            >
+                              {file.name} ({formatBytes(file.size)})
+                              <button
+                                type="button"
+                                aria-label={`Remove ${file.name}`}
+                                onClick={() =>
+                                  setReplyFiles((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                              >
+                                <X size={12} />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => replyFileRef.current?.click()}
+                            className="inline-flex h-8 items-center gap-1 rounded-[10px] border border-border px-2.5 text-xs font-medium text-muted-foreground hover:border-primary hover:text-foreground"
+                          >
+                            <Paperclip size={13} /> Attach
+                          </button>
+                          <input
+                            ref={replyFileRef}
+                            type="file"
+                            multiple
+                            className="hidden"
+                            onChange={(e) => {
+                              setReplyFiles((prev) => [
+                                ...prev,
+                                ...Array.from(e.target.files ?? []),
+                              ]);
+                              e.target.value = "";
+                            }}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={commentMut.isPending || !reply.trim()}
+                          onClick={() => commentMut.mutate()}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[10px] bg-primary px-3.5 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                        >
+                          <MessageSquare size={13} />
+                          {commentMut.isPending ? "Sending..." : "Send"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              {/* Right Read-Only Details Rail */}
+              <aside className="flex flex-col gap-5 bg-[var(--sp-card-bg)] p-6">
+                <div className="flex flex-col gap-3">
+                  <h3 className={SECTION_LABEL_CLASS}>Details</h3>
+                  <dl className="flex flex-col gap-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-muted-foreground">Status</dt>
+                      <dd>
+                        <span
+                          className={cn(
+                            "rounded-[10px] border px-2 py-0.5 text-xs font-semibold",
+                            STATUS_PILL_CLASS[ticket.status],
+                          )}
+                        >
+                          {TICKET_STATUS_LABEL[ticket.status]}
+                        </span>
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-muted-foreground">Priority</dt>
+                      <dd>
+                        <span
+                          className={cn(
+                            "rounded-[10px] border px-2 py-0.5 text-xs font-semibold uppercase tracking-wide",
+                            PRIORITY_PILL_CLASS[ticket.priority],
+                          )}
+                        >
+                          {TICKET_PRIORITY_LABEL[ticket.priority]}
+                        </span>
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-muted-foreground">Expected by</dt>
+                      <dd
+                        className={cn(
+                          "font-bold tabular-nums",
+                          ticket.expected_date
+                            ? "text-affair dark:text-primary"
+                            : "text-muted-foreground",
+                        )}
+                      >
+                        {ticket.expected_date
+                          ? formatTicketDate(ticket.expected_date)
+                          : "Not set"}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-muted-foreground">Needed by</dt>
+                      <dd className="tabular-nums text-foreground">
+                        {ticket.needed_by_date
+                          ? formatTicketDate(ticket.needed_by_date)
+                          : "Not set"}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-muted-foreground">Assignee</dt>
+                      <dd className="font-semibold text-foreground">
+                        {ticket.assignees.length > 0
+                          ? ticket.assignees.map((a) => a.full_name).join(", ")
+                          : "Unassigned"}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-muted-foreground">Reviewer</dt>
+                      <dd className="font-semibold text-foreground">
+                        {ticket.reviewer_name ?? "None"}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                {ticket.labels.length > 0 && (
+                  <div className="flex flex-col gap-2 border-t border-border pt-4">
+                    <h3 className={SECTION_LABEL_CLASS}>Labels</h3>
+                    <div className="flex flex-wrap gap-1.5">
+                      {ticket.labels.map((lbl) => (
+                        <span
+                          key={lbl}
+                          className="rounded-[10px] border border-primary px-2 py-0.5 text-xs font-semibold text-primary"
+                        >
+                          {lbl}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-2.5 border-t border-border pt-4">
+                  <h3 className={SECTION_LABEL_CLASS}>Linked Docs</h3>
+                  {ticket.linked_articles.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">No docs linked yet.</p>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {ticket.linked_articles.map((doc) => (
+                        <Link
+                          key={doc.id}
+                          to="/docs"
+                          search={{ slug: doc.slug } as never}
+                          onClick={onClose}
+                          className="flex items-center gap-2 rounded-[10px] border border-border bg-background p-2.5 text-xs font-bold text-foreground transition-colors hover:border-primary"
+                        >
+                          <FileText size={13} className="shrink-0 text-affair dark:text-primary" />
+                          <span>{doc.title}</span>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </aside>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  if (typeof document === "undefined") return null;
+  return createPortal(drawer, document.body);
+}

@@ -215,3 +215,10 @@ require_website_admin = RequireRole(["operations", "admin"])
 # ── Business Development / Sales Partner domain ────────────────────────────
 require_bd_partner = RequireRole(["bd_partner"])
 require_sales_admin = RequireRole(["operations"])
+
+# ── Developer / technical ticketing domain (2026-12) ───────────────────────
+# `developer` owns the /dev/backlog board, the ticket review/receipt endpoints
+# and the Portal Docs Wiki authoring surface. `admin` passes automatically (see
+# RequireRole). Reporters of any role use the get_current_active_user routes
+# under /dev-tickets (create / mine / comment / attachments / read).
+require_developer = RequireRole(["developer"])

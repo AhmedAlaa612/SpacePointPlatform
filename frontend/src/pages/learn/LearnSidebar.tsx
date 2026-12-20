@@ -13,6 +13,7 @@ import {
   STUDENT_NAVIGATION_QUERY_KEY,
 } from "@/lib/studentNavigation";
 import { isStudentOnlyAccount } from "@/lib/roleHome";
+import { TicketLauncherMenu } from "@/components/dev/TicketLauncherMenu";
 import { NAV_ITEMS, type LearnNavActive } from "./nav/navItems";
 import {
   BackToPortalButton,
@@ -191,6 +192,7 @@ export function LearnSidebar({
           {user ? (
             <>
               <LearnTutorialButton align="left" side="top" />
+              <TicketLauncherMenu compact align="left" side="top" />
               <LearnNotificationsBell align="left" side="top" />
               <LearnProfileMenu surface="desktop" />
             </>

@@ -24,6 +24,7 @@ from app.workers.tasks.announcements import send_announcement_job
 from app.workers.tasks.birthdays import send_daily_birthday_emails
 from app.workers.tasks.certificates import send_cohort_certificates_job
 from app.workers.tasks.cohort_interest import send_cohort_interest_notifications
+from app.workers.tasks.dev_tickets import notify_dev_ticket_job
 from app.workers.tasks.imports import (
     run_competition_registration_import_job,
     send_import_batch_emails,
@@ -78,6 +79,7 @@ class WorkerSettings:
         # and commit per-batch so progress persists across retries.
         func(send_announcement_job, timeout=14400, max_tries=2),
         check_sales_slas,
+        notify_dev_ticket_job,
     ]
     cron_jobs = [
         cron(heartbeat, minute=set(range(0, 60, 5)), run_at_startup=True),

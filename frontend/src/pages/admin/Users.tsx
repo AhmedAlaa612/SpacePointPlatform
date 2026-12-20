@@ -21,7 +21,7 @@ import { CountrySelect } from "@/components/ui/CountrySelect"
 import { CityNameSelect } from "@/components/ui/CitySelect"
 import { OrgGrantsAndQuotasForm, type OrgGrantsAndQuotasData } from "@/components/organization/OrgGrantsAndQuotasForm"
 
-const ALL_ROLES: Role[] = ["admin", "intern", "leader", "applicant", "instructor", "facilitator", "ambassador", "teacher", "operations", "coo", "storekeeper", "student", "judge", "lms_author", "observer", "organization", "mentor", "bd_applicant", "bd_partner"]
+const ALL_ROLES: Role[] = ["admin", "intern", "leader", "applicant", "instructor", "facilitator", "ambassador", "teacher", "operations", "coo", "storekeeper", "student", "judge", "lms_author", "observer", "organization", "mentor", "bd_applicant", "bd_partner", "developer"]
 
 const roleBadgeColor: Record<Role, string> = {
   admin: "bg-foreground text-background",
@@ -43,6 +43,7 @@ const roleBadgeColor: Record<Role, string> = {
   mentor: "bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-400",
   bd_applicant: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400",
   bd_partner: "bg-[#653F84]/15 text-[#653F84] dark:text-[#A880FF]",
+  developer: "bg-foreground/10 text-foreground",
 }
 
 /* ================================================================== */

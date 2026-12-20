@@ -65,6 +65,21 @@ The palette is strictly **Purple, Black, White, and Grayscale**, with **Rose** (
 
 ---
 
+## 4.5 Dev Ticketing Surface Rules (`/dev/backlog`, `/my-tickets`)
+
+- **No amber/yellow anywhere.** Unread comments are signalled by a `w-[3px]` `bg-primary` left accent bar on the card/row plus a `bg-primary` count badge on the commentary icon; the accent never replaces the border.
+- **Stroke precedence** on ticket cards and list rows (first match wins):
+  1. `review_state === "changes_required"` → `border-rose-500 ring-1 ring-rose-500/30`
+  2. `review_state === "approved"` → `border-green-600 ring-1 ring-green-600/30`
+  3. `review_state === "pending"` or `status === "under_review"` → `border-affair ring-1 ring-affair/30`
+  4. default → `border-border hover:border-primary`
+- Rose/green are used **only** for status/review state (pills, strokes, approve/request-changes controls); all other surfaces stay on `primary`, `affair`, `space-900`, `space-800`, `card`, `border`, `muted-foreground`.
+- Ticket numbers, dates, counts, byte quotas, and pulse numbers are `tabular-nums`; ticket numbers use `font-mono`.
+- The support launcher is a single icon button (`TicketLauncherMenu`, LifeBuoy) mounted next to `TutorialLauncherMenu` in every shell (portal, applicant, Learn sidebar + mobile tab bar); it is the entry point for Report a Problem (all roles), Request a Feature (operations/admin only), and My Tickets (all roles, unread badge).
+- No middle-dot metadata strings; render each field as a separate spaced item or chip.
+
+---
+
 ## 5. Standard Pagination Contract (Default 20 / Page)
 
 Every growing table, roster, progress grid, or feed must be paginated using the shared portal contract:

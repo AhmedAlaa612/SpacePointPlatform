@@ -33,7 +33,9 @@ export type Role =
   | "organization"
   | "mentor"
   | "bd_applicant"
-  | "bd_partner";
+  | "bd_partner"
+  // Developer role (2026-12) — owns /dev/backlog and the internal Portal Docs Wiki.
+  | "developer";
 
 /**
  * There is deliberately no `ROLE_DOMAIN` map. One existed until I0-1
@@ -67,6 +69,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   mentor: "Mentor",
   bd_applicant: "BD Partner Application",
   bd_partner: "BD Partner",
+  developer: "Developer",
 };
 
 export type OrgSandboxRole = "owner" | "coordinator" | "instructor" | "judge" | "observer";

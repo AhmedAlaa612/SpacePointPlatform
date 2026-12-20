@@ -41,6 +41,7 @@ export function roleHomePath(role: Role | null, orgRole: OrgSandboxRole | null =
     case "mentor": return "/mentor/settings";
     case "bd_applicant": return "/partners/onboarding";
     case "bd_partner": return "/partners";
+    case "developer": return "/dev/backlog";
     // Safety net only — activeRole should never be observer (see
     // resolveActiveRole + RoleSwitcher filtering). Observers run the
     // student engine, so /learn is the sane landing if it ever happens.

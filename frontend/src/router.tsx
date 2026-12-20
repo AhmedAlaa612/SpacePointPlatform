@@ -103,6 +103,11 @@ import CompetitionJudging from "@/pages/admin/CompetitionJudging";
 import JudgeTeams from "@/pages/judge/JudgeTeams";
 import JudgeTeamDetail from "@/pages/judge/JudgeTeamDetail";
 import JudgeTournament from "@/pages/judge/JudgeTournament";
+
+// Dev ticketing (2026-12) — /dev/backlog (developer + admin) and /my-tickets (all roles)
+import DevBacklog from "@/pages/dev/Backlog";
+import MyTickets from "@/pages/shared/MyTickets";
+import PortalDocs from "@/pages/shared/PortalDocs";
 import AdminSessionDetail from "@/pages/admin/SessionDetail";
 import SessionGameAssignmentDetail from "@/pages/admin/SessionGameAssignmentDetail";
 import AdminContacts from "@/pages/admin/Contacts";
@@ -755,6 +760,13 @@ const requireAdminRole = () => {
   }
 };
 
+const requireDevRole = () => {
+  const role = localStorage.getItem("active_role");
+  if (role !== "developer" && role !== "admin") {
+    throw redirect({ to: "/" });
+  }
+};
+
 const adminHubRoute = createRoute({
   getParentRoute: () => authLayoutRoute,
   path: "/admin",
@@ -1175,6 +1187,62 @@ const organizationRoutes = [
 // standalone shell like /learn) since a judge otherwise uses the ordinary
 // portal chrome (AppShell/Sidebar) — it just has one page and no other role
 // may see it.
+// Dev domain (2026-12): developer + admin only. /dev/backlog is the developer
+// role's home and hosts the technical ticketing board + detail drawer.
+const devLayoutRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/dev",
+  beforeLoad: requireDevRole,
+  component: Outlet,
+});
+
+const pdev = () => devLayoutRoute;
+
+const devRoutes = [
+  createRoute({
+    getParentRoute: pdev,
+    path: "/backlog",
+    component: DevBacklog,
+    validateSearch: (
+      search: Record<string, unknown>,
+    ): { ticket?: string } => ({
+      ticket: typeof search.ticket === "string" ? search.ticket : undefined,
+    }),
+  }),
+];
+
+// Reporter landing for every role (notification deep links use ?ticket={id}).
+const myTicketsRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/my-tickets",
+  component: MyTickets,
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { ticket?: string } => ({
+    ticket: typeof search.ticket === "string" ? search.ticket : undefined,
+  }),
+});
+
+const portalDocsRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/docs",
+  component: PortalDocs,
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    slug?: string;
+    create?: string;
+    ticketId?: string;
+    ticketNumber?: string;
+  } => ({
+    slug: typeof search.slug === "string" ? search.slug : undefined,
+    create: typeof search.create === "string" ? search.create : undefined,
+    ticketId: typeof search.ticketId === "string" ? search.ticketId : undefined,
+    ticketNumber:
+      typeof search.ticketNumber === "string" ? search.ticketNumber : undefined,
+  }),
+});
+
 const judgeLayoutRoute = createRoute({
   getParentRoute: () => authLayoutRoute,
   path: "/judge",
@@ -1807,6 +1875,9 @@ const routeTree = rootRoute.addChildren([
     mentorSessionsRoute,
     mentorsDirectoryRoute,
     mentorDetailRoute,
+    myTicketsRoute,
+    portalDocsRoute,
+    devLayoutRoute.addChildren(devRoutes),
     adminHubRoute,
     adminUsersRoute,
     adminDocumentsRoute,

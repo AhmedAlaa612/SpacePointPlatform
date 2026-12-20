@@ -70,6 +70,7 @@ import { slugifyTourId } from "@/lib/tours";
 import { cn } from "@/lib/utils";
 import { TourProvider } from "@/context/TourContext";
 import { TutorialLauncherMenu } from "@/components/ui/SpacePointTourCard";
+import { TicketLauncherMenu } from "@/components/dev/TicketLauncherMenu";
 import { CompleteProfileModal } from "@/components/CompleteProfileModal";
 
 interface NavItem {
@@ -279,9 +280,15 @@ const ADMIN_NAV_ITEMS: NavItem[] = [
   BD_GROUP,
   mk("Birthdays", "/admin/birthdays"),
   mk("Announcements", "/admin/announcements"),
+  mk("Dev Backlog", "/dev/backlog"),
   mk("Learn", "/learn"),
   mk("Settings", "/admin/settings"),
   mk("Operations", "/operations/dashboard"),
+];
+
+const DEV_NAV_ITEMS: NavItem[] = [
+  mk("Dev Backlog", "/dev/backlog"),
+  mk("Learn", "/learn"),
 ];
 
 const SALES_GROUP = mkGroup("Sales", undefined, [
@@ -373,6 +380,7 @@ const DOMAIN_TITLE: Record<string, string> = {
   organization: "Partners",
   partners: "Business Development",
   bd: "Business Development",
+  dev: "Dev",
 };
 
 /**
@@ -492,6 +500,12 @@ function getNavItems(
       ];
     }
     return OPERATIONS_NAV_ITEMS;
+  }
+  if (pathname.startsWith("/dev")) {
+    if (activeRole === "admin") {
+      return ADMIN_NAV_ITEMS;
+    }
+    return DEV_NAV_ITEMS;
   }
   if (pathname.startsWith("/bd")) {
     if (activeRole === "admin") {
@@ -660,6 +674,9 @@ function getNavItems(
   }
   if (activeRole === "admin") {
     return ADMIN_NAV_ITEMS;
+  }
+  if (activeRole === "developer") {
+    return DEV_NAV_ITEMS;
   }
   if (activeRole === "operations") {
     return OPERATIONS_NAV_ITEMS;
@@ -1212,9 +1229,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                     ? "/learn"
                     : activeRole === "lms_author"
                       ? "/lms-authoring/courses"
-                      : activeRole === "organization"
-                        ? orgRoleHomePath(activeOrgRole)
-                        : "/interns/profile";
+                      : activeRole === "developer"
+                        ? "/dev/backlog"
+                        : activeRole === "organization"
+                          ? orgRoleHomePath(activeOrgRole)
+                          : "/interns/profile";
 
   // Body scroll lock + Escape-to-close for the mobile drawer.
   useEffect(() => {
@@ -1385,6 +1404,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <DomainIcon className="h-9 w-auto" />
             </Link>
             <div className="flex items-center gap-0.5">
+              <TicketLauncherMenu compact align="right" side="bottom" />
               <ThemeToggle />
               <NotificationsBell />
               <Avatar to={profileTo} size="sm" />
@@ -1409,6 +1429,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
             <div className="flex items-center gap-1.5">
               <PortalTutorialButton />
+              <TicketLauncherMenu align="right" side="bottom" />
               <NotificationsBell />
               <RoleSwitcher />
               <ThemeToggle />
@@ -1474,6 +1495,7 @@ export function ApplicantShell({ children }: { children: ReactNode }) {
             </button>
             <RoleSwitcher />
             <PortalTutorialButton tourAttr="applicant-tutorial-btn" />
+            <TicketLauncherMenu align="right" side="bottom" />
             <button
               type="button"
               onClick={handleLogout}
@@ -1531,8 +1553,9 @@ export function ApplicantShell({ children }: { children: ReactNode }) {
                     <span>Explore courses</span>
                   </button>
 
-                  <div className="pt-2">
+                  <div className="pt-2 flex items-center gap-2">
                     <PortalTutorialButton tourAttr="applicant-tutorial-btn" />
+                    <TicketLauncherMenu compact align="left" side="top" />
                   </div>
                 </div>
               </div>

@@ -13,6 +13,7 @@ import {
   STUDENT_NAVIGATION_QUERY_KEY,
 } from "@/lib/studentNavigation";
 import { isStudentOnlyAccount } from "@/lib/roleHome";
+import { TicketLauncherMenu } from "@/components/dev/TicketLauncherMenu";
 import { NAV_ITEMS, type LearnNavActive } from "./navItems";
 import {
   LearnNotificationsBell,
@@ -137,6 +138,7 @@ export function LearnMobileTabBar({ active }: { active: LearnNavActive }) {
                 <Home size={20} />
               </Link>
               <LearnTutorialButton />
+              <TicketLauncherMenu compact align="right" side="top" />
               <ThemeToggle />
               <LearnNotificationsBell />
               <LearnProfileMenu surface="mobile" />
