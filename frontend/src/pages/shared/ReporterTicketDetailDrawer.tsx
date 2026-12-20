@@ -7,7 +7,6 @@ import {
   Calendar,
   CheckCircle2,
   FileText,
-  Lock,
   MessageSquare,
   Paperclip,
   Pencil,
@@ -282,9 +281,10 @@ export function ReporterTicketDetailDrawer({
         )}
         {ticket && (
           <>
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border bg-[var(--sp-card-bg)] px-6 py-4">
-              <div className="flex min-w-0 flex-1 flex-col gap-2">
-                <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col gap-3 border-b border-border bg-[var(--sp-card-bg)] px-4 py-4 sm:px-6">
+              {/* Row 1: Meta pills + pinned close button */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 pt-1">
                   <span className="font-mono text-xs font-bold tabular-nums text-muted-foreground">
                     {ticket.ticket_number}
                   </span>
@@ -307,68 +307,97 @@ export function ReporterTicketDetailDrawer({
                   >
                     {TICKET_PRIORITY_LABEL[ticket.priority]}
                   </span>
-                  {ticket.visibility === "private" && (
-                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                      <Lock size={12} /> Private
-                    </span>
-                  )}
                 </div>
-                <h2 className="font-display text-xl font-bold tracking-tight text-foreground">
-                  {ticket.title}
-                </h2>
-                <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5">
-                    <UserIcon size={13} />
-                    {ticket.reporter_name} ({roleLabel(ticket.reporter_role)})
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 tabular-nums">
-                    <Calendar size={13} />
-                    Submitted {formatTicketDateTime(ticket.created_at)}
-                  </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close ticket details"
+                    className="rounded-[10px] p-1.5 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+                  >
+                    <X size={18} />
+                  </button>
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {ticket.can_edit && !editing && (
-                  <button
-                    type="button"
-                    onClick={() => setEditing(true)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-border px-3 text-xs font-semibold text-foreground hover:border-primary"
-                  >
-                    <Pencil size={13} /> Edit
-                  </button>
+
+              {/* Row 2: Title + reporter metadata + primary actions */}
+              <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <h2 className="font-display text-lg font-bold tracking-tight text-foreground break-words sm:text-xl">
+                    {ticket.title}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                      <UserIcon size={13} />
+                      {ticket.reporter_name} ({roleLabel(ticket.reporter_role)})
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <Calendar size={13} />
+                      Submitted {formatTicketDateTime(ticket.created_at)}
+                    </span>
+                  </div>
+                </div>
+                {((ticket.can_edit && !editing) || ticket.can_delete) && (
+                  <div className="flex flex-wrap items-center gap-2 md:shrink-0">
+                    {ticket.can_edit && !editing && (
+                      <button
+                        type="button"
+                        onClick={() => setEditing(true)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-border px-3 text-xs font-semibold text-foreground hover:border-primary"
+                      >
+                        <Pencil size={13} /> Edit
+                      </button>
+                    )}
+                    {ticket.can_delete && (
+                      <button
+                        type="button"
+                        disabled={deleteMut.isPending}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              "Delete this ticket and its comments and attachments? This cannot be undone.",
+                            )
+                          ) {
+                            deleteMut.mutate();
+                          }
+                        }}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-rose-500/60 px-3 text-xs font-semibold text-rose-600 hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-400"
+                      >
+                        <Trash2 size={13} /> Delete
+                      </button>
+                    )}
+                  </div>
                 )}
-                {ticket.can_delete && (
-                  <button
-                    type="button"
-                    disabled={deleteMut.isPending}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          "Delete this ticket and its comments and attachments? This cannot be undone.",
-                        )
-                      ) {
-                        deleteMut.mutate();
-                      }
-                    }}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-rose-500/60 px-3 text-xs font-semibold text-rose-600 hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-400"
-                  >
-                    <Trash2 size={13} /> Delete
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close ticket details"
-                  className="rounded-[10px] p-1.5 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
-                >
-                  <X size={18} />
-                </button>
               </div>
             </div>
 
             <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[1fr_320px]">
               {/* Left Story + Discussion */}
-              <div className="flex flex-col gap-6 p-6 lg:border-r lg:border-border">
+              <div className="flex flex-col gap-6 p-4 sm:p-6 lg:border-r lg:border-border">
+                {/* Linked Documentation References */}
+                {ticket.linked_articles.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <span className={SECTION_LABEL_CLASS}>Documentation</span>
+                    <div className="flex flex-col gap-2">
+                      {ticket.linked_articles.map((doc) => (
+                        <Link
+                          key={doc.id}
+                          to="/docs"
+                          search={{ slug: doc.slug } as never}
+                          onClick={onClose}
+                          className="flex items-center justify-between gap-3 rounded-[10px] border border-border bg-[var(--sp-card-bg)] px-3.5 py-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary"
+                        >
+                          <span className="inline-flex min-w-0 items-center gap-2">
+                            <FileText size={14} className="shrink-0 text-affair dark:text-primary" />
+                            <span className="break-words">{doc.title}</span>
+                          </span>
+                          <span className="shrink-0 text-affair dark:text-primary">Open Doc</span>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {ticket.needs_clarification && ticket.status !== "resolved" && (
                   <div className="flex items-start gap-2.5 rounded-[10px] border-2 border-affair bg-affair/10 p-4 text-sm text-foreground">
                     <AlertCircle size={16} className="mt-0.5 shrink-0 text-affair dark:text-primary" />
@@ -427,25 +456,6 @@ export function ReporterTicketDetailDrawer({
                         {ticket.review_feedback}
                       </p>
                     )}
-                    {ticket.linked_articles.length > 0 && (
-                      <div className="flex flex-col gap-2">
-                        {ticket.linked_articles.map((doc) => (
-                          <Link
-                            key={doc.id}
-                            to="/docs"
-                            search={{ slug: doc.slug } as never}
-                            onClick={onClose}
-                            className="flex items-center justify-between gap-3 rounded-[10px] border border-border bg-[var(--sp-card-bg)] px-3 py-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary"
-                          >
-                            <span className="inline-flex items-center gap-2">
-                              <FileText size={14} className="text-affair dark:text-primary" />
-                              {doc.title}
-                            </span>
-                            <span className="text-affair dark:text-primary">Open Doc</span>
-                          </Link>
-                        ))}
-                      </div>
-                    )}
                     {ticket.can_review && (
                       <div className="flex flex-col gap-2 pt-1">
                         <textarea
@@ -503,25 +513,6 @@ export function ReporterTicketDetailDrawer({
                     <p className="whitespace-pre-wrap text-sm text-foreground">
                       {ticket.resolution_message || "Resolved."}
                     </p>
-                    {ticket.linked_articles.length > 0 && (
-                      <div className="flex flex-col gap-2">
-                        {ticket.linked_articles.map((doc) => (
-                          <Link
-                            key={doc.id}
-                            to="/docs"
-                            search={{ slug: doc.slug } as never}
-                            onClick={onClose}
-                            className="flex items-center justify-between gap-3 rounded-[10px] border border-border bg-[var(--sp-card-bg)] px-3 py-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary"
-                          >
-                            <span className="inline-flex items-center gap-2">
-                              <FileText size={14} className="text-affair dark:text-primary" />
-                              {doc.title}
-                            </span>
-                            <span className="text-affair dark:text-primary">Read Guide</span>
-                          </Link>
-                        ))}
-                      </div>
-                    )}
                     {resolutionAttachments.length > 0 && (
                       <div className="flex flex-col gap-2">
                         {resolutionAttachments.map((att) => (
@@ -788,14 +779,6 @@ export function ReporterTicketDetailDrawer({
                         {ticket.needed_by_date
                           ? formatTicketDate(ticket.needed_by_date)
                           : "Not set"}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-muted-foreground">Assignee</dt>
-                      <dd className="font-semibold text-foreground">
-                        {ticket.assignees.length > 0
-                          ? ticket.assignees.map((a) => a.full_name).join(", ")
-                          : "Unassigned"}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-2">

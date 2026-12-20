@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Lock, MessageSquare, Paperclip, Plus } from "lucide-react";
+import { FileText, MessageSquare, Paperclip, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { Spinner } from "@/components/ui/primitives";
@@ -261,11 +261,6 @@ function MyTicketRow({
           >
             {TICKET_PRIORITY_LABEL[ticket.priority]}
           </span>
-          {ticket.visibility === "private" && (
-            <span title="Private ticket" className="text-muted-foreground">
-              <Lock size={12} />
-            </span>
-          )}
           {actionLabel && (
             <span className="rounded-[10px] border border-affair px-2 py-0.5 text-xs font-semibold text-affair dark:border-primary dark:text-primary">
               {actionLabel}

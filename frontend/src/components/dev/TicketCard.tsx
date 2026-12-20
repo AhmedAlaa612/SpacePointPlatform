@@ -2,7 +2,6 @@ import {
   ArrowDown,
   ArrowUp,
   FileText,
-  Lock,
   MessageSquare,
   Paperclip,
 } from "lucide-react";
@@ -87,11 +86,6 @@ export function TicketCard({
           >
             {TICKET_PRIORITY_LABEL[ticket.priority]}
           </span>
-          {ticket.visibility === "private" && (
-            <span title="Private ticket" className="text-muted-foreground">
-              <Lock size={12} />
-            </span>
-          )}
         </div>
         {onMoveQueue && queueIndex !== undefined && queueLength !== undefined && (
           <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -146,12 +140,6 @@ export function TicketCard({
             </span>
           ))}
         </div>
-      )}
-
-      {ticket.assignees.length > 0 && (
-        <p className="text-[11px] text-muted-foreground">
-          {ticket.assignees.map((a) => a.full_name).join(", ")}
-        </p>
       )}
 
       <div className="mt-0.5 flex items-center gap-3 border-t border-border pt-2 text-[11px] text-muted-foreground tabular-nums">

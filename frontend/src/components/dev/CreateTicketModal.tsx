@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Paperclip, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ui/toast";
 import {
   createDevTicketApi,
-  getDevDevelopersApi,
   uploadDevTicketAttachmentApi,
 } from "@/api/devTickets";
 import {
@@ -17,7 +16,6 @@ import {
   type DevTicketDetail,
   type TicketPriority,
   type TicketType,
-  type TicketVisibility,
 } from "@/types/devTickets";
 import { formatBytes, ticketErrorDetail } from "@/components/dev/ticketUtils";
 
@@ -57,8 +55,6 @@ export function CreateTicketModal({
   const [type, setType] = useState<TicketType>(defaultType);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [visibility, setVisibility] = useState<TicketVisibility>("general");
-  const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [neededBy, setNeededBy] = useState("");
   const [priority, setPriority] = useState<TicketPriority>("medium");
   const [files, setFiles] = useState<File[]>([]);
@@ -73,22 +69,11 @@ export function CreateTicketModal({
     return list;
   }, [roles]);
 
-  const isInternal = roles.some((r) => r === "developer" || r === "admin");
-
-  const { data: developers = [] } = useQuery({
-    queryKey: ["dev-tickets", "developers"],
-    queryFn: getDevDevelopersApi,
-    enabled: open && isInternal,
-    staleTime: 60_000,
-  });
-
   useEffect(() => {
     if (!open) return;
     setType(allowedTypes.includes(defaultType) ? defaultType : "problem");
     setTitle("");
     setDescription("");
-    setVisibility("general");
-    setAssigneeIds([]);
     setNeededBy("");
     setPriority("medium");
     setFiles([]);
@@ -117,8 +102,7 @@ export function CreateTicketModal({
         priority,
         title: title.trim(),
         description: description.trim(),
-        visibility: isInternal ? visibility : "general",
-        assignee_ids: isInternal && assigneeIds.length > 0 ? assigneeIds : undefined,
+        visibility: "general",
         reporter_role: reporterRole,
         needed_by_date: neededBy || null,
         context_meta: captureContext(activeRole),
@@ -174,10 +158,6 @@ export function CreateTicketModal({
     }
     if (!description.trim()) {
       setError("Please describe the problem or request.");
-      return;
-    }
-    if (isInternal && visibility === "private" && assigneeIds.length === 0) {
-      setError("Select at least one developer for a private ticket.");
       return;
     }
     if (!user) {
@@ -291,60 +271,6 @@ export function CreateTicketModal({
             </select>
           </div>
         </div>
-
-        {isInternal && (
-          <div>
-            <label className={LABEL_CLASS}>
-              Assignees
-            </label>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {developers.length === 0 && (
-                <span className="text-xs text-muted-foreground">No developers found.</span>
-              )}
-              {developers.map((dev) => {
-                const selected = assigneeIds.includes(dev.id);
-                return (
-                  <button
-                    key={dev.id}
-                    type="button"
-                    onClick={() =>
-                      setAssigneeIds((prev) =>
-                        prev.includes(dev.id)
-                          ? prev.filter((id) => id !== dev.id)
-                          : [...prev, dev.id],
-                      )
-                    }
-                    className={cn(
-                      "rounded-[10px] border px-2.5 py-1 text-xs font-medium transition-colors",
-                      selected
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border text-muted-foreground hover:border-primary hover:text-foreground",
-                    )}
-                  >
-                    {dev.full_name}
-                  </button>
-                );
-              })}
-            </div>
-
-            <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
-              <input
-                type="checkbox"
-                checked={visibility === "private"}
-                onChange={(e) =>
-                  setVisibility(e.target.checked ? "private" : "general")
-                }
-                className="accent-[hsl(var(--primary))]"
-              />
-              Private
-            </label>
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              {visibility === "private"
-                ? "Only assigned developers can see this ticket."
-                : "All developers can see this ticket; assignees own the work."}
-            </p>
-          </div>
-        )}
 
         <div>
           <label className={LABEL_CLASS}>Attachments</label>

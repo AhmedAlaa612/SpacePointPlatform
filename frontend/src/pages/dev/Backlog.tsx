@@ -27,7 +27,6 @@ import {
   getDevBoardApi,
   getDevTicketsPagedApi,
   reorderDevQueueApi,
-  getDevDevelopersApi,
 } from "@/api/devTickets";
 import type {
   DevBoardFilters,
@@ -50,13 +49,11 @@ import {
   formatTicketDateTime,
 } from "@/components/dev/ticketUtils";
 
-type Scope = "all" | "general" | "mine" | "my_private";
+type Scope = "all" | "mine";
 
 const SCOPE_LABEL: Record<Scope, string> = {
   all: "All tickets",
-  general: "General",
   mine: "Reported by me",
-  my_private: "My private",
 };
 
 const COLUMN_INITIAL = 20;
@@ -77,7 +74,6 @@ export default function DevBacklog() {
   const [scope, setScope] = useState<Scope>("all");
   const [typeFilter, setTypeFilter] = useState<TicketType | "">("");
   const [statusFilter, setStatusFilter] = useState<TicketStatus | "">("");
-  const [developerFilter, setDeveloperFilter] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [createOpen, setCreateOpen] = useState(false);
@@ -115,11 +111,10 @@ export default function DevBacklog() {
   const filters: DevBoardFilters = useMemo(
     () => ({
       scope,
-      developer_id: developerFilter,
       type: typeFilter || undefined,
       q: debouncedSearch.trim() || undefined,
     }),
-    [scope, typeFilter, debouncedSearch, developerFilter],
+    [scope, typeFilter, debouncedSearch],
   );
 
   const listFilters: DevBoardFilters = useMemo(
@@ -135,7 +130,7 @@ export default function DevBacklog() {
 
   useEffect(() => {
     setPage(1);
-  }, [scope, typeFilter, statusFilter, developerFilter, viewMode, debouncedSearch, backlogSection]);
+  }, [scope, typeFilter, statusFilter, viewMode, debouncedSearch, backlogSection]);
 
   const boardQuery = useQuery({
     queryKey: ["dev-tickets", "board", filters, boardColumnLimit],
@@ -149,13 +144,6 @@ export default function DevBacklog() {
       getDevTicketsPagedApi({ ...listFilters, page, page_size: pageSize }),
     enabled: viewMode === "list" && backlogSection !== "admin-tracker",
     placeholderData: keepPreviousData,
-  });
-
-  const { data: developers = [] } = useQuery({
-    queryKey: ["dev-tickets", "developers"],
-    queryFn: getDevDevelopersApi,
-    enabled: isAdmin,
-    staleTime: 60_000,
   });
 
   const reorderMut = useMutation({
@@ -252,7 +240,7 @@ export default function DevBacklog() {
       {backlogSection !== "admin-tracker" && (
         <>
       <PulseStrip
-        developerId={developerFilter}
+        developerId={undefined}
         onUnderDevClick={() => {
           setBacklogSection("work");
           setStatusFilter("under_dev");
@@ -289,22 +277,6 @@ export default function DevBacklog() {
             </option>
           ))}
         </select>
-
-        {isAdmin && (
-          <select
-            value={developerFilter ?? ""}
-            onChange={(e) => setDeveloperFilter(e.target.value || undefined)}
-            aria-label="Filter by developer"
-            className={selectClass}
-          >
-            <option value="">All developers</option>
-            {developers.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.full_name}
-              </option>
-            ))}
-          </select>
-        )}
 
         <select
           value={typeFilter}
@@ -461,13 +433,12 @@ export default function DevBacklog() {
           )}
           {pagedQuery.data && (
             <div className="flex flex-col gap-2">
-              <div className="hidden grid-cols-[110px_90px_90px_1fr_160px_130px_120px_140px] gap-3 border-b border-border px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground lg:grid">
+              <div className="hidden grid-cols-[110px_90px_90px_1fr_160px_120px_140px] gap-3 border-b border-border px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground lg:grid">
                 <span>Ticket</span>
                 <span>Type</span>
                 <span>Status</span>
                 <span>Title</span>
                 <span>Reporter</span>
-                <span>Assignees</span>
                 <span>Expected by</span>
                 <span>Updated</span>
               </div>
@@ -482,7 +453,7 @@ export default function DevBacklog() {
                     type="button"
                     onClick={() => setSelectedTicket(t.id)}
                     className={cn(
-                      "grid grid-cols-1 gap-2 rounded-[10px] border-2 bg-transparent px-3 py-2.5 text-left text-xs transition-colors hover:border-primary lg:grid-cols-[110px_90px_90px_1fr_160px_130px_120px_140px] lg:items-center lg:gap-3",
+                      "grid grid-cols-1 gap-2 rounded-[10px] border-2 bg-transparent px-3 py-2.5 text-left text-xs transition-colors hover:border-primary lg:grid-cols-[110px_90px_90px_1fr_160px_120px_140px] lg:items-center lg:gap-3",
                       t.status === "under_review" && t.review_state === "changes_required"
                         ? "border-rose-500 ring-1 ring-rose-500/30"
                         : t.status === "under_review" && t.review_state === "approved"
@@ -512,11 +483,6 @@ export default function DevBacklog() {
                     <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                       <span>{t.reporter_name}</span>
                     </span>
-                    <span className="text-[11px] text-muted-foreground">
-                      {t.assignees.length > 0
-                        ? t.assignees.map((a) => a.full_name).join(", ")
-                        : "Unassigned"}
-                    </span>
                     <span
                       className={cn(
                         "text-[11px] tabular-nums",
@@ -531,7 +497,7 @@ export default function DevBacklog() {
                     <span className="text-[11px] tabular-nums text-muted-foreground">
                       {formatTicketDateTime(t.last_activity_at)}
                     </span>
-                    <span className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground tabular-nums lg:col-span-8">
+                    <span className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground tabular-nums lg:col-span-7">
                       <span className="inline-flex items-center gap-1">
                         <MessageSquare size={12} /> {t.comment_count}
                       </span>

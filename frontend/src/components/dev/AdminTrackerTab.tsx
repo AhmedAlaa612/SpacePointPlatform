@@ -164,11 +164,7 @@ export function AdminTrackerTab() {
                     </div>
                     <p className="text-sm font-bold text-foreground">{t.title}</p>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <span>
-                        {t.assignees.length > 0
-                          ? t.assignees.map((a) => a.full_name).join(", ")
-                          : "Unassigned"}
-                      </span>
+                      <span>{t.reporter_name}</span>
                       {t.doc_link_count > 0 && (
                         <span className="inline-flex items-center gap-1 tabular-nums">
                           <FileText size={12} /> {t.doc_link_count}

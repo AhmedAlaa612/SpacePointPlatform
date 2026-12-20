@@ -10,7 +10,6 @@ import {
   ChevronUp,
   Clock,
   FileText,
-  Lock,
   MessageSquare,
   MoreHorizontal,
   Paperclip,
@@ -32,7 +31,6 @@ import {
   deleteDevTicketApi,
   deleteDevTicketAttachmentApi,
   downloadDevAttachmentApi,
-  getDevDevelopersApi,
   getDevReviewersApi,
   getDevTicketApi,
   getDevTimeCategoriesApi,
@@ -152,13 +150,6 @@ export function TicketDetailDrawer({
   const { data: reviewers = [], isLoading: reviewersLoading } = useQuery({
     queryKey: ["dev-tickets", "reviewers"],
     queryFn: getDevReviewersApi,
-    enabled: !!ticketId && !!ticket?.can_manage,
-    staleTime: 60_000,
-  });
-
-  const { data: developers = [] } = useQuery({
-    queryKey: ["dev-tickets", "developers"],
-    queryFn: getDevDevelopersApi,
     enabled: !!ticketId && !!ticket?.can_manage,
     staleTime: 60_000,
   });
@@ -441,13 +432,6 @@ export function TicketDetailDrawer({
     patchMut.mutate({ priority: next });
   };
 
-  const toggleAssignee = (uid: string) => {
-    if (!ticket) return;
-    const cur = ticket.assignees.map((a) => a.user_id);
-    const next = cur.includes(uid) ? cur.filter((id) => id !== uid) : [...cur, uid];
-    patchMut.mutate({ assignee_ids: next });
-  };
-
   const addLabel = (raw: string) => {
     if (!ticket) return;
     const clean = raw.trim().slice(0, 40);
@@ -530,9 +514,10 @@ export function TicketDetailDrawer({
         {ticket && (
           <>
             {/* Sticky Header */}
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border bg-[var(--sp-card-bg)] px-6 py-4">
-              <div className="flex min-w-0 flex-1 flex-col gap-2">
-                <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col gap-3 border-b border-border bg-[var(--sp-card-bg)] px-4 py-4 sm:px-6">
+              {/* Row 1: Meta pills + pinned utility icons */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 pt-1">
                   <span className="font-mono text-xs font-bold tabular-nums text-muted-foreground">
                     {ticket.ticket_number}
                   </span>
@@ -555,136 +540,120 @@ export function TicketDetailDrawer({
                   >
                     {TICKET_PRIORITY_LABEL[ticket.priority]}
                   </span>
-                  {ticket.visibility === "private" && (
-                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                      <Lock size={12} /> Private
-                    </span>
-                  )}
                 </div>
-                <h2 className="font-display text-xl font-bold tracking-tight text-foreground">
-                  {ticket.title}
-                </h2>
-                <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5">
-                    <UserIcon size={13} />
-                    {ticket.reporter_name} ({roleLabel(ticket.reporter_role)})
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 tabular-nums">
-                    <Calendar size={13} />
-                    Submitted {formatTicketDateTime(ticket.created_at)}
-                  </span>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setMenuOpen((v) => !v)}
+                      aria-label="More actions"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-border text-muted-foreground hover:border-primary hover:text-foreground"
+                    >
+                      <MoreHorizontal size={16} />
+                    </button>
+                    {menuOpen && (
+                      <div className="absolute right-0 top-10 z-50 w-52 overflow-hidden rounded-[10px] border border-border bg-popover p-1.5 text-popover-foreground shadow-xl">
+                        {ticket.can_edit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditing(true);
+                              setMenuOpen(false);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-xs font-medium hover:bg-muted"
+                          >
+                            <Pencil size={13} /> Edit request
+                          </button>
+                        )}
+                        {ticket.can_manage && (
+                          <div className="my-1 border-t border-border pt-1">
+                            <p className="px-3 py-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                              Move to stage
+                            </p>
+                            {TICKET_STATUS_ORDER.filter((s) => s !== ticket.status).map((s) => (
+                              <button
+                                key={s}
+                                type="button"
+                                onClick={() => {
+                                  setMenuOpen(false);
+                                  openStageAction(s);
+                                }}
+                                className="flex w-full items-center justify-between rounded-[10px] px-3 py-1.5 text-left text-xs hover:bg-muted"
+                              >
+                                {TICKET_STATUS_LABEL[s]}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {ticket.can_delete && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              if (
+                                window.confirm(
+                                  "Delete this ticket and its comments and attachments? This cannot be undone.",
+                                )
+                              ) {
+                                deleteMut.mutate();
+                              }
+                            }}
+                            className="flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+                          >
+                            <Trash2 size={13} /> Delete ticket
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close ticket details"
+                    className="rounded-[10px] p-1.5 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+                  >
+                    <X size={18} />
+                  </button>
                 </div>
               </div>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
-                {ticket.can_manage && nextCta && (
-                  <button
-                    type="button"
-                    disabled={workflowMut.isPending}
-                    onClick={() => openStageAction(nextCta.target)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-primary px-4 text-xs font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
-                  >
-                    {nextCta.label}
-                  </button>
-                )}
-                {ticket.can_manage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      void navigate({
-                        to: "/docs",
-                        search: {
-                          create: "1",
-                          ticketId: ticket.id,
-                          ticketNumber: ticket.ticket_number,
-                        } as never,
-                      });
-                    }}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-border px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary"
-                  >
-                    <FileText size={13} />
-                    Create &amp; Link Doc
-                  </button>
-                )}
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setMenuOpen((v) => !v)}
-                    aria-label="More actions"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-border text-muted-foreground hover:border-primary hover:text-foreground"
-                  >
-                    <MoreHorizontal size={16} />
-                  </button>
-                  {menuOpen && (
-                    <div className="absolute right-0 top-10 z-50 w-52 overflow-hidden rounded-[10px] border border-border bg-popover p-1.5 text-popover-foreground shadow-xl">
-                      {ticket.can_edit && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditing(true);
-                            setMenuOpen(false);
-                          }}
-                          className="flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-xs font-medium hover:bg-muted"
-                        >
-                          <Pencil size={13} /> Edit request
-                        </button>
-                      )}
-                      {ticket.can_manage && (
-                        <div className="my-1 border-t border-border pt-1">
-                          <p className="px-3 py-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                            Move to stage
-                          </p>
-                          {TICKET_STATUS_ORDER.filter((s) => s !== ticket.status).map((s) => (
-                            <button
-                              key={s}
-                              type="button"
-                              onClick={() => {
-                                setMenuOpen(false);
-                                openStageAction(s);
-                              }}
-                              className="flex w-full items-center justify-between rounded-[10px] px-3 py-1.5 text-left text-xs hover:bg-muted"
-                            >
-                              {TICKET_STATUS_LABEL[s]}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {ticket.can_delete && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            if (
-                              window.confirm(
-                                "Delete this ticket and its comments and attachments? This cannot be undone.",
-                              )
-                            ) {
-                              deleteMut.mutate();
-                            }
-                          }}
-                          className="flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
-                        >
-                          <Trash2 size={13} /> Delete ticket
-                        </button>
-                      )}
-                    </div>
-                  )}
+              {/* Row 2: Title + reporter metadata + primary actions */}
+              <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <h2 className="font-display text-lg font-bold tracking-tight text-foreground break-words sm:text-xl">
+                    {ticket.title}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                      <UserIcon size={13} />
+                      {ticket.reporter_name} ({roleLabel(ticket.reporter_role)})
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <Calendar size={13} />
+                      Submitted {formatTicketDateTime(ticket.created_at)}
+                    </span>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close ticket details"
-                  className="rounded-[10px] p-1.5 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
-                >
-                  <X size={18} />
-                </button>
+
+                {ticket.can_manage && nextCta && (
+                  <div className="flex flex-wrap items-center gap-2 md:shrink-0">
+                    <button
+                      type="button"
+                      disabled={workflowMut.isPending}
+                      onClick={() => openStageAction(nextCta.target)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-primary px-4 text-xs font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                    >
+                      {nextCta.label}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Inline Stage Confirmation Bar */}
             {stageAction && ticket.can_manage && (
-              <div className="flex flex-col gap-3 border-b border-border bg-secondary/40 px-6 py-4">
+              <div className="flex flex-col gap-3 border-b border-border bg-secondary/40 px-4 py-4 sm:px-6">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-foreground">
                     Move to {TICKET_STATUS_LABEL[stageAction]}
@@ -785,7 +754,31 @@ export function TicketDetailDrawer({
             {/* Two-Column Scrollable Body */}
             <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[1fr_320px]">
               {/* LEFT: Story + Timeline (ZERO tabs) */}
-              <div className="flex flex-col gap-6 p-6 lg:border-r lg:border-border">
+              <div className="flex flex-col gap-6 p-4 sm:p-6 lg:border-r lg:border-border">
+                {/* Linked Documentation References */}
+                {ticket.linked_articles.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <span className={SECTION_LABEL_CLASS}>Documentation</span>
+                    <div className="flex flex-col gap-2">
+                      {ticket.linked_articles.map((doc) => (
+                        <Link
+                          key={doc.id}
+                          to="/docs"
+                          search={{ slug: doc.slug } as never}
+                          onClick={onClose}
+                          className="flex items-center justify-between gap-3 rounded-[10px] border border-border bg-[var(--sp-card-bg)] px-3.5 py-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary"
+                        >
+                          <span className="inline-flex min-w-0 items-center gap-2">
+                            <FileText size={14} className="shrink-0 text-affair dark:text-primary" />
+                            <span className="break-words">{doc.title}</span>
+                          </span>
+                          <span className="shrink-0 text-affair dark:text-primary">Open Doc</span>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Clarification Spotlight */}
                 {ticket.needs_clarification && ticket.status !== "resolved" && (
                   <div className="flex items-start gap-2.5 rounded-[10px] border-2 border-affair bg-affair/10 p-4 text-sm text-foreground">
@@ -845,25 +838,6 @@ export function TicketDetailDrawer({
                       <p className="whitespace-pre-wrap rounded-[10px] border border-border bg-background/70 px-3 py-2 text-sm text-foreground">
                         {ticket.review_feedback}
                       </p>
-                    )}
-                    {ticket.linked_articles.length > 0 && (
-                      <div className="flex flex-col gap-2">
-                        {ticket.linked_articles.map((doc) => (
-                          <Link
-                            key={doc.id}
-                            to="/docs"
-                            search={{ slug: doc.slug } as never}
-                            onClick={onClose}
-                            className="flex items-center justify-between gap-3 rounded-[10px] border border-border bg-[var(--sp-card-bg)] px-3 py-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary"
-                          >
-                            <span className="inline-flex items-center gap-2">
-                              <FileText size={14} className="text-affair dark:text-primary" />
-                              {doc.title}
-                            </span>
-                            <span className="text-affair dark:text-primary">Open Doc</span>
-                          </Link>
-                        ))}
-                      </div>
                     )}
                     {ticket.can_review && (
                       <div className="flex flex-col gap-2 pt-1">
@@ -1388,58 +1362,7 @@ export function TicketDetailDrawer({
                         {ticket.reviewer_name ?? "None"}
                       </dd>
                     </div>
-                    {isAdmin && (
-                      <div className="flex items-center justify-between gap-2">
-                        <dt className="text-muted-foreground">Visibility</dt>
-                        <dd>
-                          <select
-                            value={ticket.visibility}
-                            disabled={patchMut.isPending}
-                            onChange={(e) =>
-                              patchMut.mutate({
-                                visibility: e.target.value as "general" | "private",
-                              })
-                            }
-                            aria-label="Ticket visibility"
-                            className="h-8 rounded-[10px] border-2 border-border bg-transparent px-2 text-xs font-semibold text-foreground outline-none focus:border-affair dark:focus:border-primary"
-                          >
-                            <option value="general">General</option>
-                            <option value="private">Private</option>
-                          </select>
-                        </dd>
-                      </div>
-                    )}
                   </dl>
-                </div>
-
-                {/* Assignees */}
-                <div className="flex flex-col gap-2 border-t border-border pt-4">
-                  <h3 className={SECTION_LABEL_CLASS}>Assignees</h3>
-                  <div className="flex flex-wrap gap-1.5">
-                    {developers.length === 0 ? (
-                      <span className="text-xs text-muted-foreground">No developers found.</span>
-                    ) : (
-                      developers.map((dev) => {
-                        const active = ticket.assignees.some((a) => a.user_id === dev.id);
-                        return (
-                          <button
-                            key={dev.id}
-                            type="button"
-                            disabled={patchMut.isPending}
-                            onClick={() => toggleAssignee(dev.id)}
-                            className={cn(
-                              "rounded-[10px] border px-2.5 py-1 text-xs font-semibold transition-colors",
-                              active
-                                ? "border-primary text-primary"
-                                : "border-border text-muted-foreground hover:border-primary hover:text-foreground",
-                            )}
-                          >
-                            {dev.full_name}
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
                 </div>
 
                 {/* Labels */}
@@ -1502,13 +1425,34 @@ export function TicketDetailDrawer({
                 <div className="flex flex-col gap-2.5 border-t border-border pt-4">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className={SECTION_LABEL_CLASS}>Linked Docs</h3>
-                    <button
-                      type="button"
-                      onClick={() => setLinkingDoc((v) => !v)}
-                      className="text-xs font-bold text-affair hover:underline dark:text-primary"
-                    >
-                      {linkingDoc ? "Done" : "+ Link"}
-                    </button>
+                    {ticket.can_manage && (
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            void navigate({
+                              to: "/docs",
+                              search: {
+                                create: "1",
+                                ticketId: ticket.id,
+                                ticketNumber: ticket.ticket_number,
+                              } as never,
+                            });
+                          }}
+                          className="text-xs font-bold text-affair hover:underline dark:text-primary"
+                        >
+                          + New
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLinkingDoc((v) => !v)}
+                          className="text-xs font-bold text-affair hover:underline dark:text-primary"
+                        >
+                          {linkingDoc ? "Done" : "+ Link"}
+                        </button>
+                      </div>
+                    )}
                   </div>
                   {linkingDoc && (
                     <div className="flex flex-col gap-2">
@@ -1566,14 +1510,16 @@ export function TicketDetailDrawer({
                             <FileText size={13} className="shrink-0 text-affair dark:text-primary" />
                             <span>{doc.title}</span>
                           </Link>
-                          <button
-                            type="button"
-                            onClick={() => toggleLinkedDoc(doc.id)}
-                            aria-label={`Unlink ${doc.title}`}
-                            className="text-muted-foreground hover:text-rose-500"
-                          >
-                            <X size={13} />
-                          </button>
+                          {ticket.can_manage && (
+                            <button
+                              type="button"
+                              onClick={() => toggleLinkedDoc(doc.id)}
+                              aria-label={`Unlink ${doc.title}`}
+                              className="text-muted-foreground hover:text-rose-500"
+                            >
+                              <X size={13} />
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
