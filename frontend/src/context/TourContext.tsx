@@ -9,8 +9,11 @@ import {
   type ReactNode,
 } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { EVENTS, STATUS, useJoyride, type EventData, type Step } from "react-joyride";
+import { getStudentNavigationConfigApi } from "@/api/lmsNavigation";
 import { useAuth } from "@/context/AuthContext";
+import { STUDENT_NAVIGATION_QUERY_KEY } from "@/lib/studentNavigation";
 import { SpacePointTourCard } from "@/components/ui/SpacePointTourCard";
 import {
   findVisibleTarget,
@@ -71,6 +74,16 @@ export function TourProvider({
   const navigate = useNavigate();
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
+
+  const studentNavQuery = useQuery({
+    queryKey: STUDENT_NAVIGATION_QUERY_KEY,
+    queryFn: getStudentNavigationConfigApi,
+    enabled: surface === "learn" && !!user,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  const studentNavConfig =
+    surface === "learn" ? (studentNavQuery.data ?? null) : null;
 
   const [activeDefs, setActiveDefs] = useState<TourStepDef[]>([]);
   const [run, setRun] = useState(false);
@@ -203,13 +216,13 @@ export function TourProvider({
   }, [run, activeDefs, state.index, controls]);
 
   const getAvailableActions = useCallback(
-    () => resolveActionGuides(surface, activeRole),
-    [surface, activeRole],
+    () => resolveActionGuides(surface, activeRole, studentNavConfig),
+    [surface, activeRole, studentNavConfig],
   );
 
   // Start or replay the full tutorial manually when the user clicks "Tutorial"
   const startTour = useCallback(() => {
-    const candidates = resolveCandidateSteps(surface, activeRole);
+    const candidates = resolveCandidateSteps(surface, activeRole, studentNavConfig);
     if (candidates.length === 0) return;
     activeIdsRef.current = candidates.map((c) => c.id);
     setActiveDefs(candidates);
@@ -217,7 +230,7 @@ export function TourProvider({
     setTimeout(() => {
       controls.reset(true);
     }, 50);
-  }, [surface, activeRole, controls]);
+  }, [surface, activeRole, studentNavConfig, controls]);
 
   // Start any custom multi-page or in-page action tour
   const startCustomTour = useCallback(
@@ -241,6 +254,7 @@ export function TourProvider({
   useEffect(() => {
     if (!user?.id) return;
     if (isAutoStartResolved) return;
+    if (surface === "learn" && !studentNavQuery.isFetched) return;
     // Don't auto-pop on full-screen player / live quiz gameplay routes
     if (
       pathname.startsWith("/learn/courses/") ||
@@ -261,7 +275,7 @@ export function TourProvider({
         setAutoStartResolvedKey(autoStartKey);
         return;
       }
-      const candidates = resolveCandidateSteps(surface, activeRole);
+      const candidates = resolveCandidateSteps(surface, activeRole, studentNavConfig);
       if (candidates.length === 0) {
         setAutoStartResolvedKey(autoStartKey);
         return;
@@ -311,6 +325,8 @@ export function TourProvider({
     run,
     autoStartKey,
     isAutoStartResolved,
+    studentNavQuery.isFetched,
+    studentNavConfig,
   ]);
 
   const value = useMemo<TourContextValue>(

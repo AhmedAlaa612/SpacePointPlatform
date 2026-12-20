@@ -1,4 +1,8 @@
 import type { Role } from "@/types/shared";
+import type {
+  StudentNavigationConfig,
+  StudentNavigationItem,
+} from "@/lib/studentNavigation";
 
 export interface TourStepDef {
   /** Stable identifier persisted per-user in localStorage so seen steps are
@@ -105,6 +109,8 @@ export function findVisibleTarget(selector: string): HTMLElement | null {
         if (
           rect.width > 0 &&
           rect.height > 0 &&
+          rect.right > 0 &&
+          rect.left < window.innerWidth &&
           style.display !== "none" &&
           style.visibility !== "hidden" &&
           style.opacity !== "0"
@@ -441,10 +447,15 @@ export const NAV_TAB_CATALOG: Record<string, { title: string; content: string }>
 export function resolveCandidateSteps(
   surface: "learn" | "applicant" | "portal",
   role: Role | null,
+  studentNavConfig?: StudentNavigationConfig | null,
 ): TourStepDef[] {
   const steps: TourStepDef[] = [];
 
   if (surface === "learn") {
+    const allowedNavKeys = studentNavConfig
+      ? new Set<StudentNavigationItem>(studentNavConfig.visible_items)
+      : null;
+
     steps.push({
       id: "learn-welcome",
       selector: '[data-tour="learn-brand"]',
@@ -455,14 +466,16 @@ export function resolveCandidateSteps(
     });
 
     // Dynamically inspect all visible [data-tour^="learn-nav-"] items in DOM order.
-    // If a tab is commented out or hidden for this user, it won't be in the DOM and is skipped.
-    // If you unhide it later, it appears in the DOM and triggers a spotlight automatically!
+    // Filter explicitly against the live Ops StudentNavigationConfig so hidden
+    // tabs never leak into the tour.
     if (typeof document !== "undefined") {
       const seenNavIds = new Set<string>();
       const navElements = document.querySelectorAll<HTMLElement>('[data-tour^="learn-nav-"]');
       navElements.forEach((el) => {
         const attr = el.getAttribute("data-tour");
         if (!attr || seenNavIds.has(attr)) return;
+        const navKey = attr.slice("learn-nav-".length) as StudentNavigationItem;
+        if (allowedNavKeys && !allowedNavKeys.has(navKey)) return;
         if (!findVisibleTarget(`[data-tour="${attr}"]`)) return;
         seenNavIds.add(attr);
         const meta = NAV_TAB_CATALOG[attr] ?? {
@@ -479,21 +492,27 @@ export function resolveCandidateSteps(
       });
     }
 
-    steps.push(
-      {
+    if (!allowedNavKeys || allowedNavKeys.has("catalog")) {
+      steps.push({
         id: "learn-search-catalog",
         selector: '[data-tour="learn-search-catalog"]',
         title: NAV_TAB_CATALOG["learn-search-catalog"].title,
         content: NAV_TAB_CATALOG["learn-search-catalog"].content,
         placement: "bottom",
-      },
-      {
+      });
+    }
+
+    if (!studentNavConfig || studentNavConfig.show_active_program_shortcut) {
+      steps.push({
         id: "learn-active-program",
         selector: '[data-tour="learn-active-program"]',
         title: NAV_TAB_CATALOG["learn-active-program"].title,
         content: NAV_TAB_CATALOG["learn-active-program"].content,
         placement: "right",
-      },
+      });
+    }
+
+    steps.push(
       {
         id: "learn-back-to-portal",
         selector: '[data-tour="learn-back-to-portal"]',
@@ -644,10 +663,22 @@ export function resolveCandidateSteps(
 export function resolveActionGuides(
   surface: "learn" | "applicant" | "portal",
   role: Role | null,
+  studentNavConfig?: StudentNavigationConfig | null,
 ): TourActionGuide[] {
   const guides: TourActionGuide[] = [];
 
   if (surface === "learn") {
+    const allowedNavKeys = studentNavConfig
+      ? new Set<StudentNavigationItem>(studentNavConfig.visible_items)
+      : null;
+    const guideNavKey: Record<string, StudentNavigationItem> = {
+      "action-learn-courses": "my-courses",
+      "action-learn-program": "checklists",
+      "action-learn-missions": "missions",
+      "action-learn-arcade": "arcade",
+      "action-learn-catalog": "catalog",
+    };
+
     guides.push(
       {
         id: "action-learn-courses",
@@ -771,7 +802,13 @@ export function resolveActionGuides(
       },
     );
 
-    return guides.filter((g) => !g.requiredSelector || findVisibleTarget(g.requiredSelector) !== null);
+    return guides.filter((g) => {
+      const requiredNav = guideNavKey[g.id];
+      if (allowedNavKeys && requiredNav && !allowedNavKeys.has(requiredNav)) {
+        return false;
+      }
+      return !g.requiredSelector || findVisibleTarget(g.requiredSelector) !== null;
+    });
   }
 
   if (surface === "applicant") {
