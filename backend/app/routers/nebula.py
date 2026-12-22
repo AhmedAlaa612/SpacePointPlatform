@@ -708,7 +708,9 @@ async def import_deck_pptx(
     data = await file.read()
     if len(data) > MAX_ASSET_BYTES:
         raise HTTPException(status_code=413, detail="File too large (max 20 MB)")
-    raw_name = (file.filename or "presentation.pptx").rsplit(".", 1)[0]
+    orig_name = file.filename or "presentation.pptx"
+    raw_name = orig_name.rsplit(".", 1)[0]
+    source_ext = ("." + orig_name.rsplit(".", 1)[-1].lower()) if "." in orig_name else ".pptx"
     import_mode = "visual" if mode == "visual" else "editable"
 
     if deck_id is not None:
@@ -723,6 +725,7 @@ async def import_deck_pptx(
             deck_id=deck.id,
             user_id=current_user.id,
             mode=import_mode,
+            source_ext=source_ext,
         )
         merged = list(deck.slides_json or []) + new_slides
         deck.slides_json = merged
@@ -741,6 +744,7 @@ async def import_deck_pptx(
             deck_id=None,
             user_id=current_user.id,
             mode=import_mode,
+            source_ext=source_ext,
         )
         deck = NebulaDeck(
             organization_id=target_org,

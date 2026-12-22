@@ -2,7 +2,7 @@ FROM python:3.11-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# LibreOffice writer  — docx → PDF (payment letters)
+# LibreOffice writer+impress — docx/pptx → PDF (payment letters & Nebula visual PPTX import)
 # Cairo + Pango      — cairosvg (SVG ID card templates)
 # Carlito            — open-source Calibri clone; LibreOffice maps Calibri → Carlito automatically
 # Liberation fonts   — Arial / Times fallbacks for other MS font references
@@ -11,6 +11,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 #                       separate image this week (LMS_EXECUTION_PLAN.md §7 risk 6).
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libreoffice-writer \
+        libreoffice-impress \
         libcairo2 \
         libpango-1.0-0 \
         libpangocairo-1.0-0 \

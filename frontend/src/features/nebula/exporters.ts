@@ -5,6 +5,7 @@ import { jsPDF } from "jspdf";
 import PptxGenJS from "pptxgenjs";
 import QRCode from "qrcode";
 import { SlideRenderer, resolveTheme } from "@/features/nebula/SlideRenderer";
+import { renderCanvasSlideToDataUrl } from "@/features/nebula/FabricCanvasStage";
 import {
   NEBULA_FORMATS,
   type DeckFormat,
@@ -39,6 +40,19 @@ async function renderSlideToDataUrl(
   scale: number,
   mime: "image/png" | "image/jpeg",
 ): Promise<string> {
+  if (slide.type === "canvas") {
+    return renderCanvasSlideToDataUrl({
+      slide,
+      format,
+      themeKey,
+      brandKit,
+      showLogo,
+      logoPos,
+      multiplier: scale,
+      imgFormat: mime === "image/jpeg" ? "jpeg" : "png",
+    });
+  }
+
   const fmt = NEBULA_FORMATS[format] ?? NEBULA_FORMATS["16:9"];
   const host = document.createElement("div");
   host.style.position = "fixed";
@@ -63,6 +77,25 @@ async function renderSlideToDataUrl(
       }),
     );
     await new Promise((r) => setTimeout(r, 150));
+    if (document.fonts?.ready) {
+      await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1000))]);
+    }
+    const imgs = Array.from(host.querySelectorAll("img"));
+    if (imgs.length > 0) {
+      await Promise.race([
+        Promise.all(
+          imgs.map((img) =>
+            img.complete
+              ? Promise.resolve()
+              : new Promise<void>((resolve) => {
+                  img.addEventListener("load", () => resolve(), { once: true });
+                  img.addEventListener("error", () => resolve(), { once: true });
+                }),
+          ),
+        ),
+        new Promise((r) => setTimeout(r, 2000)),
+      ]);
+    }
     const canvas = await html2canvas(host, {
       width: fmt.w,
       height: fmt.h,
@@ -91,6 +124,28 @@ export async function exportSlideImage(opts: {
 }) {
   const ext = opts.imgFormat === "jpeg" ? "jpg" : "png";
   const filename = `${safeFilename(opts.title)}-${safeFilename(opts.slide.title)}.${ext}`;
+  if (opts.slide.type === "canvas") {
+    try {
+      const url = await renderCanvasSlideToDataUrl({
+        slide: opts.slide,
+        format: opts.format,
+        themeKey: opts.themeKey,
+        brandKit: opts.brandKit,
+        showLogo: opts.showLogo,
+        logoPos: opts.logoPos,
+        multiplier: 2,
+        imgFormat: opts.imgFormat,
+      });
+      triggerDownload(url, filename);
+      return;
+    } catch {
+      if (opts.fabricDataUrl) {
+        triggerDownload(opts.fabricDataUrl, filename);
+        return;
+      }
+      throw new Error("Could not export slide image");
+    }
+  }
   if (opts.fabricDataUrl) {
     triggerDownload(opts.fabricDataUrl, filename);
     return;
@@ -189,6 +244,7 @@ export async function exportDeckPptx(opts: {
             y,
             w,
             h,
+            margin: 0,
             fontSize: pxToPt(el.size || 36),
             bold: Boolean(el.b),
             italic: Boolean(el.italic),
@@ -199,52 +255,65 @@ export async function exportDeckPptx(opts: {
             rotate,
           });
         } else if (el.k === "badge") {
-          pSlide.addShape(pptx.ShapeType.roundRect, {
+          const badgeRadius = el.radius ?? 0;
+          const badgeAlign = el.al === "l" ? "left" : el.al === "r" ? "right" : "center";
+          pSlide.addShape(
+            badgeRadius > 0 ? pptx.ShapeType.roundRect : pptx.ShapeType.rect,
+            {
+              x,
+              y,
+              w,
+              h,
+              fill: { color: stripHash(el.fill, th.cta) },
+              line: { type: "none" },
+              ...(badgeRadius > 0 ? { rectRadius: pxToInX(badgeRadius) } : {}),
+              rotate,
+            },
+          );
+          pSlide.addText(el.text || "BADGE", {
             x,
             y,
             w,
             h,
-            fill: { color: stripHash(el.fill, th.cta) },
-            line: { color: stripHash(el.fill, th.cta), width: 0 },
-            rectRadius: 0.15,
-            rotate,
-          });
-          pSlide.addText((el.text || "BADGE").toUpperCase(), {
-            x,
-            y,
-            w,
-            h,
+            margin: 0,
             fontSize: pxToPt(el.size || 20),
             bold: true,
+            italic: Boolean(el.italic),
             color: stripHash(el.color, "FFFFFF"),
-            align: "center",
+            align: badgeAlign,
             valign: "middle",
+            rtlMode: el.dir === "rtl",
             rotate,
           });
         } else if (el.k === "shape") {
+          const rad = el.shape === "rect" ? 0 : (el.radius ?? 16);
           const st =
             el.shape === "circle"
               ? pptx.ShapeType.ellipse
-              : el.shape === "rect"
-                ? pptx.ShapeType.rect
-                : el.shape === "line"
-                  ? pptx.ShapeType.line
-                  : el.shape === "arrow"
-                    ? pptx.ShapeType.rightArrow
-                    : pptx.ShapeType.roundRect;
+              : el.shape === "line"
+                ? pptx.ShapeType.line
+                : el.shape === "arrow"
+                  ? pptx.ShapeType.rightArrow
+                  : rad > 0
+                    ? pptx.ShapeType.roundRect
+                    : pptx.ShapeType.rect;
           pSlide.addShape(st, {
             x,
-            y,
+            y: el.shape === "line" ? y + h / 2 : y,
             w,
-            h,
+            h: el.shape === "line" ? 0 : h,
             fill:
               el.shape === "line" || el.fill === "transparent"
                 ? undefined
                 : { color: stripHash(el.fill, th.panel) },
-            line: {
-              color: stripHash(el.stroke, th.border),
-              width: el.sw === 0 ? 0 : Math.max(1, (el.sw ?? 2) * 0.6),
-            },
+            line:
+              el.sw === 0
+                ? { type: "none" }
+                : {
+                    color: stripHash(el.stroke, th.border),
+                    width: Math.max(1, (el.sw ?? 2) * 0.6),
+                  },
+            ...(st === pptx.ShapeType.roundRect ? { rectRadius: pxToInX(rad) } : {}),
             rotate,
           });
         } else if (el.k === "metric") {

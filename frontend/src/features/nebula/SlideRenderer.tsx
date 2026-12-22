@@ -935,7 +935,7 @@ export function SlideRenderer({
             left: el.x,
             top: el.y,
             width: el.w,
-            height: el.h,
+            ...(el.k === "text" ? { minHeight: el.h } : { height: el.h }),
             transform: el.angle ? `rotate(${el.angle}deg)` : undefined,
             transformOrigin: "top left",
             opacity: el.opacity ?? 1,
@@ -952,7 +952,6 @@ export function SlideRenderer({
                 dir={el.dir || "ltr"}
                 style={{
                   width: "100%",
-                  height: "100%",
                   fontSize: el.size || 36,
                   lineHeight: 1.24,
                   fontWeight: el.b ? 700 : 400,
@@ -960,7 +959,7 @@ export function SlideRenderer({
                   color: el.color || th.ink,
                   textAlign: align,
                   whiteSpace: "pre-wrap",
-                  overflow: "hidden",
+                  overflow: "visible",
                 }}
               >
                 {el.text || ""}
@@ -972,7 +971,7 @@ export function SlideRenderer({
                 style={{
                   width: "100%",
                   height: "100%",
-                  borderRadius: 10,
+                  borderRadius: el.radius ?? 0,
                   backgroundColor: el.fill || th.cta,
                   color: el.color || "#FFFFFF",
                   fontSize: el.size || 22,
@@ -981,8 +980,8 @@ export function SlideRenderer({
                   letterSpacing: "0.08em",
                   display: "flex",
                   alignItems: "center",
-                  justifyContent: "center",
-                  textTransform: "uppercase",
+                  justifyContent: el.al === "l" ? "flex-start" : el.al === "r" ? "flex-end" : "center",
+                  padding: "0 10px",
                 }}
               >
                 {el.text || "BADGE"}

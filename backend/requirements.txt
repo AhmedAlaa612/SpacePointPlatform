@@ -54,6 +54,7 @@ pillow
 qrcode
 python-docx
 python-pptx
+PyMuPDF
 openpyxl
 pypdf
 cairosvg

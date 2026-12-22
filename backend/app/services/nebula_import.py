@@ -6,12 +6,16 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import uuid
+from pathlib import Path
 from typing import Any
 
+import anyio
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +62,20 @@ def _has_arabic(text: str) -> bool:
     return any("\u0600" <= ch <= "\u06FF" for ch in text)
 
 
+def _find_soffice() -> str | None:
+    found = shutil.which("soffice") or shutil.which("libreoffice")
+    if found:
+        return found
+    if sys.platform == "win32":
+        for candidate in (
+            r"C:\Program Files\LibreOffice\program\soffice.exe",
+            r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
+        ):
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
 async def _store_asset_bytes(
     db: AsyncSession,
     *,
@@ -70,7 +88,12 @@ async def _store_asset_bytes(
     width: int | None = None,
     height: int | None = None,
 ) -> str:
-    safe_name = filename.replace("/", "_").replace("\\", "_")[:180]
+    base, dot, ext = filename.rpartition(".")
+    if not dot:
+        base, ext = filename, ""
+    clean_base = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._") or "file"
+    clean_ext = re.sub(r"[^A-Za-z0-9]+", "", ext)[:12]
+    safe_name = f"{clean_base[:160]}.{clean_ext}" if clean_ext else clean_base[:180]
     prefix = str(org_id) if org_id else "spacepoint"
     path = f"{prefix}/imports/{uuid.uuid4().hex}_{safe_name}"
     await storage.upload_to_path(NEBULA_ASSET_BUCKET, path, data, content_type)
@@ -91,16 +114,14 @@ async def _store_asset_bytes(
     return await storage.resolve_url(asset.bucket, asset.file_path)
 
 
-async def import_pdf_to_slides(
-    db: AsyncSession,
-    *,
-    file_bytes: bytes,
-    filename: str,
-    org_id: uuid.UUID | None,
-    deck_id: uuid.UUID | None,
-    user_id: uuid.UUID | None,
-) -> tuple[str, list[dict[str, Any]]]:
-    import fitz  # PyMuPDF
+def _render_pdf_pages_sync(file_bytes: bytes) -> tuple[bool, list[tuple[int, int, bytes]]]:
+    try:
+        import fitz  # PyMuPDF
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="PDF rendering engine (PyMuPDF) is not installed on this server.",
+        ) from exc
 
     try:
         doc = fitz.open(stream=file_bytes, filetype="pdf")
@@ -114,52 +135,114 @@ async def import_pdf_to_slides(
 
         first_rect = doc[0].rect
         is_portrait = first_rect.height > first_rect.width * 1.15
-        format_key = "a4" if is_portrait else "16:9"
-        canvas_w, canvas_h = (1240, 1754) if is_portrait else (1600, 900)
-
-        slides: list[dict[str, Any]] = []
+        rendered: list[tuple[int, int, bytes]] = []
         limit = min(page_count, MAX_PDF_PAGES)
         for i in range(limit):
             page = doc[i]
             pix = page.get_pixmap(matrix=fitz.Matrix(1.8, 1.8), alpha=False)
-            png_bytes = pix.tobytes("png")
-            url = await _store_asset_bytes(
-                db,
-                data=png_bytes,
-                filename=f"{filename}_p{i + 1}.png",
-                content_type="image/png",
-                org_id=org_id,
-                deck_id=deck_id,
-                user_id=user_id,
-                width=pix.width,
-                height=pix.height,
-            )
-            slides.append({
-                "id": f"s_{uuid.uuid4().hex[:8]}",
-                "type": "canvas",
-                "title": f"Page {i + 1}",
-                "notes": "",
-                "hidden": False,
-                "bg": "#FFFFFF",
-                "els": [
-                    {
-                        "id": f"el_{uuid.uuid4().hex[:8]}",
-                        "k": "image",
-                        "x": 0,
-                        "y": 0,
-                        "w": canvas_w,
-                        "h": canvas_h,
-                        "src": url,
-                        "label": f"Page {i + 1}",
-                        "fit": "contain",
-                        "radius": 0,
-                        "lock": True,
-                    }
-                ],
-            })
-        return format_key, slides
+            rendered.append((pix.width, pix.height, pix.tobytes("png")))
+        return is_portrait, rendered
     finally:
         doc.close()
+
+
+async def import_pdf_to_slides(
+    db: AsyncSession,
+    *,
+    file_bytes: bytes,
+    filename: str,
+    org_id: uuid.UUID | None,
+    deck_id: uuid.UUID | None,
+    user_id: uuid.UUID | None,
+) -> tuple[str, list[dict[str, Any]]]:
+    is_portrait, rendered = await anyio.to_thread.run_sync(_render_pdf_pages_sync, file_bytes)
+    format_key = "a4" if is_portrait else "16:9"
+    canvas_w, canvas_h = (1240, 1754) if is_portrait else (1600, 900)
+
+    slides: list[dict[str, Any]] = []
+    for i, (w, h, png_bytes) in enumerate(rendered):
+        url = await _store_asset_bytes(
+            db,
+            data=png_bytes,
+            filename=f"{filename}_p{i + 1}.png",
+            content_type="image/png",
+            org_id=org_id,
+            deck_id=deck_id,
+            user_id=user_id,
+            width=w,
+            height=h,
+        )
+        slides.append({
+            "id": f"s_{uuid.uuid4().hex[:8]}",
+            "type": "canvas",
+            "title": f"Page {i + 1}",
+            "notes": "",
+            "hidden": False,
+            "bg": "#FFFFFF",
+            "els": [
+                {
+                    "id": f"el_{uuid.uuid4().hex[:8]}",
+                    "k": "image",
+                    "x": 0,
+                    "y": 0,
+                    "w": canvas_w,
+                    "h": canvas_h,
+                    "src": url,
+                    "label": f"Page {i + 1}",
+                    "fit": "contain",
+                    "radius": 0,
+                    "lock": True,
+                }
+            ],
+        })
+    return format_key, slides
+
+
+def _convert_pptx_with_libreoffice_sync(soffice: str, file_bytes: bytes, ext: str) -> bytes:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        src_path = os.path.join(tmpdir, f"input{ext}")
+        profile_dir = os.path.join(tmpdir, "lo_profile")
+        os.makedirs(profile_dir, exist_ok=True)
+        with open(src_path, "wb") as f:
+            f.write(file_bytes)
+        profile_uri = Path(profile_dir).resolve().as_uri()
+        try:
+            proc = subprocess.run(
+                [
+                    soffice,
+                    "--headless",
+                    "--norestore",
+                    "--nolockcheck",
+                    f"-env:UserInstallation={profile_uri}",
+                    "--convert-to",
+                    "pdf:impress_pdf_Export",
+                    "--outdir",
+                    tmpdir,
+                    src_path,
+                ],
+                timeout=60,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                errors="replace",
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"LibreOffice conversion failed: {exc}") from exc
+
+        combined = f"{proc.stderr or ''}\n{proc.stdout or ''}".strip()
+        pdf_path = os.path.join(tmpdir, "input.pdf")
+        if proc.returncode != 0 or not os.path.exists(pdf_path):
+            low = combined.lower()
+            if "impress" in low or "filter" in low or "source file could not be loaded" in low:
+                raise HTTPException(
+                    status_code=422,
+                    detail="LibreOffice Impress is required to convert presentations. Use Editable import mode or install libreoffice-impress.",
+                )
+            snippet = combined[:300]
+            msg = f"LibreOffice conversion failed: {snippet}" if snippet else "LibreOffice did not produce a PDF file."
+            raise HTTPException(status_code=422, detail=msg)
+        with open(pdf_path, "rb") as f:
+            return f.read()
 
 
 async def import_pptx_to_slides(
@@ -171,33 +254,22 @@ async def import_pptx_to_slides(
     deck_id: uuid.UUID | None,
     user_id: uuid.UUID | None,
     mode: str = "editable",
+    source_ext: str = ".pptx",
 ) -> tuple[str, list[dict[str, Any]]]:
+    ext = (source_ext or ".pptx").lower()
+    if ext not in (".ppt", ".pptx", ".odp"):
+        ext = ".pptx"
+
     if mode == "visual":
-        soffice = shutil.which("soffice")
+        soffice = _find_soffice()
         if not soffice:
             raise HTTPException(
                 status_code=422,
                 detail="LibreOffice (soffice) is not installed on this server. Use Editable import mode instead.",
             )
-        with tempfile.TemporaryDirectory() as tmpdir:
-            src_path = os.path.join(tmpdir, "input.pptx")
-            with open(src_path, "wb") as f:
-                f.write(file_bytes)
-            try:
-                subprocess.run(
-                    [soffice, "--headless", "--convert-to", "pdf", "--outdir", tmpdir, src_path],
-                    check=True,
-                    timeout=60,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                )
-            except Exception as exc:
-                raise HTTPException(status_code=422, detail=f"LibreOffice conversion failed: {exc}") from exc
-            pdf_path = os.path.join(tmpdir, "input.pdf")
-            if not os.path.exists(pdf_path):
-                raise HTTPException(status_code=422, detail="LibreOffice did not produce a PDF file.")
-            with open(pdf_path, "rb") as f:
-                pdf_bytes = f.read()
+        pdf_bytes = await anyio.to_thread.run_sync(
+            _convert_pptx_with_libreoffice_sync, soffice, file_bytes, ext,
+        )
         return await import_pdf_to_slides(
             db,
             file_bytes=pdf_bytes,
@@ -205,6 +277,12 @@ async def import_pptx_to_slides(
             org_id=org_id,
             deck_id=deck_id,
             user_id=user_id,
+        )
+
+    if ext == ".ppt":
+        raise HTTPException(
+            status_code=422,
+            detail="Legacy .ppt files require Exact Visual (LibreOffice) mode, or re-save as .pptx.",
         )
 
     from pptx import Presentation

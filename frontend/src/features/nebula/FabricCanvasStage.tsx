@@ -9,6 +9,7 @@ import {
   Line,
   Path,
   Rect,
+  StaticCanvas,
   Textbox,
   type FabricObject,
 } from "fabric";
@@ -376,6 +377,93 @@ async function buildFabricObject(
     (obj as TaggedFabricObject).nebulaKind = el.k;
   }
   return obj;
+}
+
+/**
+ * Headlessly renders a `canvas` slide through Fabric.js `StaticCanvas` so PDF and PNG/JPG
+ * exports match the interactive editor canvas pixel-for-pixel (including the workspace logo).
+ */
+export async function renderCanvasSlideToDataUrl(opts: {
+  slide: NebulaSlide;
+  format: DeckFormat;
+  themeKey: string;
+  brandKit?: NebulaBrandKit | null;
+  showLogo?: boolean;
+  logoPos?: LogoPos;
+  multiplier?: number;
+  imgFormat?: "png" | "jpeg";
+}): Promise<string> {
+  const fmt = NEBULA_FORMATS[opts.format] ?? NEBULA_FORMATS["16:9"];
+  const th = resolveTheme(opts.themeKey, opts.brandKit);
+  const bgColor = opts.slide.bg || th.bg;
+
+  const canvasEl = document.createElement("canvas");
+  const sc = new StaticCanvas(canvasEl, {
+    width: fmt.w,
+    height: fmt.h,
+    renderOnAddRemove: false,
+  });
+  sc.backgroundColor = bgColor;
+
+  try {
+    for (const el of opts.slide.els ?? []) {
+      const obj = await buildFabricObject(el, th, false);
+      if (obj) sc.add(obj);
+    }
+
+    if (opts.showLogo !== false) {
+      const hasCustomLogo = Boolean(opts.brandKit?.logo_url);
+      const logoSrc = opts.brandKit?.logo_url || (isDarkHex(bgColor) ? spLogoWhite : spLogoBlack);
+      const targetH = hasCustomLogo ? 42 : 28;
+      let logoImg: FabricImage | null = null;
+      try {
+        logoImg = await FabricImage.fromURL(logoSrc, { crossOrigin: "anonymous" });
+      } catch {
+        try {
+          logoImg = await FabricImage.fromURL(logoSrc);
+        } catch {
+          logoImg = null;
+        }
+      }
+      if (logoImg) {
+        const scaleFactor = targetH / Math.max(1, logoImg.height || targetH);
+        const drawW = (logoImg.width || targetH) * scaleFactor;
+        const drawH = targetH;
+        const pos = opts.logoPos || "bl";
+        let left = 40;
+        let top = fmt.h - 28 - drawH;
+        if (pos === "bc") {
+          left = (fmt.w - drawW) / 2;
+          top = fmt.h - 28 - drawH;
+        } else if (pos === "tl") {
+          left = 40;
+          top = 28;
+        } else if (pos === "br") {
+          left = fmt.w - 40 - drawW;
+          top = fmt.h - 28 - drawH;
+        }
+        logoImg.set({
+          left,
+          top,
+          scaleX: scaleFactor,
+          scaleY: scaleFactor,
+          opacity: hasCustomLogo ? 0.9 : 0.85,
+          originX: "left",
+          originY: "top",
+        });
+        sc.add(logoImg);
+      }
+    }
+
+    sc.renderAll();
+    return sc.toDataURL({
+      format: opts.imgFormat || "png",
+      quality: 0.94,
+      multiplier: opts.multiplier ?? 2,
+    });
+  } finally {
+    sc.dispose();
+  }
 }
 
 export const FabricCanvasStage = forwardRef<FabricStageHandle, FabricCanvasStageProps>(

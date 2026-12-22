@@ -3233,7 +3233,7 @@ export default function NebulaEditor() {
             </div>
             <input
               type="file"
-              accept=".pptx,.pdf"
+              accept=".pptx,.ppt,.pdf"
               onChange={(e) => setImportFile(e.target.files?.[0] || null)}
               className="w-full p-2.5 rounded-[10px] border border-border bg-background"
             />

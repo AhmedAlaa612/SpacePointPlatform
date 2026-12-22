@@ -855,7 +855,7 @@ export default function NebulaHome() {
                   <span className="text-muted-foreground font-medium">File (.pptx or .pdf)</span>
                   <input
                     type="file"
-                    accept=".pptx,.pdf"
+                    accept=".pptx,.ppt,.pdf"
                     onChange={(e) => setImportFile(e.target.files?.[0] || null)}
                     className="w-full p-2.5"
                   />
