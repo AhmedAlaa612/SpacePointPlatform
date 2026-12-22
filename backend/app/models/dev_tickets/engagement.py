@@ -66,6 +66,12 @@ class DevTicketComment(Base):
     author_name = Column(String(255), nullable=False)
     author_role = Column(String(32), nullable=False)
     is_internal = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    parent_comment_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("dev_ticket_comments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     body = Column(Text, nullable=False)
     created_at = Column(
         DateTime(timezone=True),

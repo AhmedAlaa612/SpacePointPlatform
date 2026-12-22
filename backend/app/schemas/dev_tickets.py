@@ -61,6 +61,9 @@ class CommentOut(BaseModel):
     author_name: str
     author_role: str
     is_internal: bool
+    parent_comment_id: Optional[uuid.UUID] = None
+    parent_author_name: Optional[str] = None
+    parent_body_preview: Optional[str] = None
     body: str
     created_at: datetime
     attachments: list[AttachmentOut] = Field(default_factory=list)
@@ -150,6 +153,7 @@ class DevTicketUpdate(BaseModel):
 class CommentCreate(BaseModel):
     body: str = Field(min_length=1)
     is_internal: bool = False
+    parent_comment_id: Optional[uuid.UUID] = None
 
 
 class ReviewDecisionIn(BaseModel):

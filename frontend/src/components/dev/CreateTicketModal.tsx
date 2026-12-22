@@ -78,7 +78,7 @@ export function CreateTicketModal({
   const allowedTypes = useMemo<TicketType[]>(() => {
     const list: TicketType[] = ["problem"];
     const set = new Set(roles);
-    if (set.has("operations") || set.has("admin") || set.has("developer")) list.push("feature");
+    if (roles.some((r) => r !== "student" && r !== "observer")) list.push("feature");
     if (set.has("admin") || set.has("developer")) list.push("task");
     return list;
   }, [roles]);

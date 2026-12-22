@@ -16,6 +16,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  Reply,
   RotateCcw,
   Send,
   Trash2,
@@ -34,6 +35,7 @@ import {
   downloadDevAttachmentApi,
   getDevReviewersApi,
   getDevTicketApi,
+  getDevTicketLabelsApi,
   getDevTimeCategoriesApi,
   markDevTicketReadApi,
   replaceDevTicketTimeEntriesApi,
@@ -65,6 +67,7 @@ import {
   formatDurationMinutes,
   formatTicketDate,
   formatTicketDateTime,
+  LABEL_PILL_CLASS,
   PRIORITY_PILL_CLASS,
   roleLabel,
   STATUS_PILL_CLASS,
@@ -147,6 +150,13 @@ export function TicketDetailDrawer({
   const [flagClarification, setFlagClarification] = useState(false);
   const [commentBody, setCommentBody] = useState("");
   const [commentFiles, setCommentFiles] = useState<File[]>([]);
+  const [replyToComment, setReplyToComment] = useState<{
+    id: string;
+    author_name: string;
+    preview: string;
+    is_internal: boolean;
+  } | null>(null);
+  const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
 
   // Labels & Docs linking
   const [addingLabel, setAddingLabel] = useState(false);
@@ -160,6 +170,8 @@ export function TicketDetailDrawer({
   const [newTimeHours, setNewTimeHours] = useState("0.5");
 
   const commentFileRef = useRef<HTMLInputElement>(null);
+  const commentTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const highlightTimerRef = useRef<number | null>(null);
   const requestFileRef = useRef<HTMLInputElement>(null);
   const resolutionFileRef = useRef<HTMLInputElement>(null);
   const stageFileRef = useRef<HTMLInputElement>(null);
@@ -191,6 +203,7 @@ export function TicketDetailDrawer({
       cmCtrls.clear();
       stCtrls.forEach((ctrl) => ctrl.abort());
       stCtrls.clear();
+      if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
     };
   }, [ticketId]);
 
@@ -214,6 +227,13 @@ export function TicketDetailDrawer({
   const { data: timeCategories = ["Planning", "Design", "Coding", "Testing"] } = useQuery({
     queryKey: ["dev-tickets", "time-categories"],
     queryFn: getDevTimeCategoriesApi,
+    enabled: !!ticketId && !!ticket?.can_manage,
+    staleTime: 60_000,
+  });
+
+  const { data: savedLabels = [] } = useQuery({
+    queryKey: ["dev-tickets", "labels"],
+    queryFn: getDevTicketLabelsApi,
     enabled: !!ticketId && !!ticket?.can_manage,
     staleTime: 60_000,
   });
@@ -280,6 +300,8 @@ export function TicketDetailDrawer({
     setFlagClarification(false);
     setCommentBody("");
     setCommentFiles([]);
+    setReplyToComment(null);
+    setHighlightedCommentId(null);
     setAddingLabel(false);
     setLabelDraft("");
     setLinkingDoc(false);
@@ -431,7 +453,8 @@ export function TicketDetailDrawer({
         ? await requestDevTicketClarificationApi(ticketId!, body)
         : await addDevTicketCommentApi(ticketId!, {
             body,
-            is_internal: commentAudience === "internal",
+            is_internal: replyToComment?.is_internal ? true : commentAudience === "internal",
+            parent_comment_id: replyToComment?.id ?? null,
           });
       const failed: string[] = [];
       let canceledCount = 0;
@@ -465,6 +488,7 @@ export function TicketDetailDrawer({
     onSuccess: ({ failed, canceledCount, wasClarification }) => {
       setCommentBody("");
       setCommentFiles([]);
+      setReplyToComment(null);
       setCommentUploadProgress({});
       setCommentCanceledIndices({});
       setFlagClarification(false);
@@ -601,8 +625,57 @@ export function TicketDetailDrawer({
     () => (ticket?.links ?? []).filter((l) => l.is_review),
     [ticket?.links],
   );
+  const reviewFeedbackComment = useMemo(() => {
+    const feedback = ticket?.review_feedback?.trim();
+    if (!feedback) return null;
+    const matches = (ticket?.comments ?? []).filter(
+      (c) =>
+        !c.is_internal &&
+        c.body.trim() === feedback &&
+        (!ticket?.reviewed_by_user_id || c.author_user_id === ticket.reviewed_by_user_id),
+    );
+    return matches.length > 0 ? matches[matches.length - 1] : null;
+  }, [ticket?.comments, ticket?.review_feedback, ticket?.reviewed_by_user_id]);
 
   if (!ticketId) return null;
+
+  const previewText = (text: string, max = 110) => {
+    const clean = text.replace(/\s+/g, " ").trim();
+    return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}...` : clean;
+  };
+
+  const startReply = (target: {
+    id: string;
+    author_name: string;
+    body: string;
+    is_internal: boolean;
+  }) => {
+    setReplyToComment({
+      id: target.id,
+      author_name: target.author_name,
+      preview: previewText(target.body),
+      is_internal: target.is_internal,
+    });
+    if (target.is_internal) {
+      setCommentAudience("internal");
+      setFlagClarification(false);
+    }
+    window.setTimeout(() => {
+      commentTextareaRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      commentTextareaRef.current?.focus();
+    }, 50);
+  };
+
+  const jumpToComment = (id: string) => {
+    const el = document.querySelector(`[data-comment-id="${id}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedCommentId(id);
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedCommentId((cur) => (cur === id ? null : cur));
+    }, 2000);
+  };
 
   const handleDownload = async (att: DevAttachment) => {
     try {
@@ -1229,9 +1302,30 @@ export function TicketDetailDrawer({
                       </p>
                     )}
                     {ticket.review_feedback && (
-                      <p className="whitespace-pre-wrap rounded-[10px] border border-border bg-background/70 px-3 py-2 text-sm text-foreground">
-                        {ticket.review_feedback}
-                      </p>
+                      <div className="flex flex-col gap-2 rounded-[10px] border border-border bg-background/70 px-3 py-2">
+                        <p className="whitespace-pre-wrap text-sm text-foreground">
+                          {ticket.review_feedback}
+                        </p>
+                        {reviewFeedbackComment && (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => jumpToComment(reviewFeedbackComment.id)}
+                              className="text-xs font-medium text-muted-foreground hover:text-foreground hover:underline"
+                            >
+                              Jump to comment
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => startReply(reviewFeedbackComment)}
+                              className="inline-flex items-center gap-1 rounded-[10px] border border-border bg-background px-2.5 py-1 text-xs font-semibold text-foreground hover:border-primary"
+                            >
+                              <Reply size={12} />
+                              Reply
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     )}
                     {reviewLinks.length > 0 && (
                       <TicketLinksEditor links={reviewLinks} />
@@ -1641,11 +1735,13 @@ export function TicketDetailDrawer({
                       ticket.comments.map((c) => (
                         <div
                           key={c.id}
+                          data-comment-id={c.id}
                           className={cn(
-                            "flex flex-col gap-2 rounded-[10px] border p-3.5",
+                            "flex flex-col gap-2 rounded-[10px] border p-3.5 transition-shadow",
                             c.is_internal
                               ? "border-affair bg-secondary/40"
                               : "border-border bg-[var(--sp-card-bg)]",
+                            highlightedCommentId === c.id && "ring-2 ring-primary",
                           )}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1664,11 +1760,42 @@ export function TicketDetailDrawer({
                               >
                                 {c.is_internal ? "Internal" : "Public"}
                               </span>
+                              {reviewFeedbackComment?.id === c.id && (
+                                <span className="rounded-[10px] border border-affair/50 px-2 py-0.5 text-xs font-semibold text-affair dark:border-primary/50 dark:text-primary">
+                                  Review
+                                </span>
+                              )}
                             </div>
-                            <span className="tabular-nums text-muted-foreground">
-                              {formatTicketDateTime(c.created_at)}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="tabular-nums text-muted-foreground">
+                                {formatTicketDateTime(c.created_at)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => startReply(c)}
+                                className="inline-flex items-center gap-1 rounded-[10px] px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                              >
+                                <Reply size={12} />
+                                Reply
+                              </button>
+                            </div>
                           </div>
+                          {c.parent_comment_id && (
+                            <button
+                              type="button"
+                              onClick={() => jumpToComment(c.parent_comment_id!)}
+                              className="flex flex-col items-start gap-0.5 rounded-[10px] border-l-2 border-primary bg-background/70 px-3 py-1.5 text-left text-xs transition-colors hover:bg-background"
+                            >
+                              <span className="font-semibold text-foreground">
+                                Replying to {c.parent_author_name || "earlier comment"}
+                              </span>
+                              {c.parent_body_preview && (
+                                <span className="break-words text-muted-foreground">
+                                  {c.parent_body_preview}
+                                </span>
+                              )}
+                            </button>
+                          )}
                           <p className="whitespace-pre-wrap text-sm text-foreground">{c.body}</p>
                           {c.attachments.length > 0 && (
                             <div className="flex flex-col gap-2">
@@ -1718,7 +1845,29 @@ export function TicketDetailDrawer({
                       commentDragging ? "border-primary bg-primary/5" : "border-border",
                     )}
                   >
+                    {replyToComment && (
+                      <div className="flex items-start justify-between gap-2 rounded-[10px] border border-primary/40 bg-primary/5 px-3 py-2 text-xs">
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className="font-semibold text-foreground">
+                            Replying to {replyToComment.author_name}
+                            {replyToComment.is_internal ? " (Internal)" : ""}
+                          </span>
+                          <span className="break-words text-muted-foreground">
+                            {replyToComment.preview}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setReplyToComment(null)}
+                          aria-label="Cancel reply"
+                          className="shrink-0 rounded-[10px] p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    )}
                     <textarea
+                      ref={commentTextareaRef}
                       rows={3}
                       value={commentBody}
                       onChange={(e) => setCommentBody(e.target.value)}
@@ -1730,7 +1879,11 @@ export function TicketDetailDrawer({
                           toast.success(`Pasted ${pasted.length} file${pasted.length === 1 ? "" : "s"}`);
                         }
                       }}
-                      placeholder="Write an update, ask a question, or paste/drop files"
+                      placeholder={
+                        replyToComment
+                          ? `Reply to ${replyToComment.author_name}`
+                          : "Write an update, ask a question, or paste/drop files"
+                      }
                       className="w-full resize-none bg-transparent text-sm text-foreground outline-none"
                     />
                     <PendingFilesList
@@ -1752,37 +1905,45 @@ export function TicketDetailDrawer({
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        {ticket.can_comment_internal && !flagClarification && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setCommentAudience("public")}
-                              className={cn(
-                                "rounded-[10px] px-2.5 py-1 text-xs font-semibold transition-colors",
-                                commentAudience === "public"
-                                  ? "border border-primary text-primary"
-                                  : "text-muted-foreground hover:text-foreground",
-                              )}
-                            >
-                              Public
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setCommentAudience("internal")}
-                              className={cn(
-                                "rounded-[10px] px-2.5 py-1 text-xs font-semibold transition-colors",
-                                commentAudience === "internal"
-                                  ? "border border-affair text-affair dark:border-primary dark:text-primary"
-                                  : "text-muted-foreground hover:text-foreground",
-                              )}
-                            >
-                              Internal
-                            </button>
-                          </>
+                        {ticket.can_comment_internal &&
+                          !flagClarification &&
+                          !replyToComment?.is_internal && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setCommentAudience("public")}
+                                className={cn(
+                                  "rounded-[10px] px-2.5 py-1 text-xs font-semibold transition-colors",
+                                  commentAudience === "public"
+                                    ? "border border-primary text-primary"
+                                    : "text-muted-foreground hover:text-foreground",
+                                )}
+                              >
+                                Public
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCommentAudience("internal")}
+                                className={cn(
+                                  "rounded-[10px] px-2.5 py-1 text-xs font-semibold transition-colors",
+                                  commentAudience === "internal"
+                                    ? "border border-affair text-affair dark:border-primary dark:text-primary"
+                                    : "text-muted-foreground hover:text-foreground",
+                                )}
+                              >
+                                Internal
+                              </button>
+                            </>
+                          )}
+                        {replyToComment?.is_internal && (
+                          <span className="rounded-[10px] border border-affair px-2.5 py-1 text-xs font-semibold text-affair dark:border-primary dark:text-primary">
+                            Internal
+                          </span>
                         )}
                         {ticket.can_manage &&
                           ticket.status !== "resolved" &&
-                          ticket.reporter_user_id !== user?.id && (
+                          ticket.reporter_user_id !== user?.id &&
+                          !replyToComment?.is_internal && (
                             <label className="inline-flex cursor-pointer items-center gap-1.5 pl-1 text-xs text-muted-foreground">
                               <input
                                 type="checkbox"
@@ -1918,20 +2079,22 @@ export function TicketDetailDrawer({
                     {ticket.labels.map((lbl) => (
                       <span
                         key={lbl}
-                        className="inline-flex items-center gap-1 rounded-[10px] border border-primary px-2 py-0.5 text-xs font-semibold text-primary"
+                        className={cn(LABEL_PILL_CLASS, "inline-flex items-center gap-1")}
                       >
                         {lbl}
-                        <button
-                          type="button"
-                          onClick={() => removeLabel(lbl)}
-                          aria-label={`Remove ${lbl}`}
-                          className="hover:text-rose-500"
-                        >
-                          <X size={11} />
-                        </button>
+                        {ticket.can_manage && (
+                          <button
+                            type="button"
+                            onClick={() => removeLabel(lbl)}
+                            aria-label={`Remove ${lbl}`}
+                            className="opacity-70 hover:text-rose-500 hover:opacity-100"
+                          >
+                            <X size={11} />
+                          </button>
+                        )}
                       </span>
                     ))}
-                    {!addingLabel && (
+                    {ticket.can_manage && !addingLabel && (
                       <button
                         type="button"
                         onClick={() => setAddingLabel(true)}
@@ -1940,7 +2103,33 @@ export function TicketDetailDrawer({
                         + Label
                       </button>
                     )}
+                    {!ticket.can_manage && ticket.labels.length === 0 && (
+                      <span className="text-xs text-muted-foreground">None</span>
+                    )}
                   </div>
+                  {ticket.can_manage &&
+                    savedLabels.some(
+                      (lbl) => !ticket.labels.some((cur) => cur.toLowerCase() === lbl.toLowerCase()),
+                    ) && (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {savedLabels
+                          .filter(
+                            (lbl) =>
+                              !ticket.labels.some((cur) => cur.toLowerCase() === lbl.toLowerCase()),
+                          )
+                          .map((lbl) => (
+                            <button
+                              key={lbl}
+                              type="button"
+                              disabled={patchMut.isPending}
+                              onClick={() => addLabel(lbl)}
+                              className="rounded-[10px] border border-dashed border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-[#D6D2CC] hover:bg-[#F4F2EE] hover:text-[#231134] disabled:opacity-50 dark:hover:border-white/25 dark:hover:bg-white/10 dark:hover:text-[#F5F3F7]"
+                            >
+                              + {lbl}
+                            </button>
+                          ))}
+                      </div>
+                    )}
                   {addingLabel && (
                     <div className="flex items-center gap-1.5">
                       <input

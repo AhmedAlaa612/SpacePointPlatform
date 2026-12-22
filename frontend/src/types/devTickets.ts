@@ -83,6 +83,9 @@ export interface DevComment {
   author_name: string;
   author_role: string;
   is_internal: boolean;
+  parent_comment_id: string | null;
+  parent_author_name: string | null;
+  parent_body_preview: string | null;
   body: string;
   created_at: string;
   attachments: DevAttachment[];

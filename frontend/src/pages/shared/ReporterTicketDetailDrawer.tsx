@@ -10,6 +10,7 @@ import {
   MessageSquare,
   Paperclip,
   Pencil,
+  Reply,
   RotateCcw,
   Trash2,
   User as UserIcon,
@@ -45,6 +46,7 @@ import {
   formatBytes,
   formatTicketDate,
   formatTicketDateTime,
+  LABEL_PILL_CLASS,
   PRIORITY_PILL_CLASS,
   roleLabel,
   STATUS_PILL_CLASS,
@@ -86,6 +88,12 @@ export function ReporterTicketDetailDrawer({
   const toast = useToast();
   const [reply, setReply] = useState("");
   const [replyFiles, setReplyFiles] = useState<File[]>([]);
+  const [replyToComment, setReplyToComment] = useState<{
+    id: string;
+    author_name: string;
+    preview: string;
+  } | null>(null);
+  const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
   const [replyUploadProgress, setReplyUploadProgress] = useState<Record<number, number>>({});
   const [replyCanceledIndices, setReplyCanceledIndices] = useState<Record<number, boolean>>({});
   const [activeRequestUploads, setActiveRequestUploads] = useState<ActiveUploadItem[]>([]);
@@ -94,6 +102,8 @@ export function ReporterTicketDetailDrawer({
   const [reviewNote, setReviewNote] = useState("");
   const [editing, setEditing] = useState(false);
   const replyFileRef = useRef<HTMLInputElement>(null);
+  const replyTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const highlightTimerRef = useRef<number | null>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
   const uploadControllersRef = useRef<Map<string, AbortController>>(new Map());
   const replyControllersRef = useRef<Map<number, AbortController>>(new Map());
@@ -117,6 +127,7 @@ export function ReporterTicketDetailDrawer({
       reqCtrls.clear();
       repCtrls.forEach((ctrl) => ctrl.abort());
       repCtrls.clear();
+      if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
     };
   }, [ticketId]);
 
@@ -146,6 +157,8 @@ export function ReporterTicketDetailDrawer({
   useEffect(() => {
     setReply("");
     setReplyFiles([]);
+    setReplyToComment(null);
+    setHighlightedCommentId(null);
     setReviewNote("");
     setEditing(false);
   }, [ticketId]);
@@ -197,6 +210,7 @@ export function ReporterTicketDetailDrawer({
       const created = await addDevTicketCommentApi(ticketId!, {
         body: reply.trim() || "Attached files",
         is_internal: false,
+        parent_comment_id: replyToComment?.id ?? null,
       });
       const failed: string[] = [];
       let canceledCount = 0;
@@ -230,6 +244,7 @@ export function ReporterTicketDetailDrawer({
     onSuccess: ({ failed, canceledCount }) => {
       setReply("");
       setReplyFiles([]);
+      setReplyToComment(null);
       setReplyUploadProgress({});
       setReplyCanceledIndices({});
       if (replyFileRef.current) replyFileRef.current.value = "";
@@ -367,8 +382,46 @@ export function ReporterTicketDetailDrawer({
     () => (ticket?.links ?? []).filter((l) => l.is_review),
     [ticket?.links],
   );
+  const reviewFeedbackComment = useMemo(() => {
+    const feedback = ticket?.review_feedback?.trim();
+    if (!feedback) return null;
+    const matches = publicComments.filter(
+      (c) =>
+        c.body.trim() === feedback &&
+        (!ticket?.reviewed_by_user_id || c.author_user_id === ticket.reviewed_by_user_id),
+    );
+    return matches.length > 0 ? matches[matches.length - 1] : null;
+  }, [publicComments, ticket?.review_feedback, ticket?.reviewed_by_user_id]);
 
   if (!ticketId) return null;
+
+  const previewText = (text: string, max = 110) => {
+    const clean = text.replace(/\s+/g, " ").trim();
+    return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}...` : clean;
+  };
+
+  const startReply = (target: { id: string; author_name: string; body: string }) => {
+    setReplyToComment({
+      id: target.id,
+      author_name: target.author_name,
+      preview: previewText(target.body),
+    });
+    window.setTimeout(() => {
+      replyTextareaRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      replyTextareaRef.current?.focus();
+    }, 50);
+  };
+
+  const jumpToComment = (id: string) => {
+    const el = document.querySelector(`[data-comment-id="${id}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedCommentId(id);
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedCommentId((cur) => (cur === id ? null : cur));
+    }, 2000);
+  };
 
   const handleDownload = async (att: DevAttachment) => {
     try {
@@ -580,9 +633,32 @@ export function ReporterTicketDetailDrawer({
                       </p>
                     )}
                     {ticket.review_feedback && (
-                      <p className="whitespace-pre-wrap rounded-[10px] border border-border bg-background/70 px-3 py-2 text-sm text-foreground">
-                        {ticket.review_feedback}
-                      </p>
+                      <div className="flex flex-col gap-2 rounded-[10px] border border-border bg-background/70 px-3 py-2">
+                        <p className="whitespace-pre-wrap text-sm text-foreground">
+                          {ticket.review_feedback}
+                        </p>
+                        {reviewFeedbackComment && (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => jumpToComment(reviewFeedbackComment.id)}
+                              className="text-xs font-medium text-muted-foreground hover:text-foreground hover:underline"
+                            >
+                              Jump to comment
+                            </button>
+                            {canComment && (
+                              <button
+                                type="button"
+                                onClick={() => startReply(reviewFeedbackComment)}
+                                className="inline-flex items-center gap-1 rounded-[10px] border border-border bg-background px-2.5 py-1 text-xs font-semibold text-foreground hover:border-primary"
+                              >
+                                <Reply size={12} />
+                                Reply
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     )}
                     {reviewLinks.length > 0 && (
                       <TicketLinksEditor links={reviewLinks} />
@@ -834,7 +910,11 @@ export function ReporterTicketDetailDrawer({
                       publicComments.map((c) => (
                         <div
                           key={c.id}
-                          className="flex flex-col gap-2 rounded-[10px] border border-border bg-[var(--sp-card-bg)] p-3.5"
+                          data-comment-id={c.id}
+                          className={cn(
+                            "flex flex-col gap-2 rounded-[10px] border border-border bg-[var(--sp-card-bg)] p-3.5 transition-shadow",
+                            highlightedCommentId === c.id && "ring-2 ring-primary",
+                          )}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                             <div className="flex flex-wrap items-center gap-2">
@@ -842,11 +922,44 @@ export function ReporterTicketDetailDrawer({
                               <span className="rounded-[10px] border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground">
                                 {roleLabel(c.author_role)}
                               </span>
+                              {reviewFeedbackComment?.id === c.id && (
+                                <span className="rounded-[10px] border border-affair/50 px-2 py-0.5 text-xs font-semibold text-affair dark:border-primary/50 dark:text-primary">
+                                  Review
+                                </span>
+                              )}
                             </div>
-                            <span className="tabular-nums text-muted-foreground">
-                              {formatTicketDateTime(c.created_at)}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="tabular-nums text-muted-foreground">
+                                {formatTicketDateTime(c.created_at)}
+                              </span>
+                              {canComment && (
+                                <button
+                                  type="button"
+                                  onClick={() => startReply(c)}
+                                  className="inline-flex items-center gap-1 rounded-[10px] px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                >
+                                  <Reply size={12} />
+                                  Reply
+                                </button>
+                              )}
+                            </div>
                           </div>
+                          {c.parent_comment_id && (
+                            <button
+                              type="button"
+                              onClick={() => jumpToComment(c.parent_comment_id!)}
+                              className="flex flex-col items-start gap-0.5 rounded-[10px] border-l-2 border-primary bg-background/70 px-3 py-1.5 text-left text-xs transition-colors hover:bg-background"
+                            >
+                              <span className="font-semibold text-foreground">
+                                Replying to {c.parent_author_name || "earlier comment"}
+                              </span>
+                              {c.parent_body_preview && (
+                                <span className="break-words text-muted-foreground">
+                                  {c.parent_body_preview}
+                                </span>
+                              )}
+                            </button>
+                          )}
                           <p className="whitespace-pre-wrap text-sm text-foreground">{c.body}</p>
                           {c.attachments.length > 0 && (
                             <div className="flex flex-col gap-2">
@@ -896,7 +1009,28 @@ export function ReporterTicketDetailDrawer({
                         replyDragging ? "border-primary bg-primary/5" : "border-border",
                       )}
                     >
+                      {replyToComment && (
+                        <div className="flex items-start justify-between gap-2 rounded-[10px] border border-primary/40 bg-primary/5 px-3 py-2 text-xs">
+                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <span className="font-semibold text-foreground">
+                              Replying to {replyToComment.author_name}
+                            </span>
+                            <span className="break-words text-muted-foreground">
+                              {replyToComment.preview}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setReplyToComment(null)}
+                            aria-label="Cancel reply"
+                            className="shrink-0 rounded-[10px] p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      )}
                       <textarea
+                        ref={replyTextareaRef}
                         rows={3}
                         value={reply}
                         onChange={(e) => setReply(e.target.value)}
@@ -908,7 +1042,11 @@ export function ReporterTicketDetailDrawer({
                             toast.success(`Pasted ${pasted.length} file${pasted.length === 1 ? "" : "s"}`);
                           }
                         }}
-                        placeholder="Write a reply or paste/drop files"
+                        placeholder={
+                          replyToComment
+                            ? `Reply to ${replyToComment.author_name}`
+                            : "Write a reply or paste/drop files"
+                        }
                         className="w-full resize-none bg-transparent text-sm text-foreground outline-none"
                       />
                       <PendingFilesList
@@ -1049,7 +1187,7 @@ export function ReporterTicketDetailDrawer({
                       {ticket.labels.map((lbl) => (
                         <span
                           key={lbl}
-                          className="rounded-[10px] border border-primary px-2 py-0.5 text-xs font-semibold text-primary"
+                          className={LABEL_PILL_CLASS}
                         >
                           {lbl}
                         </span>

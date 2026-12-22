@@ -13,6 +13,7 @@ import { Spinner } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import {
   formatTicketDate,
+  LABEL_PILL_CLASS,
   PRIORITY_PILL_CLASS,
   ticketErrorDetail,
 } from "@/components/dev/ticketUtils";
@@ -163,6 +164,15 @@ export function AdminTrackerTab() {
                       </span>
                     </div>
                     <p className="text-sm font-bold text-foreground">{t.title}</p>
+                    {t.labels.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {t.labels.map((label) => (
+                          <span key={label} className={LABEL_PILL_CLASS}>
+                            {label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                       <span>{t.reporter_name}</span>
                       {t.doc_link_count > 0 && (
@@ -231,6 +241,15 @@ export function AdminTrackerTab() {
                           >
                             {q.title}
                           </button>
+                          {q.labels.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {q.labels.map((label) => (
+                                <span key={label} className={LABEL_PILL_CLASS}>
+                                  {label}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums text-muted-foreground">
                             <span>{q.reporter_name}</span>
                             {q.expected_date && (

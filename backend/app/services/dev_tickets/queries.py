@@ -40,6 +40,7 @@ from app.schemas.dev_tickets import (
 )
 from app.schemas.pagination import build_page, clamp_pagination
 from app.services.dev_tickets.common import (
+    DEFAULT_TICKET_LABELS,
     DEFAULT_TIME_CATEGORIES,
     TICKET_STATUSES,
     is_dev_or_admin,
@@ -671,4 +672,28 @@ async def list_time_categories(db: AsyncSession) -> list[str]:
         key=str.lower,
     )
     out.extend(extras)
+    return out
+
+
+async def list_ticket_labels(db: AsyncSession) -> list[str]:
+    rows = (
+        await db.execute(
+            select(DevTicket.labels).where(func.jsonb_array_length(DevTicket.labels) > 0)
+        )
+    ).scalars().all()
+    seen = {d.lower() for d in DEFAULT_TICKET_LABELS}
+    ignored = {"changes-required"}
+    out = list(DEFAULT_TICKET_LABELS)
+    extras: set[str] = set()
+    for arr in rows:
+        if not isinstance(arr, list):
+            continue
+        for item in arr:
+            if not isinstance(item, str):
+                continue
+            cleaned = item.strip()[:40]
+            low = cleaned.lower()
+            if cleaned and low not in seen and low not in ignored:
+                extras.add(cleaned)
+    out.extend(sorted(extras, key=str.lower))
     return out

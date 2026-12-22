@@ -47,6 +47,7 @@ import { TicketDetailDrawer } from "@/pages/dev/TicketDetailDrawer";
 import {
   formatTicketDate,
   formatTicketDateTime,
+  LABEL_PILL_CLASS,
 } from "@/components/dev/ticketUtils";
 
 type Scope = "all" | "mine";
@@ -508,10 +509,7 @@ export default function DevBacklog() {
                         <FileText size={12} /> {t.doc_link_count}
                       </span>
                       {t.labels.map((l) => (
-                        <span
-                          key={l}
-                          className="rounded-[10px] border border-primary/40 px-1.5 py-0.5 text-[10px] font-medium text-primary"
-                        >
+                        <span key={l} className={LABEL_PILL_CLASS}>
                           {l}
                         </span>
                       ))}

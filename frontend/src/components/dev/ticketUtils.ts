@@ -78,6 +78,10 @@ export const PRIORITY_PILL_CLASS: Record<TicketPriority, string> = {
   low: "border-border text-muted-foreground",
 };
 
+/** Neutral off-white pill for saved dev-stage labels (Research, Design, Implementation, Testing, Documentation). */
+export const LABEL_PILL_CLASS =
+  "rounded-[10px] border border-[#D6D2CC] bg-[#F4F2EE] px-2 py-0.5 text-[11px] font-medium text-[#231134] dark:border-white/20 dark:bg-white/10 dark:text-[#F5F3F7]";
+
 export function roleLabel(role: string): string {
   const map: Record<string, string> = {
     admin: "Admin",

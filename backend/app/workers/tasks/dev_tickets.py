@@ -103,9 +103,10 @@ def _copy(
             + (f" \"{preview}\"" if preview else ""),
         )
     if event == "public_comment":
+        is_reply = bool(extra.get("is_reply"))
         return (
-            f"New comment: {num}",
-            f"{actor_name} commented on {num} — {title_text}."
+            f"{'Reply to comment' if is_reply else 'New comment'}: {num}",
+            f"{actor_name} {'replied to a comment' if is_reply else 'commented'} on {num} — {title_text}."
             + (f" \"{preview}\"" if preview else ""),
         )
     if event == "internal_comment":

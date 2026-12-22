@@ -189,6 +189,14 @@ async def time_categories_route(
     return await queries_svc.list_time_categories(db)
 
 
+@router.get("/labels", response_model=list[str])
+async def labels_route(
+    current: User = Depends(require_developer),
+    db: AsyncSession = Depends(get_db),
+):
+    return await queries_svc.list_ticket_labels(db)
+
+
 @router.post("/queue/reorder")
 async def reorder_queue_route(
     payload: QueueReorderIn,

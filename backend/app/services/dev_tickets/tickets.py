@@ -300,6 +300,7 @@ async def serialize_detail(
         if a.comment_id is not None:
             att_by_comment[a.comment_id].append(out)
 
+    comment_by_id = {c.id: c for c in visible_comments}
     comments = [
         CommentOut(
             id=c.id,
@@ -308,6 +309,19 @@ async def serialize_detail(
             author_name=c.author_name,
             author_role=c.author_role,
             is_internal=c.is_internal,
+            parent_comment_id=c.parent_comment_id,
+            parent_author_name=(
+                comment_by_id[c.parent_comment_id].author_name
+                if c.parent_comment_id in comment_by_id
+                else None
+            ),
+            parent_body_preview=(
+                (comment_by_id[c.parent_comment_id].body or "")
+                .strip()
+                .replace("\n", " ")[:120]
+                if c.parent_comment_id in comment_by_id
+                else None
+            ),
             body=c.body,
             created_at=c.created_at,
             attachments=att_by_comment.get(c.id, []),

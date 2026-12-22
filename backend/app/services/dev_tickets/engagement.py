@@ -46,7 +46,10 @@ def _actor_role(actor: User, ticket: DevTicket) -> str:
     return actor.role_values[0] if actor.role_values else "applicant"
 
 
-def _comment_out(c: DevTicketComment) -> CommentOut:
+def _comment_out(
+    c: DevTicketComment,
+    parent: DevTicketComment | None = None,
+) -> CommentOut:
     return CommentOut(
         id=c.id,
         ticket_id=c.ticket_id,
@@ -54,6 +57,13 @@ def _comment_out(c: DevTicketComment) -> CommentOut:
         author_name=c.author_name,
         author_role=c.author_role,
         is_internal=c.is_internal,
+        parent_comment_id=c.parent_comment_id,
+        parent_author_name=parent.author_name if parent is not None else None,
+        parent_body_preview=(
+            (parent.body or "").strip().replace("\n", " ")[:120]
+            if parent is not None
+            else None
+        ),
         body=c.body,
         created_at=c.created_at,
         attachments=[],
@@ -81,6 +91,25 @@ async def add_comment(
     if not internal_actor and not is_reporter and not is_ops_general:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Not allowed to comment")
 
+    parent_comment: DevTicketComment | None = None
+    if payload.parent_comment_id is not None:
+        parent_comment = (
+            await db.execute(
+                select(DevTicketComment).where(
+                    DevTicketComment.id == payload.parent_comment_id,
+                    DevTicketComment.ticket_id == ticket.id,
+                )
+            )
+        ).scalars().first()
+        if parent_comment is None:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, detail="Parent comment not found"
+            )
+        if parent_comment.is_internal and not internal_actor:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, detail="Parent comment not found"
+            )
+
     now = now_utc()
     comment = DevTicketComment(
         id=uuid.uuid4(),
@@ -89,6 +118,7 @@ async def add_comment(
         author_name=actor.full_name,
         author_role=_actor_role(actor, ticket),
         is_internal=bool(payload.is_internal),
+        parent_comment_id=parent_comment.id if parent_comment is not None else None,
         body=body,
         created_at=now,
     )
@@ -110,47 +140,88 @@ async def add_comment(
 
     preview = body[:280]
     assigned = await fetch_assignee_ids(db, ticket.id)
+    is_reply = parent_comment is not None
 
     if payload.is_internal:
-        # Internal note: notify other assigned devs/admins in-app only.
-        recipients = [uid for uid in assigned if uid != actor.id]
-        if recipients:
+        # Internal note: notify other assigned devs/admins, or all active devs/admins
+        # when tickets have no explicit assignees.
+        recipient_set: set[uuid.UUID] = set(assigned)
+        if not recipient_set:
+            recipient_set.update(
+                await active_user_ids_with_role(db, "developer", exclude={actor.id})
+            )
+            recipient_set.update(
+                await active_user_ids_with_role(db, "admin", exclude={actor.id})
+            )
+        if parent_comment is not None and parent_comment.author_user_id:
+            recipient_set.add(parent_comment.author_user_id)
+        recipient_set.discard(actor.id)
+        if recipient_set:
             await dispatch_event(
                 arq_redis,
                 event="internal_comment",
                 ticket_id=ticket.id,
-                recipient_ids=recipients,
-                extra={"actor_name": actor.full_name, "preview": preview},
+                recipient_ids=list(recipient_set),
+                extra={
+                    "actor_name": actor.full_name,
+                    "preview": preview,
+                    "is_reply": is_reply,
+                },
             )
     elif internal_actor:
-        # Public dev/admin comment → notify reporter.
-        if ticket.reporter_user_id != actor.id:
+        # Public dev/admin comment: notify reporter, assigned reviewer, replied-to
+        # author, and developers when an admin/reviewer comments so no one is missed.
+        recipient_set = set()
+        if ticket.reporter_user_id:
+            recipient_set.add(ticket.reporter_user_id)
+        if ticket.reviewer_user_id:
+            recipient_set.add(ticket.reviewer_user_id)
+        if parent_comment is not None and parent_comment.author_user_id:
+            recipient_set.add(parent_comment.author_user_id)
+        if not is_developer(actor):
+            dev_targets = assigned or await active_user_ids_with_role(
+                db, "developer", exclude={actor.id}
+            )
+            recipient_set.update(dev_targets)
+        recipient_set.discard(actor.id)
+        if recipient_set:
             await dispatch_event(
                 arq_redis,
                 event="public_comment",
                 ticket_id=ticket.id,
-                recipient_ids=[ticket.reporter_user_id],
-                extra={"actor_name": actor.full_name, "preview": preview},
+                recipient_ids=list(recipient_set),
+                extra={
+                    "actor_name": actor.full_name,
+                    "preview": preview,
+                    "is_reply": is_reply,
+                },
             )
     else:
-        # Reporter reply (also clears needs_clarification; allowed when resolved)
-        if assigned:
-            recipients = [uid for uid in assigned if uid != actor.id]
-        else:
-            recipients = await active_user_ids_with_role(db, "developer", exclude={actor.id})
-        if recipients:
+        # Reporter / Ops reply (also clears needs_clarification; allowed when resolved)
+        recipient_set = set(
+            assigned
+            if assigned
+            else await active_user_ids_with_role(db, "developer", exclude={actor.id})
+        )
+        if ticket.reviewer_user_id:
+            recipient_set.add(ticket.reviewer_user_id)
+        if parent_comment is not None and parent_comment.author_user_id:
+            recipient_set.add(parent_comment.author_user_id)
+        recipient_set.discard(actor.id)
+        if recipient_set:
             await dispatch_event(
                 arq_redis,
                 event="reporter_reply",
                 ticket_id=ticket.id,
-                recipient_ids=recipients,
+                recipient_ids=list(recipient_set),
                 extra={
                     "actor_name": actor.full_name,
                     "preview": preview,
+                    "is_reply": is_reply,
                     "cleared_clarification": cleared_clarification,
                 },
             )
-    return _comment_out(comment)
+    return _comment_out(comment, parent_comment)
 
 
 def _attachment_out(att: DevTicketAttachment, name: str | None) -> AttachmentOut:

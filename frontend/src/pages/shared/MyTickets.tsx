@@ -16,6 +16,7 @@ import {
 import {
   formatTicketDate,
   formatTicketDateTime,
+  LABEL_PILL_CLASS,
   PRIORITY_PILL_CLASS,
   STATUS_PILL_CLASS,
 } from "@/components/dev/ticketUtils";
@@ -275,6 +276,16 @@ function MyTicketRow({
       </div>
 
       <p className="text-sm font-bold text-foreground">{ticket.title}</p>
+
+      {ticket.labels.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {ticket.labels.map((label) => (
+            <span key={label} className={LABEL_PILL_CLASS}>
+              {label}
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums text-muted-foreground">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">

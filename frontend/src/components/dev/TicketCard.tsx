@@ -11,6 +11,7 @@ import { TICKET_PRIORITY_LABEL, TICKET_TYPE_LABEL } from "@/types/devTickets";
 import {
   formatTicketDate,
   formatTicketDateTime,
+  LABEL_PILL_CLASS,
   PRIORITY_PILL_CLASS,
 } from "@/components/dev/ticketUtils";
 
@@ -130,12 +131,9 @@ export function TicketCard({
       )}
 
       {ticket.labels.length > 0 && (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1.5">
           {ticket.labels.map((label) => (
-            <span
-              key={label}
-              className="rounded-[10px] border border-primary/40 px-1.5 py-0.5 text-[10px] font-medium text-primary"
-            >
+            <span key={label} className={LABEL_PILL_CLASS}>
               {label}
             </span>
           ))}

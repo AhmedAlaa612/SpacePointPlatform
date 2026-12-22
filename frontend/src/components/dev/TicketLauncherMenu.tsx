@@ -29,7 +29,10 @@ export function TicketLauncherMenu({
   const [modalType, setModalType] = useState<TicketType | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
-  const canRequestFeature = roles.some((r) => r === "operations" || r === "admin");
+  const canRequestFeature =
+    roles.some((r) => r !== "student" && r !== "observer" && r !== "developer") ||
+    roles.includes("admin") ||
+    roles.includes("operations");
 
   const { data: unread } = useQuery({
     queryKey: ["dev-tickets", "unread-summary"],

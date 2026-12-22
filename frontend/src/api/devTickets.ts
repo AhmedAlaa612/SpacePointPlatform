@@ -110,7 +110,11 @@ export const getDevTicketReadsApi = (id: string) =>
 
 export const addDevTicketCommentApi = (
   id: string,
-  payload: { body: string; is_internal: boolean },
+  payload: {
+    body: string;
+    is_internal: boolean;
+    parent_comment_id?: string | null;
+  },
 ) =>
   api.post<DevComment>(`/dev-tickets/${id}/comments`, payload).then((r) => r.data);
 
@@ -175,6 +179,9 @@ export async function fetchDevAttachmentBlobUrlApi(
 
 export const getDevTimeCategoriesApi = () =>
   api.get<string[]>("/dev-tickets/time-categories").then((r) => r.data);
+
+export const getDevTicketLabelsApi = () =>
+  api.get<string[]>("/dev-tickets/labels").then((r) => r.data);
 
 export const replaceDevTicketTimeEntriesApi = (
   ticketId: string,

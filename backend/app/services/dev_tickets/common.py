@@ -30,11 +30,18 @@ TICKET_STATUSES = ("submitted", "queue", "under_dev", "under_review", "resolved"
 TICKET_VISIBILITIES = ("general", "private")
 
 # Role sets — mirrors spec §2. `admin` always passes RequireRole too.
-FEATURE_REQUESTER_ROLES = frozenset({"operations", "admin", "developer"})
+NON_FEATURE_ROLES = frozenset({"student", "observer"})
 TASK_ROLES = frozenset({"developer", "admin"})
 INTERNAL_ROLES = frozenset({"developer", "admin"})
 REVIEWER_ROLES = frozenset({"admin", "operations"})
 DEFAULT_TIME_CATEGORIES = ("Planning", "Design", "Coding", "Testing")
+DEFAULT_TICKET_LABELS = (
+    "Research",
+    "Design",
+    "Implementation",
+    "Testing",
+    "Documentation",
+)
 
 ATTACHMENT_LIMIT_BYTES = MAX_TICKET_ATTACHMENT_BYTES
 
@@ -182,7 +189,7 @@ def can_request_type(user: User, ticket_type: str) -> bool:
     if ticket_type == "problem":
         return True
     if ticket_type == "feature":
-        return bool(roles & FEATURE_REQUESTER_ROLES)
+        return bool(roles - NON_FEATURE_ROLES)
     if ticket_type == "task":
         return bool(roles & TASK_ROLES)
     return False

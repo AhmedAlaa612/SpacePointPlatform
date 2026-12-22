@@ -113,6 +113,7 @@ async def _create(client, user: User, **overrides) -> dict:
 @pytest.mark.asyncio
 async def test_submission_role_guards(client, db):
     student = await _make_user(db, roles=["student"], full_name="Student One")
+    instructor = await _make_user(db, roles=["instructor"], full_name="Instructor One")
     ops = await _make_user(db, roles=["operations"], full_name="Ops One")
     dev = await _make_user(db, roles=["developer"], full_name="Dev One")
 
@@ -122,7 +123,7 @@ async def test_submission_role_guards(client, db):
     assert t["status"] == "submitted"
     assert t["reporter_role"] == "student"
 
-    # Feature: ops / admin / developer only
+    # Feature: all non-student/non-observer roles
     for role_user in (student,):
         resp = await client.post(
             "/dev-tickets",
@@ -135,21 +136,24 @@ async def test_submission_role_guards(client, db):
             headers=_headers(role_user),
         )
         assert resp.status_code == 403
+    created_instructor_feature = await _create(client, instructor, type="feature")
+    assert created_instructor_feature["type"] == "feature"
     created_ops_feature = await _create(client, ops, type="feature")
     assert created_ops_feature["type"] == "feature"
 
     # Task: developer / admin only
-    resp = await client.post(
-        "/dev-tickets",
-        json={
-            "type": "task",
-            "title": "Cleanup job",
-            "description": "Remove dead code.",
-            "reporter_role": "operations",
-        },
-        headers=_headers(ops),
-    )
-    assert resp.status_code == 403
+    for non_task_user, role_name in ((ops, "operations"), (instructor, "instructor")):
+        resp = await client.post(
+            "/dev-tickets",
+            json={
+                "type": "task",
+                "title": "Cleanup job",
+                "description": "Remove dead code.",
+                "reporter_role": role_name,
+            },
+            headers=_headers(non_task_user),
+        )
+        assert resp.status_code == 403
     created_dev_task = await _create(client, dev, type="task")
     assert created_dev_task["type"] == "task"
 
@@ -1239,4 +1243,137 @@ async def test_ticket_links_workflow_docs_and_all_status_reads(client, db):
     assert rep_patch.status_code == 200, rep_patch.text
     assert any(l["url"] == "https://loom.com/share/demo123" and l["is_review"] for l in rep_patch.json()["links"])
     assert any(l["url"] == "https://example.com/only-context" and not l["is_review"] for l in rep_patch.json()["links"])
+
+
+@pytest.mark.asyncio
+async def test_comment_replies_saved_labels_and_reviewer_notifications(client, db, monkeypatch):
+    import app.services.dev_tickets.common as common_mod
+
+    dispatched: list[dict] = []
+
+    async def fake_dispatch(arq_redis, *, event, ticket_id, recipient_ids, extra=None):
+        dispatched.append(
+            {
+                "event": event,
+                "ticket_id": str(ticket_id),
+                "recipient_ids": [str(r) for r in recipient_ids],
+                "extra": extra or {},
+            }
+        )
+
+    monkeypatch.setattr(common_mod, "dispatch_event", fake_dispatch)
+    # engagement.py imported dispatch_event directly
+    import app.services.dev_tickets.engagement as eng_mod
+
+    monkeypatch.setattr(eng_mod, "dispatch_event", fake_dispatch)
+
+    ops = await _make_user(db, roles=["operations"], full_name="Ops Owner")
+    dev = await _make_user(db, roles=["developer"], full_name="Dev One")
+    admin = await _make_user(db, roles=["admin"], full_name="Boss Admin")
+
+    ticket = await _create(client, ops, type="feature", title="Threaded reply & labels")
+    tid = ticket["id"]
+
+    # Preset stage labels + custom saved labels
+    labels_initial = (await client.get("/dev-tickets/labels", headers=_headers(dev))).json()
+    for preset in ("Research", "Design", "Implementation", "Testing", "Documentation"):
+        assert preset in labels_initial
+
+    await client.patch(
+        f"/dev-tickets/{tid}",
+        json={"labels": ["Research", "Backend Refactor", "changes-required"]},
+        headers=_headers(dev),
+    )
+    labels_after = (await client.get("/dev-tickets/labels", headers=_headers(dev))).json()
+    assert "Backend Refactor" in labels_after
+    assert "changes-required" not in labels_after
+
+    # Move to under_review with admin as reviewer
+    moved = await client.post(
+        f"/dev-tickets/{tid}/workflow",
+        json={
+            "action": "move",
+            "target_status": "under_review",
+            "reviewer_user_id": str(admin.id),
+            "note": "Ready for review",
+        },
+        headers=_headers(dev),
+    )
+    assert moved.status_code == 200, moved.text
+
+    # Boss submits review feedback (creates one public comment)
+    dispatched.clear()
+    reviewed = await client.post(
+        f"/dev-tickets/{tid}/review",
+        json={"decision": "changes_required", "feedback_note": "Why did we change this?"},
+        headers=_headers(admin),
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    comments = reviewed.json()["comments"]
+    assert len(comments) == 1
+    assert comments[0]["is_internal"] is False
+    parent_id = comments[0]["id"]
+
+    # Dev replies directly to the boss's review comment -> boss MUST be notified!
+    dispatched.clear()
+    rep = await client.post(
+        f"/dev-tickets/{tid}/comments",
+        json={
+            "body": "Because Ops requested that flow.",
+            "is_internal": False,
+            "parent_comment_id": parent_id,
+        },
+        headers=_headers(dev),
+    )
+    assert rep.status_code == 201, rep.text
+    rep_json = rep.json()
+    assert rep_json["parent_comment_id"] == parent_id
+    assert rep_json["parent_author_name"] == "Boss Admin"
+    assert "Why did we change this?" in (rep_json["parent_body_preview"] or "")
+
+    assert any(
+        d["event"] == "public_comment"
+        and str(admin.id) in d["recipient_ids"]
+        and d["extra"].get("is_reply") is True
+        for d in dispatched
+    )
+
+    # Admin posts a public follow-up on Ops's ticket -> dev MUST be notified!
+    dispatched.clear()
+    boss_q = await client.post(
+        f"/dev-tickets/{tid}/comments",
+        json={"body": "Makes sense, can you check mobile too?", "is_internal": False},
+        headers=_headers(admin),
+    )
+    assert boss_q.status_code == 201
+    assert any(
+        d["event"] == "public_comment" and str(dev.id) in d["recipient_ids"]
+        for d in dispatched
+    )
+
+    # Internal comment notifies other devs/admins even with zero assignees
+    dispatched.clear()
+    internal_c = await client.post(
+        f"/dev-tickets/{tid}/comments",
+        json={"body": "Checking mobile Safari CSS", "is_internal": True},
+        headers=_headers(dev),
+    )
+    assert internal_c.status_code == 201
+    assert any(
+        d["event"] == "internal_comment" and str(admin.id) in d["recipient_ids"]
+        for d in dispatched
+    )
+
+    # Reporter cannot reply to an internal comment (404)
+    blocked = await client.post(
+        f"/dev-tickets/{tid}/comments",
+        json={
+            "body": "Trying to peek",
+            "is_internal": False,
+            "parent_comment_id": internal_c.json()["id"],
+        },
+        headers=_headers(ops),
+    )
+    assert blocked.status_code == 404
+
 
