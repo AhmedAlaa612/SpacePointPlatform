@@ -113,22 +113,22 @@
 /* phases 1–4 frame */
 .db-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--db-muted); }
 
-/* phone: one area at a time, tabs at the bottom */
+/* phone & compact landscape: one area at a time, tabs at the bottom (Flight Lab immersive uses overlay sheets) */
 .db-tabs { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 960px), (max-height: 560px) {
   .db-top { gap: 8px; padding: 6px 10px; } .db-phases span { display: none; } .db-phases button { padding: 5px; } .db-phases button[aria-current="true"] span { display: inline; }
   .db-kit span { display: none; } .db-stats { display: none; }
-  .db-main[data-pane] { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
-  .db-main[data-pane] > .db-rail, .db-main[data-pane] > .db-center, .db-main[data-pane] > .db-note { grid-row: 1; grid-column: 1; display: none; border: 0; }
-  .db-main[data-pane="rail"] > .db-rail, .db-main[data-pane="note"] > .db-note { display: block; } .db-main[data-pane="center"] > .db-center { display: block; }
-  .db-tabs { display: flex; grid-row: 2; border-top: 1px solid var(--db-line); background: var(--db-card); }
+  .db-main[data-pane]:not([data-immersive="1"]) { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .db-main[data-pane]:not([data-immersive="1"]) > .db-rail, .db-main[data-pane]:not([data-immersive="1"]) > .db-center, .db-main[data-pane]:not([data-immersive="1"]) > .db-note { grid-row: 1; grid-column: 1; display: none; border: 0; }
+  .db-main[data-pane="rail"]:not([data-immersive="1"]) > .db-rail, .db-main[data-pane="note"]:not([data-immersive="1"]) > .db-note { display: block; } .db-main[data-pane="center"]:not([data-immersive="1"]) > .db-center { display: block; }
+  .db-main:not([data-immersive="1"]) > .db-tabs { display: flex; grid-row: 2; border-top: 1px solid var(--db-line); background: var(--db-card); }
   .db-tabs button { flex: 1; border: 0; background: none; padding: 10px 4px calc(10px + env(safe-area-inset-bottom, 0px)); font: inherit; font-weight: 600; color: var(--db-muted); }
   .db-tabs button[aria-current="true"] { color: var(--db-accent); box-shadow: inset 0 3px 0 var(--db-accent); }
-  .db-mini { left: auto; right: 10px; width: 104px; height: 104px; } .db-att { display: none; } .db-status { font-size: 11px; gap: 2px 10px; }
-  .db-coach { top: 60px; left: 10px; right: 124px; transform: none; max-width: none; }
-  .db-stick { width: 104px; height: 104px; }
+  .db-sim:not([data-compact="1"]) .db-mini { left: auto; right: 10px; width: 104px; height: 104px; } .db-att { display: none; } .db-status { font-size: 11px; gap: 2px 10px; }
+  .db-sim:not([data-compact="1"]) .db-coach { top: 60px; left: 10px; right: 124px; transform: none; max-width: none; }
+  .db-sim:not([data-compact="1"]) .db-stick { width: 104px; height: 104px; --stick-travel: 32px; }
 }
-@media (max-height: 600px) { .db-app { min-height: 0; } }
+@media (max-height: 700px) { .db-app { min-height: 0; } }
 @media (max-height: 500px) and (orientation: landscape) { .db-top { display: none; } .db-tabs button { padding: 6px 4px; } }
 
 /* shared bench pieces (Mechanical and the phases that follow) */
@@ -163,7 +163,7 @@
 .db-toasts { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 70; width: min(520px, calc(100% - 24px)); pointer-events: none; }
 .db-toast { background: #18181B; color: #fff; border-radius: 10px; padding: 9px 13px; font-size: 13.5px; box-shadow: 0 8px 24px rgba(0,0,0,.25); border-left: 4px solid var(--db-accent); }
 .db-toast.ok { border-left-color: var(--db-ok); } .db-toast.warn { border-left-color: var(--db-accent); } .db-toast.err { border-left-color: var(--db-err); }
-@media (max-width: 760px) { .db-toasts { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); } .db-hintbar { font-size: 12px; } }
+@media (max-width: 960px), (max-height: 560px) { .db-toasts { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); } .db-hintbar { font-size: 12px; } }
 
 /* Electrical bench */
 .db-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
@@ -202,7 +202,7 @@
 .db-meter-probes { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; margin-top: 7px; } .db-meter-probes i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
 .db-meter-note { font-size: 10.5px; margin: 6px 0 0; line-height: 1.35; } .db-meter-note.warn { color: #E11D48; font-weight: 700; }
 .db-dock { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 960px), (max-height: 560px) {
   .db-dock { display: flex; flex-direction: column; gap: 5px; position: absolute; left: 8px; top: 64px; z-index: 3; }
   .db-dock button { width: 62px; padding: 7px 2px; font-size: 11px; background: rgba(253,252,250,.95); }
   .db-meter { left: 78px; top: 64px; bottom: auto; transform: scale(.9); transform-origin: top left; }
@@ -226,7 +226,13 @@
 .db-ok { color: var(--db-ok); font-weight: 700; }
 .db-mpwait { font-weight: 600; max-width: 420px; }
 .c3zone.db-mpl-A { background: hsl(var(--primary) / 0.92); color: var(--db-accent-fg); } .c3zone.db-mpl-B { background: hsl(var(--destructive) / 0.92); color: #fff; }
-@media (max-width: 760px) { .db-sim[data-mp="1"] .db-mini { top: 104px; } .db-sim[data-soccer="1"] .db-telem-mini { display: none; } .db-scoreboard { gap: 10px; padding: 8px 12px; } .db-sb-score { font-size: 22px; } .db-sb-clock { font-size: 18px; } }
+@media (max-width: 960px), (max-height: 560px) {
+  .db-sim:not([data-compact="1"])[data-mp="1"] .db-mini { top: 104px; }
+  .db-sim:not([data-compact="1"])[data-soccer="1"] .db-telem-mini { display: none; }
+  .db-sim:not([data-compact="1"]) .db-scoreboard { gap: 10px; padding: 8px 12px; }
+  .db-sim:not([data-compact="1"]) .db-sb-score { font-size: 22px; }
+  .db-sim:not([data-compact="1"]) .db-sb-clock { font-size: 18px; }
+}
 
 /* ===== Software phase ===== */
 .db-soft { grid-template-columns: clamp(195px, 14vw, 225px) minmax(0, 1fr) clamp(300px, 22vw, 350px); }
@@ -336,7 +342,7 @@
 .db-liveview canvas:not(.db-hudcv) { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .db-liveside { display: flex; flex-direction: column; gap: 8px; } .db-src { border: 1px solid var(--db-line); border-radius: 10px; padding: 8px 10px; } .db-src.on { border-color: var(--db-ok); }
 .db-src small { display: block; color: var(--db-muted); margin: 2px 0 6px; } .db-livelog { font: 11px ui-monospace, monospace; background: #0b0f15; color: #c8d3e2; padding: 6px; border-radius: 8px; max-height: 120px; overflow: auto; }
-@media (max-width: 760px) { .db-livegrid { grid-template-columns: 1fr; } .db-liveview { min-height: 240px; }
+@media (max-width: 960px), (max-height: 560px) { .db-livegrid { grid-template-columns: 1fr; } .db-liveview { min-height: 240px; }
   .db-soft { grid-template-columns: 1fr; } .db-bwrap { grid-template-columns: 1fr; } .db-cprev { display: none; } .db-blocks { grid-template-columns: 120px minmax(0, 1fr); } .db-simview { height: 240px; } }
 
 /* ===== PCB phase ===== */
@@ -379,8 +385,10 @@
 .db-lifecycle button { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--db-line); background: transparent; border-radius: 10px; padding: 4px 10px 4px 4px; font: 600 12px inherit; cursor: pointer; color: inherit; }
 .db-lifecycle button i { font-style: normal; width: 18px; height: 18px; border-radius: 10px; display: grid; place-items: center; background: hsl(var(--primary) / 0.15); color: var(--db-accent); font-size: 11px; }
 .db-lifecycle button[aria-current="true"] { background: var(--db-accent); border-color: var(--db-accent); color: var(--db-accent-fg); } .db-lifecycle button[aria-current="true"] i { background: hsl(var(--primary-foreground) / 0.18); color: var(--db-accent-fg); }
-.db-center { position: relative; } .db-fvtabs { position: absolute; z-index: 6; right: 10px; top: 66px; display: flex; gap: 2px; background: rgba(9,9,11,.85); border-radius: 10px; padding: 3px; }
-.db-fvtabs button { border: 0; background: none; color: #E4E4E7; font: 600 12px inherit; padding: 5px 10px; border-radius: 10px; cursor: pointer; } .db-fvtabs button[aria-pressed="true"] { background: var(--db-accent); color: var(--db-accent-fg); }
+.db-center { position: relative; } .db-fvtabs { position: absolute; z-index: 6; right: 10px; top: 56px; display: flex; align-items: center; gap: 2px; background: rgba(9,9,11,.85); border-radius: 10px; padding: 3px; }
+.db-fvtabs button { border: 0; background: none; color: #E4E4E7; font: 600 12px inherit; padding: 5px 10px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; } .db-fvtabs button[aria-pressed="true"] { background: var(--db-accent); color: var(--db-accent-fg); }
+.db-fvtabs .db-fvexpand { padding: 5px 7px; color: #D4D4D8; }
+.db-fvtabs .db-fvexpand:hover { color: #FFFFFF; background: rgba(255,255,255,.12); }
 .db-fvwrap { position: absolute; inset: 0; } .db-fvwrap[hidden] { display: none; }
 .db-fdata { position: absolute; inset: 0; overflow: auto; padding: 14px 14px 64px; background: #0e1218; color: #cfd3dc; --db-fg2: #cfd3dc; --db-muted: #8a93a3; --db-line: rgba(255,255,255,.1); }
 .db-plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; } .db-plot { width: 100%; height: 200px; background: #121822; border-radius: 10px; cursor: crosshair; } .db-plot.sq { height: 320px; }
@@ -390,7 +398,7 @@
 .db-opt { display: block; padding: 6px 8px; margin: 4px 0; border-radius: 8px; border: 1px solid transparent; font-size: 13px; cursor: pointer; } .db-opt.right { border-color: #3ecf8e; background: rgba(62,207,142,.1); } .db-opt.wrong { border-color: #e5484d; background: rgba(229,72,77,.08); }
 .db-mydrone summary { cursor: pointer; } .db-mygrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 6px 0; }
 .db-ta { width: 100%; box-sizing: border-box; font: inherit; }
-@media (max-width: 760px) { .db-fvtabs { right: auto; left: 10px; top: auto; bottom: 64px; } }
+@media (max-width: 960px), (max-height: 560px) { .db-fvtabs { right: auto; left: 10px; top: auto; bottom: 64px; } }
 
 /* ---------- Arabic (ع / EN): right-to-left, IBM Plex Sans Arabic; scenes, code, meter and pins stay left-to-right ---------- */
 .db-lang { min-width: 38px; font-weight: 700; } .db-lang:lang(ar) { font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; font-size: 15px; }
@@ -421,7 +429,7 @@
 .db-class h4 { margin: 16px 0 4px; }
 .flt td { text-align: center !important; } .flt td:first-child { text-align: start !important; } .flt-p { color: var(--db-good, #3ecf8e); font-weight: 700; } .flt-t { color: var(--db-bad, #ef5b50); } .flt small { font-size: 9px; color: var(--db-muted); margin-inline-start: 2px; } .fltsum td { font-weight: 600; border-top: 2px solid var(--db-line); }
 .db-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 14px; background: color-mix(in srgb, var(--db-accent) 14%, var(--db-card)); border-bottom: 1px solid var(--db-line); font-size: 13px; } .db-banner span { flex: 1 1 320px; }
-@media (max-width: 760px) { .db-stuck li { grid-template-columns: 56px 40px 1fr; } }
+@media (max-width: 960px), (max-height: 560px) { .db-stuck li { grid-template-columns: 56px 40px 1fr; } }
 .db-ar .db-rail { border-right: 0; border-left: 1px solid var(--db-line); } .db-ar .db-note { border-left: 0; border-right: 1px solid var(--db-line); }
 .db-ar .db-table td:last-child, .db-ar .db-muted, .db-ar .db-stats small { font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; }
 .db-ar .db-table td:last-child { direction: ltr; text-align: left; }
@@ -433,3 +441,450 @@
 .db-hsens { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; margin: 2px 0; font-variant-numeric: tabular-nums; }
 .db-hsens input[type="range"] { flex: 1; min-width: 120px; accent-color: var(--db-accent); }
 .db-hcurve { display: block; width: 100%; max-width: 260px; height: auto; margin: 2px 0; color: inherit; }
+
+/* ===== Hide Intercom Fin launcher during full-screen Drone Bench / Drone Soccer ===== */
+body.db-immersive-open #intercom-container,
+body.db-immersive-open .intercom-lightweight-app,
+body.db-immersive-open .intercom-launcher-frame {
+  display: none !important;
+}
+
+/* ===== Immersive Full-View Flight Lab & Slide-Over Sheets ===== */
+.db-flab[data-immersive="1"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+.db-flab[data-immersive="1"] > .db-center {
+  display: block;
+  grid-row: 1;
+  grid-column: 1;
+  height: 100%;
+  min-height: 0;
+}
+.db-flab[data-immersive="1"] > .db-tabs {
+  display: none !important;
+}
+.db-flab[data-immersive="1"] .db-fdata {
+  padding-top: calc(52px + env(safe-area-inset-top, 0px));
+  padding-left: max(14px, env(safe-area-inset-left));
+  padding-right: max(14px, env(safe-area-inset-right));
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+.db-flab-bar {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.db-flab-bar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.db-pill {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: rgba(9, 6, 18, 0.82);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #FAFAFA;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: none;
+  min-width: 0;
+}
+.db-pill:hover {
+  background: rgba(26, 15, 38, 0.92);
+}
+.db-pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.db-pill.icon {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.db-pill.primary {
+  background: var(--db-accent);
+  color: var(--db-accent-fg);
+  border-color: var(--db-accent);
+}
+.db-pill.primary:hover {
+  filter: brightness(1.06);
+}
+.db-pill.is-ready {
+  border-color: var(--db-accent);
+  box-shadow: 0 0 0 1px hsl(var(--primary) / 0.45), 0 0 14px hsl(var(--primary) / 0.28);
+}
+.db-pill-label {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.db-pill-seg {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 10px;
+  background: rgba(9, 6, 18, 0.82);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  flex: none;
+}
+.db-pill-seg button {
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: #D4D4D8;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.db-pill-seg button[aria-pressed="true"] {
+  background: var(--db-accent);
+  color: var(--db-accent-fg);
+}
+
+/* Slide-over sheets */
+.db-sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 28;
+  background: rgba(5, 3, 10, 0.58);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+.db-sheet {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  width: min(380px, 88vw);
+  max-height: 100dvh;
+  background: var(--db-bg);
+  color: var(--db-ink);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+}
+.db-sheet-left {
+  left: 0;
+  border-right: 1px solid var(--db-line);
+  padding-left: env(safe-area-inset-left, 0px);
+}
+.db-sheet-right {
+  right: 0;
+  border-left: 1px solid var(--db-line);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+.db-sheet-sm {
+  width: min(320px, 86vw);
+}
+.db-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  padding-top: max(10px, env(safe-area-inset-top));
+  border-bottom: 1px solid var(--db-line);
+  background: var(--db-card);
+  flex: none;
+}
+.db-sheet-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.db-sheet-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--db-accent);
+}
+.db-sheet-brand strong {
+  color: var(--db-ink);
+}
+.db-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+}
+.db-sheet-body h3:first-child {
+  margin-top: 0;
+}
+.db-bench-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px 0;
+}
+.db-bench-stats > div {
+  background: var(--db-card);
+  border: 1px solid var(--db-line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.db-bench-stats small {
+  font-size: 11px;
+  color: var(--db-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.db-bench-stats strong {
+  font-size: 15px;
+  font-family: ui-monospace, "JetBrains Mono", monospace;
+}
+.db-full-btn {
+  width: 100%;
+  justify-content: center;
+}
+.db-bench-cta {
+  margin-top: 10px;
+}
+
+/* ===== Compact / Landscape Simulator HUD ===== */
+.db-sim-actions {
+  position: absolute;
+  top: max(6px, env(safe-area-inset-top));
+  right: max(8px, env(safe-area-inset-right));
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.db-sim[data-status="ready"] .db-sim-actions,
+.db-sim[data-status="ended"] .db-sim-actions {
+  top: auto;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  right: max(12px, env(safe-area-inset-right));
+}
+
+.db-sim[data-compact="1"] .db-att {
+  display: none;
+}
+.db-sim[data-compact="1"] .db-scoreboard {
+  top: max(6px, env(safe-area-inset-top));
+  padding: 4px 12px;
+  gap: 10px;
+}
+.db-sim[data-compact="1"]:not([data-status="flying"]) .db-scoreboard {
+  top: calc(46px + env(safe-area-inset-top, 0px));
+}
+.db-sim[data-compact="1"] .db-sb-team {
+  gap: 6px;
+}
+.db-sim[data-compact="1"] .db-sb-label {
+  font-size: 10px;
+}
+.db-sim[data-compact="1"] .db-sb-score {
+  font-size: 18px;
+}
+.db-sim[data-compact="1"] .db-sb-clock {
+  font-size: 16px;
+}
+.db-sim[data-compact="1"] .db-sb-mid {
+  min-width: 82px;
+  padding: 0 8px;
+}
+.db-sim[data-compact="1"] .db-sb-sub {
+  font-size: 9.5px;
+  margin-top: 1px;
+}
+
+.db-sim[data-compact="1"]:not([data-status="flying"]) .db-telem-mini {
+  display: none;
+}
+.db-sim[data-compact="1"][data-status="flying"] .db-telem-mini {
+  top: calc(50px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  font-size: 10px;
+  gap: 6px;
+  white-space: nowrap;
+  flex-wrap: nowrap;
+}
+@media (max-width: 640px), (max-height: 430px) {
+  .db-sim[data-compact="1"] .db-telem-mini {
+    display: none;
+  }
+}
+
+.db-sim[data-compact="1"] .db-status {
+  padding: 4px 8px;
+  font-size: 10.5px;
+  gap: 2px 8px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.db-sim[data-compact="1"][data-status="flying"] .db-status {
+  top: max(6px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  right: 165px;
+}
+.db-sim[data-compact="1"]:not([data-status="flying"]) .db-status {
+  top: calc(46px + env(safe-area-inset-top, 0px));
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+}
+
+.db-sim[data-compact="1"] .db-coach {
+  top: calc(46px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  max-width: min(440px, 64vw);
+  padding: 4px 10px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.db-sim[data-compact="1"] .db-coach small {
+  font-size: 10px;
+  flex: none;
+}
+.db-sim[data-compact="1"] .db-coach p {
+  margin: 0;
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.db-sim[data-compact="1"][data-soccer="1"] .db-coach {
+  top: calc(74px + env(safe-area-inset-top, 0px));
+}
+@media (max-width: 640px), (max-height: 430px) {
+  .db-sim[data-compact="1"][data-soccer="1"] .db-coach {
+    top: calc(52px + env(safe-area-inset-top, 0px));
+  }
+}
+
+.db-sim[data-compact="1"] .db-mini {
+  left: max(8px, env(safe-area-inset-left));
+  right: auto;
+  top: calc(48px + env(safe-area-inset-top, 0px));
+  width: 84px;
+  height: 84px;
+}
+@media (max-height: 540px) {
+  .db-sim[data-compact="1"]:not([data-status="flying"]) .db-mini {
+    display: none;
+  }
+}
+
+.db-sim[data-compact="1"] .db-ready {
+  inset: calc(88px + env(safe-area-inset-top, 0px)) 16px max(16px, env(safe-area-inset-bottom));
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.db-sim[data-compact="1"][data-soccer="1"] .db-ready {
+  top: calc(96px + env(safe-area-inset-top, 0px));
+}
+.db-sim[data-compact="1"] .db-ready > * {
+  pointer-events: auto;
+}
+.db-sim[data-compact="1"] .db-ready p {
+  font-size: 12px;
+  max-width: 440px;
+}
+.db-sim[data-compact="1"] .db-btn.big {
+  font-size: 15px;
+  padding: 9px 20px;
+  min-height: 40px;
+}
+.db-sim[data-compact="1"] .db-endcard {
+  padding: 12px 18px;
+  gap: 8px;
+  min-width: 220px;
+}
+.db-sim[data-compact="1"] .db-end-title {
+  font-size: 17px;
+}
+.db-sim[data-compact="1"] .db-end-score {
+  font-size: 22px;
+}
+
+.db-sim[data-compact="1"] .db-sticks {
+  bottom: max(18px, env(safe-area-inset-bottom));
+  padding: 0 max(16px, env(safe-area-inset-left)) 0 max(16px, env(safe-area-inset-right));
+}
+.db-sim[data-compact="1"] .db-stick {
+  width: 96px;
+  height: 96px;
+  --stick-travel: 28px;
+}
+.db-sim[data-compact="1"] .db-stick i {
+  width: 42px;
+  height: 42px;
+}
+.db-sim[data-compact="1"] .db-stick small {
+  bottom: -15px;
+  font-size: 9.5px;
+}
+.db-sim[data-compact="1"] .db-stick-mid {
+  padding-bottom: 6px;
+  gap: 6px;
+}
+.db-sim[data-compact="1"] .db-btn.takeoff,
+.db-sim[data-compact="1"] .db-btn.land {
+  font-size: 13px;
+  padding: 8px 16px;
+}
+
+@media (max-height: 410px) {
+  .db-sim[data-compact="1"] .db-stick {
+    width: 86px;
+    height: 86px;
+    --stick-travel: 25px;
+  }
+  .db-sim[data-compact="1"] .db-stick i {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+@media (max-width: 640px) {
+  .db-pill-label {
+    max-width: 84px;
+  }
+}

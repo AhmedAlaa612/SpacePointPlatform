@@ -51,7 +51,7 @@ function Stick({ side, onChange, label, holdY = false }) {
       onPointerUp={release}
       onPointerCancel={release}
     >
-      <i style={{ transform: `translate(${knob[0] * 38}px, ${knob[1] * 38}px)` }} />
+      <i style={{ transform: `translate(calc(${knob[0]} * var(--stick-travel, 38px)), calc(${knob[1]} * var(--stick-travel, 38px)))` }} />
       <small>{label}</small>
     </div>
   );

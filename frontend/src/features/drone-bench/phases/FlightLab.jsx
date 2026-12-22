@@ -3,10 +3,25 @@
    On a phone the three areas become tabs (Missions · Fly · Notebook). */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Check, Play, Target } from "lucide-react";
+import {
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Compass,
+  Cpu,
+  Lock,
+  Maximize2,
+  Minimize2,
+  Play,
+  Radio,
+  SlidersHorizontal,
+  Target,
+  X,
+} from "lucide-react";
 import FlightSimulator from "../components/FlightSimulator.jsx";
 import FlightData from "../components/FlightData.jsx";
 import { useToasts } from "../components/Toasts.jsx";
+import { useViewportMode } from "../hooks/useViewportMode";
 import { ASSIST, MISSIONS, SPEED, WIND, PREDS, CAUSES, VIB } from "../engine/missions.js";
 import { HANDLING } from "../engine/handling.js";
 import HandlingPicker from "../components/HandlingPicker.jsx";
@@ -51,12 +66,22 @@ function MyDrone({ my, set, state, locked }) { const base = kitOf(state.kit).veh
       <p className="db-small db-muted">Empty boxes use the grey suggestion: your Mechanical build (mass with the battery placed) and the kit's motor data.</p>
       {v && <p className="db-small">Thrust : weight <b>{v.veh.tw.toFixed(1)} : 1</b> · hover ≈ {(v.veh.hoverThrEst * 100).toFixed(0)} % · ≈ {v.veh.ftEst.toFixed(1)} min{v.checks.map(c => <span key={c} className="db-bad"> · {c}</span>)}</p>}</>}</details>; }
 
-export default function FlightLab({ state, dispatch, onRunComplete, cohortId = "" }) {
+export default function FlightLab({
+  state,
+  dispatch,
+  onRunComplete,
+  cohortId = "",
+  immersive: immersiveProp,
+  onToggleImmersive,
+  benchControls = null,
+}) {
+  const { isCompact } = useViewportMode();
+  const immersive = immersiveProp ?? isCompact;
   const f = state.flight;
   const activeMissionId = MISSIONS[f.mission] && !MISSIONS[f.mission].mp ? f.mission : "soccer";
   const M = MISSIONS[activeMissionId] || MISSIONS.hover, set = patch => dispatch({ type: "flight", patch });
   const step = f.step || "plan", pid = f.pid || PID0, alt = f.alt || ALT0, my = f.my || { on: false }, preds = f.preds || {}, P = preds[activeMissionId] || {};
-  const [pane, setPane] = useState("center"), [last, setLast] = useState(null), lastRun = useRef(null), [fv, setFv] = useState("3d"), [replayAt, setReplayAt] = useState(null);
+  const [pane, setPane] = useState("center"), [sheet, setSheet] = useState(null), [last, setLast] = useState(null), lastRun = useRef(null), [fv, setFv] = useState("3d"), [replayAt, setReplayAt] = useState(null);
   const socd = f.socd || SOC_DEFAULT; const [flying, setFlying] = useState(false);
   const notify = useToasts();
   useEffect(() => {
@@ -64,18 +89,46 @@ export default function FlightLab({ state, dispatch, onRunComplete, cohortId = "
       dispatch({ type: "flight", patch: { mission: "soccer", step: "plan" } });
     }
   }, [dispatch, f.mission]);
+  useEffect(() => {
+    if (flying) setSheet(null);
+  }, [flying]);
+  useEffect(() => {
+    if (!sheet) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setSheet(null);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [sheet]);
   const veh = useMemo(() => my.on && !M.soccer ? myVehicle(my, kitOf(state.kit)) : null, [my, M.soccer, state.kit]);
   const tuning = useMemo(() => ({ pid, alt, vib: f.vib || "low", glpf: f.glpf || 100, veh }), [pid, alt, f.vib, f.glpf, veh]);
   const V = M.soccer ? null : veh ? veh.veh : kitOf(state.kit).veh;
   const passed = id => state.runs.some(r => r.pass && r.mission === id && (MISSIONS[id]?.soccer || r.kit === state.kit));
-  const finish = useCallback((res, run) => { setFlying(false); lastRun.current = run; const pe = res.pred.filter(p => p.err != null); const rec = { ...res, an: res.anoms.map(a => a.cause), pe: pe.length ? Math.round(pe.reduce((a, p) => a + Math.abs(p.err), 0) / pe.length) : null, anoms: undefined, rows: undefined, pred: undefined };
-    setLast(res); dispatch({ type: "run", run: rec }); dispatch({ type: "flight", patch: { step: "analyze", diag: {} } }); onRunComplete && onRunComplete(res, run); setPane(p => p === "center" && window.innerWidth <= 760 ? "note" : p); }, [dispatch, onRunComplete]);
+  const finish = useCallback((res, run) => {
+    setFlying(false);
+    lastRun.current = run;
+    const pe = res.pred.filter(p => p.err != null);
+    const rec = { ...res, an: res.anoms.map(a => a.cause), pe: pe.length ? Math.round(pe.reduce((a, p) => a + Math.abs(p.err), 0) / pe.length) : null, anoms: undefined, rows: undefined, pred: undefined };
+    setLast(res);
+    dispatch({ type: "run", run: rec });
+    dispatch({ type: "flight", patch: { step: "analyze", diag: {} } });
+    onRunComplete && onRunComplete(res, run);
+    if (!immersive) {
+      setPane(p => p === "center" && window.innerWidth <= 960 ? "note" : p);
+    }
+  }, [dispatch, onRunComplete, immersive]);
   const runs = state.runs.filter(r => r.kit === state.kit || r.kit === "soccer").slice(-10).reverse();
-  const pick = m => <li key={m.id}><button aria-current={activeMissionId === m.id} onClick={() => { set({ mission: m.id, step: "plan" }); setLast(null); setFv("3d"); setPane("note"); }}>
+  const pick = m => <li key={m.id}><button aria-current={activeMissionId === m.id} onClick={() => { set({ mission: m.id, step: "plan" }); setLast(null); setFv("3d"); if (immersive) setSheet("notebook"); else setPane("note"); }}>
     <span className="db-ck">{passed(m.id) ? <Check size={12} /> : m.soccer ? <Target size={12} /> : m.auto ? "A" : "P"}</span><span><b>{m.name}</b><small>{m.sub}</small></span></button></li>;
-  const go = s => { set({ step: s }); if (s === "fly") { setFv("3d"); setPane("center"); } };
+  const go = s => { set({ step: s }); if (s === "fly") { setFv("3d"); setPane("center"); setSheet(null); } };
   const csv = () => { const r = lastRun.current; if (r) saveFile(`flight_${r.mission}_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`, r.csv()); };
   const R = last && last.mission === activeMissionId ? last : null;
+  const stepIdx = Math.max(0, STEPS.findIndex(([k]) => k === step));
+  const stepName = STEPS[stepIdx]?.[1] || "Plan";
   const head = (i, t, lede) => <><p className="db-eyebrow tabular-nums">Step {i} of 6 | Flight Lab</p><h2>{t}</h2>{lede && <p className="db-small">{lede}</p>}</>;
 
   let note = null;
@@ -110,7 +163,7 @@ export default function FlightLab({ state, dispatch, onRunComplete, cohortId = "
     : <>{head(4, "Analyze the flight log")}<p><span className={"db-pf " + (R.pass ? "p" : "f")}>{R.pass ? "PASS" : "NOT PASSED"}</span> {R.summary}</p>
       <table className="db-table"><tbody>{R.rows.map(([k, v, u], i) => <tr key={i}><td>{k}</td><td>{v} {u}</td></tr>)}</tbody></table>
       {R.pred.length > 0 && <><h3>Prediction vs flight</h3><table className="db-table"><thead><tr><th>Quantity</th><th>Predicted</th><th>Flown</th><th>Error</th></tr></thead><tbody>{R.pred.map(p => <tr key={p.name}><td>{p.name}</td><td>{p.pred == null ? "—" : p.pred + " " + p.u}</td><td>{isFinite(p.meas) ? p.meas.toFixed(2) + " " + p.u : "—"}</td><td>{p.err == null ? "—" : (p.err > 0 ? "+" : "") + p.err.toFixed(0) + " %"}</td></tr>)}</tbody></table></>}
-      <div className="db-row"><button className="db-btn primary" onClick={() => go("diagnose")}>Next: diagnose</button><button className="db-btn" onClick={() => setFv("data")}>Show plots</button><button className="db-btn" onClick={() => { setFv("3d"); setReplayAt({ t: 0 }); }}><Play size={13} /> Replay in 3D</button><button className="db-btn" onClick={csv}>CSV</button></div></>;
+      <div className="db-row"><button className="db-btn primary" onClick={() => go("diagnose")}>Next: diagnose</button><button className="db-btn" onClick={() => { setFv("data"); setSheet(null); }}>Show plots</button><button className="db-btn" onClick={() => { setFv("3d"); setReplayAt({ t: 0 }); setSheet(null); }}><Play size={13} /> Replay in 3D</button><button className="db-btn" onClick={csv}>CSV</button></div></>;
   if (step === "diagnose") { const D = f.diag || {}; note = !R ? head(5, "Diagnose", "Fly and analyse a mission first.") : !R.anoms.length ? <>{head(5, "Diagnose", "Nominal flight. No anomaly detected.")}<p className="db-small">Explain the largest difference between your prediction and the flight:</p>
       <textarea className="db-ta" rows="4" value={D.note || ""} onChange={e => set({ diag: { ...D, note: e.target.value } })} /><div className="db-row"><button className="db-btn primary" onClick={() => go("improve")}>Next: improve →</button></div></>
     : <>{head(5, "Diagnose", "For each anomaly, read the evidence (and the plots), then pick the most likely engineering cause.")}
@@ -119,7 +172,7 @@ export default function FlightLab({ state, dispatch, onRunComplete, cohortId = "
         return <div key={a.id} className="db-card"><b>{a.title}</b>{a.t != null && !/ at [\d.]+ s$/.test(a.title) && <span className="db-muted"> at {a.t.toFixed(1)} s</span>}<p className="db-small">{a.ev}</p>
           {opts.map(k => <label key={k} className={"db-opt" + (d.done ? (k === a.cause ? " right" : d.pick === k ? " wrong" : "") : "")}><input type="radio" name={"fd_" + a.id} checked={d.pick === k} disabled={d.done} onChange={() => set({ diag: { ...D, [a.id]: { ...d, pick: k } } })} /> {CAUSES[k]?.t || k}</label>)}
           {d.done ? <p className="db-small"><b>{d.first ? "Correct first time." : "Cause:"}</b> {CAUSES[a.cause].t}<br /><b>Fix:</b> {CAUSES[a.cause].fix}</p>
-            : <div className="db-row"><button className="db-btn sm" onClick={submit}>Submit</button>{d.tries ? <span className="db-small db-warn">Not the most likely cause ({d.tries}).</span> : null}{a.t != null && <button className="db-btn sm ghost" onClick={() => { setFv("3d"); setReplayAt({ t: Math.max(0, a.t - 1), paused: false }); }}><Play size={12} /> Replay from {Math.max(0, a.t - 1).toFixed(1)} s</button>}</div>}</div>; })}
+            : <div className="db-row"><button className="db-btn sm" onClick={submit}>Submit</button>{d.tries ? <span className="db-small db-warn">Not the most likely cause ({d.tries}).</span> : null}{a.t != null && <button className="db-btn sm ghost" onClick={() => { setFv("3d"); setReplayAt({ t: Math.max(0, a.t - 1), paused: false }); setSheet(null); }}><Play size={12} /> Replay from {Math.max(0, a.t - 1).toFixed(1)} s</button>}</div>}</div>; })}
       <div className="db-row"><button className="db-btn primary" onClick={() => go("improve")}>Next: improve →</button></div></>; }
   if (step === "improve") note = M.soccer ? <>{head(6, "Improve your soccer drone", "Change one part, fly the same set again, and compare goals, top speed and collisions.")}<SocDesign d={socd} locked={flying} onChange={d => set({ socd: d })} />
       <div className="db-row"><button className="db-btn primary" onClick={() => go("fly")}>Play again →</button></div></>
@@ -135,34 +188,293 @@ export default function FlightLab({ state, dispatch, onRunComplete, cohortId = "
       <h3>Iteration history</h3><table className="db-table"><thead><tr><th>#</th><th>Mission</th><th>Vehicle</th><th>Angle / PID %</th><th>Result</th></tr></thead><tbody>{runs.length ? runs.map(r => <tr key={r.n}><td>{r.n}</td><td>{MISSIONS[r.mission]?.name}</td><td>{r.veh || "–"}</td><td className="tabular-nums">{r.pid ? `${Math.round((r.pid.a ?? 1) * 100)} (${Math.round(r.pid.p * 100)}/${Math.round(r.pid.i * 100)}/${Math.round(r.pid.d * 100)})` : "–"}</td><td>{r.pass ? <Check size={12} className="inline text-green-600" /> : ""} {r.key}</td></tr>) : <tr><td colSpan="5" className="db-muted">No flights yet</td></tr>}</tbody></table>
       <div className="db-row"><button className="db-btn primary" onClick={() => go("fly")}>Fly again →</button><button className="db-btn" onClick={() => go("plan")}>New mission</button></div></>;
 
+  const missionsContent = <>
+    <h3>Missions</h3>
+    <ul className="db-list">{Object.values(MISSIONS).filter(m => !m.soccer).map(pick)}</ul>
+    <h3>Drone soccer</h3>
+    <ul className="db-list">{Object.values(MISSIONS).filter(m => m.soccer && !m.mp).map(pick)}</ul>
+    <Link
+      to="/learn/drone-soccer"
+      search={cohortId ? { cohort: cohortId } : {}}
+      className="mt-2.5 w-full inline-flex items-center justify-center gap-2 h-10 px-4 rounded-[10px] bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-bold transition-colors no-underline"
+    >
+      <Target className="size-4 shrink-0" />
+      <span>Live Drone Soccer</span>
+    </Link>
+    <h3>Vehicle</h3>{M.soccer ? <p className="db-small"><b>Your soccer drone</b><br />{socCalc(socd).mass.toFixed(0)} g · thrust : weight {socCalc(socd).tw.toFixed(1)}. Change it in Plan.</p>
+      : <p className="db-small"><b>{V.name}</b><br />{veh ? "Built from your measurements." : kitOf(state.kit).sub}</p>}
+  </>;
+
+  const notebookContent = <>
+    <ol className="db-lifecycle" aria-label="Flight lifecycle">{STEPS.map(([k, n, sub], i) => <li key={k}><button aria-current={step === k} onClick={() => go(k)} title={sub}><i>{i + 1}</i>{n}</button></li>)}</ol>
+    {note}
+    <h3>Your flights</h3>
+    <table className="db-table"><tbody>{runs.length ? runs.map(r => <tr key={r.n}><td className="tabular-nums">{r.n}</td><td>{MISSIONS[r.mission]?.name}</td><td>{r.pass ? <Check size={12} className="inline text-green-600" /> : ""} {r.key}</td></tr>) : <tr><td colSpan={3} className="db-muted">No flights yet</td></tr>}</tbody></table>
+  </>;
+
+  if (immersive) {
+    return (
+      <div className="db-main db-flab" data-pane="center" data-immersive="1" data-flying={flying ? "1" : undefined}>
+        <div className="db-center">
+          {!flying && (
+            <div className="db-flab-bar">
+              <div className="db-flab-bar-group">
+                {benchControls?.onClose && (
+                  <button
+                    type="button"
+                    className="db-pill icon"
+                    onClick={benchControls.onClose}
+                    aria-label="Close Flight Lab"
+                    title="Close Flight Lab"
+                  >
+                    <X size={16} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="db-pill"
+                  onClick={() => setSheet(s => (s === "missions" ? null : "missions"))}
+                  aria-expanded={sheet === "missions"}
+                >
+                  <Compass size={14} />
+                  <span className="db-pill-label">{M.name}</span>
+                </button>
+                <button
+                  type="button"
+                  className={"db-pill" + (step === "analyze" && R ? " is-ready" : "")}
+                  onClick={() => setSheet(s => (s === "notebook" ? null : "notebook"))}
+                  aria-expanded={sheet === "notebook"}
+                >
+                  <BookOpen size={14} />
+                  <span className="db-pill-label">{`Step ${stepIdx + 1}/6 · ${stepName}`}</span>
+                </button>
+              </div>
+
+              <div className="db-flab-bar-group">
+                <div className="db-pill-seg" role="tablist" aria-label="Centre view">
+                  <button type="button" role="tab" aria-pressed={fv === "3d"} onClick={() => setFv("3d")}>3D</button>
+                  <button type="button" role="tab" aria-pressed={fv === "data"} onClick={() => setFv("data")}>Data</button>
+                </div>
+                {benchControls?.onConfirm &&
+                  benchControls.isValid &&
+                  !benchControls.isConfirmed &&
+                  !benchControls.isFrozen &&
+                  !benchControls.readOnly && (
+                    <button
+                      type="button"
+                      className="db-pill primary"
+                      disabled={benchControls.confirming}
+                      onClick={benchControls.onConfirm}
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>{benchControls.confirming ? "Saving…" : "Complete"}</span>
+                    </button>
+                  )}
+                {benchControls && (
+                  <button
+                    type="button"
+                    className="db-pill icon"
+                    onClick={() => setSheet(s => (s === "bench" ? null : "bench"))}
+                    aria-label="Bench settings"
+                    aria-expanded={sheet === "bench"}
+                    title="Bench settings"
+                  >
+                    <SlidersHorizontal size={14} />
+                  </button>
+                )}
+                {onToggleImmersive && (
+                  <button
+                    type="button"
+                    className="db-pill icon"
+                    onClick={onToggleImmersive}
+                    aria-label="Exit full view"
+                    title="Exit full view"
+                  >
+                    <Minimize2 size={14} />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="db-fvwrap" hidden={fv !== "3d"}>
+            <FlightSimulator
+              soccer={socd}
+              onStart={() => { setFlying(true); setLast(null); if (step !== "fly") set({ step: "fly" }); }}
+              kit={state.kit}
+              mission={activeMissionId}
+              assist={f.assist}
+              handling={f.handling || "easy"}
+              sens={f.sens ?? 1}
+              speed={f.speed}
+              wind={f.wind}
+              camera={f.cam}
+              coach={f.coach}
+              compact={true}
+              onAnalyze={() => { setFv("3d"); setSheet("notebook"); }}
+              onAssistChange={a => set({ assist: a })}
+              onCameraChange={c => set({ cam: c })}
+              onFinish={finish}
+              match={null}
+              startSignal={0}
+              tuning={tuning}
+              preds={P}
+              replayAt={replayAt}
+            />
+          </div>
+          {fv === "data" && (
+            <FlightData
+              run={lastRun.current && lastRun.current.mission === activeMissionId ? lastRun.current : null}
+              onCsv={csv}
+              onReplay={() => { setFv("3d"); setReplayAt({ t: 0 }); }}
+              onPick={t => { setFv("3d"); setReplayAt({ t, paused: true }); }}
+            />
+          )}
+        </div>
+
+        {sheet && (
+          <>
+            <div className="db-sheet-scrim" onClick={() => setSheet(null)} />
+            {sheet === "missions" && (
+              <nav className="db-sheet db-sheet-left" aria-label="Missions">
+                <div className="db-sheet-head">
+                  <strong>Missions</strong>
+                  <button type="button" className="db-btn sm" onClick={() => setSheet(null)} aria-label="Close missions">
+                    <X size={15} />
+                  </button>
+                </div>
+                <div className="db-sheet-body">{missionsContent}</div>
+              </nav>
+            )}
+            {sheet === "notebook" && (
+              <aside className="db-sheet db-sheet-right" aria-label="Notebook">
+                <div className="db-sheet-head">
+                  <strong>Flight Lab Notebook</strong>
+                  <div className="db-sheet-head-actions">
+                    <button type="button" className="db-btn sm primary" onClick={() => { setFv("3d"); setSheet(null); }}>
+                      Back to 3D
+                    </button>
+                    <button type="button" className="db-btn sm" onClick={() => setSheet(null)} aria-label="Close notebook">
+                      <X size={15} />
+                    </button>
+                  </div>
+                </div>
+                <div className="db-sheet-body">{notebookContent}</div>
+              </aside>
+            )}
+            {sheet === "bench" && benchControls && (
+              <div className="db-sheet db-sheet-right db-sheet-sm" role="dialog" aria-label="Bench settings">
+                <div className="db-sheet-head">
+                  <span className="db-sheet-brand">
+                    <Cpu size={15} />
+                    <strong>Drone Bench</strong>
+                  </span>
+                  <button type="button" className="db-btn sm" onClick={() => setSheet(null)} aria-label="Close bench settings">
+                    <X size={15} />
+                  </button>
+                </div>
+                <div className="db-sheet-body">
+                  <label className="db-field">
+                    <span>Drone architecture</span>
+                    <select
+                      disabled={!benchControls.canEdit}
+                      value={benchControls.kit}
+                      onChange={e => benchControls.onSelectKit(e.target.value)}
+                    >
+                      {benchControls.kitOptions.map(k => (
+                        <option key={k.id} value={k.id}>{k.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <div className="db-bench-stats">
+                    <div>
+                      <small>Score</small>
+                      <strong className="tabular-nums">{benchControls.score} pts</strong>
+                    </div>
+                    <div>
+                      <small>Mistakes</small>
+                      <strong className="tabular-nums">{benchControls.mistakes} err</strong>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={"db-btn db-full-btn" + (benchControls.liveOn ? " primary" : "")}
+                    onClick={() => { setSheet(null); benchControls.onOpenLive(); }}
+                  >
+                    <Radio size={15} />
+                    <span>{benchControls.liveOn ? "Live IMU connected" : "Live drone"}</span>
+                  </button>
+
+                  <div className="db-bench-cta">
+                    {benchControls.isFrozen || benchControls.readOnly ? (
+                      <button type="button" className="db-btn db-full-btn" disabled>
+                        <Lock size={14} />
+                        <span>{benchControls.isConfirmed ? "Phase Completed" : "Locked (Read-Only)"}</span>
+                      </button>
+                    ) : benchControls.onConfirm ? (
+                      <button
+                        type="button"
+                        className={"db-btn db-full-btn" + (benchControls.isConfirmed ? "" : " primary")}
+                        disabled={!benchControls.isValid || benchControls.isConfirmed || benchControls.confirming}
+                        onClick={async () => {
+                          await benchControls.onConfirm();
+                          setSheet(null);
+                        }}
+                      >
+                        {benchControls.isConfirmed ? (
+                          <>
+                            <CheckCircle2 size={15} />
+                            <span>Completed</span>
+                          </>
+                        ) : benchControls.confirming ? (
+                          "Confirming..."
+                        ) : (
+                          "Complete this step"
+                        )}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
+
   return <div className="db-main db-flab" data-pane={pane}>
     <nav className="db-rail" aria-label="Missions">
-      <h3>Missions</h3>
-      <ul className="db-list">{Object.values(MISSIONS).filter(m => !m.soccer).map(pick)}</ul>
-      <h3>Drone soccer</h3>
-      <ul className="db-list">{Object.values(MISSIONS).filter(m => m.soccer && !m.mp).map(pick)}</ul>
-      <Link
-        to="/learn/drone-soccer"
-        search={cohortId ? { cohort: cohortId } : {}}
-        className="mt-2.5 w-full inline-flex items-center justify-center gap-2 h-10 px-4 rounded-[10px] bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-bold transition-colors no-underline"
-      >
-        <Target className="size-4 shrink-0" />
-        <span>Live Drone Soccer</span>
-      </Link>
-      <h3>Vehicle</h3>{M.soccer ? <p className="db-small"><b>Your soccer drone</b><br />{socCalc(socd).mass.toFixed(0)} g · thrust : weight {socCalc(socd).tw.toFixed(1)}. Change it in Plan.</p>
-        : <p className="db-small"><b>{V.name}</b><br />{veh ? "Built from your measurements." : kitOf(state.kit).sub}</p>}
+      {missionsContent}
     </nav>
     <div className="db-center">
-      <div className="db-fvtabs" role="tablist" aria-label="Centre view">{[["3d", "3D"], ["data", "Flight data"]].map(([k, t]) => <button key={k} role="tab" aria-pressed={fv === k} onClick={() => setFv(k)}>{t}</button>)}</div>
+      {!flying && (
+        <div className="db-fvtabs" role="tablist" aria-label="Centre view">
+          {[["3d", "3D"], ["data", "Flight data"]].map(([k, t]) => (
+            <button key={k} role="tab" aria-pressed={fv === k} onClick={() => setFv(k)}>{t}</button>
+          ))}
+          {onToggleImmersive && (
+            <button
+              type="button"
+              className="db-fvexpand"
+              onClick={onToggleImmersive}
+              aria-label="Full view"
+              title="Full view"
+            >
+              <Maximize2 size={13} />
+            </button>
+          )}
+        </div>
+      )}
       <div className="db-fvwrap" hidden={fv !== "3d"}><FlightSimulator soccer={socd} onStart={() => { setFlying(true); setLast(null); if (step !== "fly") set({ step: "fly" }); }} kit={state.kit} mission={activeMissionId} assist={f.assist} handling={f.handling || "easy"} sens={f.sens ?? 1} speed={f.speed} wind={f.wind} camera={f.cam} coach={f.coach}
+        compact={false}
         onAssistChange={a => set({ assist: a })} onCameraChange={c => set({ cam: c })} onFinish={finish} match={null} startSignal={0} tuning={tuning} preds={P} replayAt={replayAt} /></div>
       {fv === "data" && <FlightData run={lastRun.current && lastRun.current.mission === activeMissionId ? lastRun.current : null} onCsv={csv} onReplay={() => { setFv("3d"); setReplayAt({ t: 0 }); }} onPick={t => { setFv("3d"); setReplayAt({ t, paused: true }); }} />}
     </div>
     <aside className="db-note" aria-label="Notebook">
-      <ol className="db-lifecycle" aria-label="Flight lifecycle">{STEPS.map(([k, n, sub], i) => <li key={k}><button aria-current={step === k} onClick={() => go(k)} title={sub}><i>{i + 1}</i>{n}</button></li>)}</ol>
-      {note}
-      <h3>Your flights</h3>
-      <table className="db-table"><tbody>{runs.length ? runs.map(r => <tr key={r.n}><td className="tabular-nums">{r.n}</td><td>{MISSIONS[r.mission]?.name}</td><td>{r.pass ? <Check size={12} className="inline text-green-600" /> : ""} {r.key}</td></tr>) : <tr><td colSpan={3} className="db-muted">No flights yet</td></tr>}</tbody></table>
+      {notebookContent}
     </aside>
     <nav className="db-tabs" aria-label="Flight Lab panes">{[["rail", "Missions"], ["center", "Fly"], ["note", "Notebook"]].map(([k, n]) => <button key={k} aria-current={pane === k} onClick={() => setPane(k)}>{n}</button>)}</nav>
   </div>;

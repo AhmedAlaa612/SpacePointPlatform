@@ -7,7 +7,32 @@ declare module "@/features/drone-bench/store.js" {
 
 declare module "@/features/drone-bench/phases/FlightLab.jsx" {
   import type { ComponentType } from "react";
-  const FlightLab: ComponentType<{ state: Record<string, unknown>; dispatch: (a: Record<string, unknown>) => void }>;
+  export interface FlightLabBenchControls {
+    onClose?: () => void;
+    kit: string;
+    kitOptions: Array<{ id: string; name: string; tag: string }>;
+    canEdit: boolean;
+    onSelectKit: (kitId: string) => void;
+    liveOn: boolean;
+    onOpenLive: () => void;
+    score: number;
+    mistakes: number;
+    isValid: boolean;
+    isConfirmed: boolean;
+    isFrozen: boolean;
+    readOnly: boolean;
+    confirming: boolean;
+    onConfirm?: () => void;
+  }
+  const FlightLab: ComponentType<{
+    state: Record<string, unknown>;
+    dispatch: (a: Record<string, unknown>) => void;
+    onRunComplete?: (res: Record<string, unknown>, run?: Record<string, unknown>) => void;
+    cohortId?: string;
+    immersive?: boolean;
+    onToggleImmersive?: () => void;
+    benchControls?: FlightLabBenchControls | null;
+  }>;
   export default FlightLab;
 }
 

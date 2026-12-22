@@ -57,6 +57,8 @@ declare module "@/features/drone-bench/components/FlightSimulator.jsx" {
     camera?: string;
     coach?: boolean;
     showTouch?: boolean;
+    compact?: boolean;
+    onAnalyze?: () => void;
     onAssistChange?: (assist: string) => void;
     onCameraChange?: (camera: string) => void;
     onFinish?: (result: Record<string, unknown>, run?: Record<string, unknown>) => void;

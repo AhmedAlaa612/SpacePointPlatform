@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, CheckCircle2, Copy, Play, Plus, Radio, Star, Target, Users } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, Copy, Maximize2, Minimize2, Play, Plus, Radio, Star, Target, Users } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { completeChecklistItem } from "@/api/lms";
 import {
@@ -15,6 +15,7 @@ import FlightSimulator from "@/features/drone-bench/components/FlightSimulator.j
 import HandlingPicker from "@/features/drone-bench/components/HandlingPicker.jsx";
 import { useMatch } from "@/features/drone-bench/components/MatchLobby.jsx";
 import { ToastHost, useToasts } from "@/features/drone-bench/components/Toasts.jsx";
+import { useViewportMode } from "@/features/drone-bench/hooks/useViewportMode";
 import { createSpacePointMatchRoom as createRoomFactory } from "@/features/drone-bench/engine/spacepointRoom";
 import { HANDLING, HANDLING_ORDER, SENS_MAX, SENS_MIN, handlingLabel } from "@/features/drone-bench/engine/handling.js";
 import { ASSIST, SPEED } from "@/features/drone-bench/engine/missions.js";
@@ -56,6 +57,26 @@ function ArenaContent() {
   const [coach, setCoach] = useState<boolean>(true);
   const [flying, setFlying] = useState<boolean>(false);
   const [startSignal, setStartSignal] = useState<number>(0);
+  const [expandedGame, setExpandedGame] = useState<boolean>(false);
+  const { isCompact } = useViewportMode();
+  const fullViewGame = view === "game" && (isCompact || expandedGame);
+
+  useEffect(() => {
+    if (view !== "game") {
+      setExpandedGame(false);
+    }
+  }, [view]);
+
+  useEffect(() => {
+    if (!fullViewGame) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.body.classList.add("db-immersive-open");
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.body.classList.remove("db-immersive-open");
+    };
+  }, [fullViewGame]);
 
   const [joinCode, setJoinCode] = useState<string>("");
   const [matchTitle, setMatchTitle] = useState<string>("");
@@ -1011,7 +1032,144 @@ function ArenaContent() {
         </div>
       )}
 
-      {view === "game" && (
+      {view === "game" && fullViewGame && (
+        <div className="fixed inset-0 z-50 h-[100dvh] w-full bg-[#07040d] overflow-hidden">
+          <div
+            className="absolute z-20 flex items-center gap-1.5 flex-nowrap max-w-[calc(100vw-16px)]"
+            style={{
+              top: "max(8px, env(safe-area-inset-top))",
+              left: "max(8px, env(safe-area-inset-left))",
+            }}
+          >
+            {mode === "soccer_mp" && match?.room ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleExitMatch()}
+                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-[10px] border border-white/15 bg-[#090612]/80 backdrop-blur text-xs font-semibold text-white hover:bg-[#1a0f26] cursor-pointer whitespace-nowrap"
+                >
+                  <ArrowLeft className="size-3.5" />
+                  <span>Leave</span>
+                </button>
+                {!flying && (
+                  <>
+                    <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-[10px] bg-primary/20 border border-primary/40 text-primary text-xs font-mono font-bold tabular-nums whitespace-nowrap">
+                      <Radio className="size-3" />
+                      <span>{match.code}</span>
+                    </span>
+                    <span className="hidden sm:inline-flex items-center h-8 px-2.5 rounded-[10px] border border-white/15 bg-[#090612]/80 text-xs font-semibold text-white tabular-nums whitespace-nowrap">
+                      {handlingLabel(String(hostState?.handling || "easy"), Number(hostState?.sensitivity ?? 1))}
+                    </span>
+                  </>
+                )}
+              </>
+            ) : (
+              !flying && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (hasCohort) void handleExitMatch();
+                      else setView("design");
+                    }}
+                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-[10px] border border-white/15 bg-[#090612]/80 backdrop-blur text-xs font-semibold text-white hover:bg-[#1a0f26] cursor-pointer whitespace-nowrap"
+                  >
+                    <ArrowLeft className="size-3.5" />
+                    <span>{hasCohort ? "Lobby" : "Design"}</span>
+                  </button>
+                  <div className="inline-flex rounded-[10px] border border-white/15 bg-[#090612]/80 backdrop-blur p-0.5 gap-0.5">
+                    <button
+                      type="button"
+                      disabled={flying}
+                      onClick={() => setMode("soccer")}
+                      className={`h-7 px-2.5 rounded-[8px] text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                        mode === "soccer" ? "bg-primary text-primary-foreground" : "text-zinc-300"
+                      }`}
+                    >
+                      Solo
+                    </button>
+                    <button
+                      type="button"
+                      disabled={flying}
+                      onClick={() => setMode("soccer_ai")}
+                      className={`h-7 px-2.5 rounded-[8px] text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                        mode === "soccer_ai" ? "bg-primary text-primary-foreground" : "text-zinc-300"
+                      }`}
+                    >
+                      vs AI
+                    </button>
+                  </div>
+                </>
+              )
+            )}
+            {!isCompact && expandedGame && !flying && (
+              <button
+                type="button"
+                onClick={() => setExpandedGame(false)}
+                aria-label="Exit full view"
+                title="Exit full view"
+                className="inline-flex items-center justify-center h-8 w-8 rounded-[10px] border border-white/15 bg-[#090612]/80 backdrop-blur text-white hover:bg-[#1a0f26] cursor-pointer shrink-0"
+              >
+                <Minimize2 className="size-3.5" />
+              </button>
+            )}
+          </div>
+
+          {opponentLeft && (
+            <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 max-w-md w-[92%] rounded-[10px] border border-border bg-card/95 backdrop-blur px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xl">
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-foreground">Opponent left the match</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Timer running. Pick an option or wait for rejoin.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={resolvingAction !== null}
+                  onClick={() => void handleResolveMatch("claim_win")}
+                  className="h-7 px-2.5 rounded-[8px] bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
+                >
+                  {resolvingAction === "claim_win" ? "Claiming..." : "Take Win"}
+                </button>
+                <button
+                  type="button"
+                  disabled={resolvingAction !== null}
+                  onClick={() => void handleResolveMatch("cancel")}
+                  className="h-7 px-2.5 rounded-[8px] border border-border bg-background text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
+                >
+                  {resolvingAction === "cancel" ? "Cancelling..." : "Cancel"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="relative h-full w-full overflow-hidden">
+            <FlightSimulator
+              className="flex-1 min-h-0"
+              kit="aio"
+              mission={mode}
+              soccer={socd}
+              assist={assist}
+              speed={speed}
+              handling={mode === "soccer_mp" && hostState?.handling ? String(hostState.handling) : handling}
+              sens={mode === "soccer_mp" && hostState?.sensitivity != null ? Number(hostState.sensitivity) : sens}
+              camera={cam}
+              coach={coach}
+              compact={true}
+              onAssistChange={setAssist}
+              onCameraChange={setCam}
+              match={mode === "soccer_mp" ? match : null}
+              startSignal={mode === "soccer_mp" ? startSignal : 0}
+              onStart={() => setFlying(true)}
+              onFinish={handleFinish}
+              onExitMatch={handleExitMatch}
+            />
+          </div>
+        </div>
+      )}
+
+      {view === "game" && !fullViewGame && (
         <div className="p-4 max-w-[1600px] mx-auto space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {mode === "soccer_mp" && match?.room ? (
@@ -1026,6 +1184,14 @@ function ArenaContent() {
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedGame(true)}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
+                  >
+                    <Maximize2 className="size-3.5" />
+                    <span>Full view</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => void handleExitMatch()}
@@ -1061,6 +1227,14 @@ function ArenaContent() {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedGame(true)}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
+                  >
+                    <Maximize2 className="size-3.5" />
+                    <span>Full view</span>
+                  </button>
                   <button
                     type="button"
                     disabled={flying}

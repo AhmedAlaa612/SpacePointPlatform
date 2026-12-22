@@ -57,7 +57,7 @@ function coachFor(run, status, touch, match) {
 }
 
 export default function FlightSimulator({ soccer, kit = "aio", mission = "hover", assist = "pos", speed = "slow", wind = "off", camera = "chase", coach = true, handling = "easy", sens = 1,
-  showTouch, onAssistChange, onCameraChange, onFinish, onStart, onExitMatch, autoFocus = true, className = "", match = null, startSignal = 0, tuning = null, preds = null, replayAt = null }) {
+  showTouch, compact = false, onAnalyze = null, onAssistChange, onCameraChange, onFinish, onStart, onExitMatch, autoFocus = true, className = "", match = null, startSignal = 0, tuning = null, preds = null, replayAt = null }) {
   const run = useRef(null), view = useRef(null), mini = useRef(null), att = useRef(null), raf = useRef(0), root = useRef(null), padSeenRef = useRef(false);
   const [status, setStatus] = useState("ready"); const [result, setResult] = useState(null); const [, setTick] = useState(0); const [touch] = useState(() => showTouch ?? isTouchDevice());
   const cam = useRef(camera); cam.current = camera;
@@ -111,7 +111,7 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
   const mh = isMp && match ? match.hud() : null;
   const isSoccer = !!M.soccer;
   const s = r?.sim, airborne = s && !s.ground;
-  return <div className={"db-sim " + className} ref={root} tabIndex={-1} data-status={status} data-mp={isMp ? "1" : undefined} data-soccer={isSoccer ? "1" : undefined}>
+  return <div className={"db-sim " + className} ref={root} tabIndex={-1} data-status={status} data-mp={isMp ? "1" : undefined} data-soccer={isSoccer ? "1" : undefined} data-compact={compact ? "1" : undefined} data-touch={touch ? "1" : undefined}>
     <FlightView3D ref={view} kit={kit} mission={mission} socd={M.soccer ? soccer || {} : null} defs={M.defs || 0} team={isMp ? (match?.s.team || "A") : null} match={isMp ? match : null} />
     {rp && r?.log.length > 0 && status !== "flying" ? (() => { const L = r.log; let i = L.findIndex(q => q.t > rp.t); i = i < 0 ? L.length - 1 : Math.max(0, i - 1); const a = L[i], ev = r.events.filter(e => e.t <= rp.t + 0.05).slice(-1)[0];
       return <><div className="db-status tabular-nums"><b>Replay</b><span>{rp.t.toFixed(2)} s</span><span>Alt <b>{a.y.toFixed(2)} m</b> ({a.vy.toFixed(2)} m/s)</span><span>roll {a.roll.toFixed(0)}° pitch {a.pitch.toFixed(0)}° yaw {a.yaw.toFixed(0)}°</span>
@@ -185,7 +185,7 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
         {!r.H || r.H.legacy ? ` (${SPEED[speed].name})` : ""}
       </span>{r.paused && <span className="db-warn">PAUSED</span>}
     </div>}
-    {c && !rp && <div className="db-coach" role="status"><small>{c.h}</small><p>{c.t}</p></div>}
+    {c && !rp && !((compact || touch) && status === "ready") && <div className="db-coach" role="status"><small>{c.h}</small><p>{c.t}</p></div>}
     <MiniMap ref={mini} mission={mission} />
     <Attitude ref={att} />
     {status === "ready" && <div className="db-ready">{isMp ? <><p className="db-mpwait">{(match && match.canStart()) || "Match live: ready to join."}</p>
@@ -225,12 +225,13 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
             <div className="db-row justify-center">
               <button type="button" className="db-btn primary" onClick={start}>Play again</button>
               <button type="button" className="db-btn" onClick={() => setRp({ t: r.log[0]?.t || 0, playing: true, speed: 1 })}><Play size={13} /> Replay in 3D</button>
+              {onAnalyze && <button type="button" className="db-btn" onClick={onAnalyze}>Analyze</button>}
             </div>
           </div>
         </div>
       ) : (
         <div className="db-ready"><p className={"db-result " + (result.pass ? "ok" : "no")}>{result.pass ? <span className="inline-flex items-center gap-1"><Check size={14} /> Mission passed ({result.key})</span> : r.done}</p>
-          <div className="db-row"><button className="db-btn primary" onClick={start}>Fly again</button><button className="db-btn" onClick={() => setRp({ t: r.log[0]?.t || 0, playing: true, speed: 1 })}><Play size={13} /> Replay in 3D</button></div></div>
+          <div className="db-row"><button className="db-btn primary" onClick={start}>Fly again</button><button className="db-btn" onClick={() => setRp({ t: r.log[0]?.t || 0, playing: true, speed: 1 })}><Play size={13} /> Replay in 3D</button>{onAnalyze && <button type="button" className="db-btn" onClick={onAnalyze}>Analyze</button>}</div></div>
       )
     )}
     {status === "flying" && touch && <TouchSticks run={run} manualThr={r?.assist === "manual"}>
@@ -238,7 +239,36 @@ export default function FlightSimulator({ soccer, kit = "aio", mission = "hover"
         <button className={"db-btn " + (airborne ? "land" : "takeoff")} onClick={() => r.autoFly(airborne ? "land" : "takeoff")}>{airborne ? "LAND" : "TAKE OFF"}</button>
       )}
       <button className="db-btn ghost sm" onClick={() => r.toggleArm()}>{r.armed ? "DISARM" : "ARM"}</button></TouchSticks>}
-    {( (!touch && !rp) || (rp && r?.log.length > 0 && status !== "flying") || !isSoccer || (status === "flying" && (!isMp || !onExitMatch)) ) && (
+    {(touch || compact) && !rp && (status === "flying" || !isSoccer) && (
+      <div className="db-sim-actions">
+        {!isSoccer && (
+          <button type="button" className="db-pill icon" onClick={cycleCam} aria-label={CAM_NAME[camera]} title={CAM_NAME[camera]}>
+            <Camera size={14} />
+          </button>
+        )}
+        {status === "flying" && (
+          isMp ? (
+            !onExitMatch && (
+              <button type="button" className="db-pill" onClick={end}>
+                <Square size={12} />
+                <span>Leave</span>
+              </button>
+            )
+          ) : (
+            <>
+              <button type="button" className="db-pill icon" onClick={restart} aria-label="Restart" title="Restart">
+                <RotateCcw size={13} />
+              </button>
+              <button type="button" className="db-pill" onClick={end}>
+                <Square size={12} />
+                <span>End</span>
+              </button>
+            </>
+          )
+        )}
+      </div>
+    )}
+    {((rp && r?.log.length > 0 && status !== "flying") || (!touch && !compact)) && (
       <div className="db-ctl">
         {!touch && !rp && (
           r?.assist === "manual"

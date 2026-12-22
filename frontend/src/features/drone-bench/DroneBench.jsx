@@ -18,6 +18,7 @@ import Micro from "./phases/Micro.jsx";
 import LiveDrone from "./components/LiveDrone.jsx";
 import { DronePhaseDrawer } from "./components/DronePhaseDrawer";
 import { ToastHost } from "./components/Toasts.jsx";
+import { useViewportMode } from "./hooks/useViewportMode";
 
 const liveSub = (f) => LIVE.subscribe(f);
 const liveSnap = () => (LIVE.on ? LIVE.src : "");
@@ -97,6 +98,8 @@ function Bench({
 
   const [state, dispatch] = useBenchStore(storageKey, initialMerged);
   const [live, setLive] = useState(false);
+  const [flightExpanded, setFlightExpanded] = useState(false);
+  const { isCompact } = useViewportMode();
   const liveSrc = useSyncExternalStore(liveSub, liveSnap);
 
   const visiblePhases = useMemo(
@@ -115,6 +118,12 @@ function Bench({
     }
     return null;
   });
+
+  useEffect(() => {
+    if (openPhase !== "flight") {
+      setFlightExpanded(false);
+    }
+  }, [openPhase]);
 
   const hydratedRef = useRef(false);
   useEffect(() => {
@@ -257,6 +266,7 @@ function Bench({
   const openMeta = PHASES.find((p) => p.id === openPhase) || PHASES[0];
   const confirmedCount = visiblePhases.filter((p) => confirmedSteps.includes(PHASE_TO_BACKEND[p.id])).length;
   const activeKitMeta = KITS[state.kit] || KITS.aio;
+  const isFlightImmersive = openPhase === "flight" && (isCompact || flightExpanded);
 
   return (
     <ToastHost>
@@ -366,6 +376,7 @@ function Bench({
         kit={state.kit || "aio"}
         kitOptions={Object.values(KITS).map((k) => ({ id: k.id, name: k.name, tag: k.tag }))}
         fullBleed={openPhase !== "basics"}
+        immersive={isFlightImmersive}
         canEdit={kitEditAllowed}
         isValid={isCurrentValid}
         isConfirmed={isPhaseConfirmed}
@@ -396,6 +407,25 @@ function Bench({
                 dispatch={dispatch}
                 onRunComplete={handleRunComplete}
                 cohortId={cohortId}
+                immersive={isFlightImmersive}
+                onToggleImmersive={!isCompact ? () => setFlightExpanded((v) => !v) : undefined}
+                benchControls={{
+                  onClose: () => setOpenPhase(null),
+                  kit: state.kit || "aio",
+                  kitOptions: Object.values(KITS).map((k) => ({ id: k.id, name: k.name, tag: k.tag })),
+                  canEdit: kitEditAllowed,
+                  onSelectKit: (kitId) => dispatch({ type: "kit", kit: kitId }),
+                  liveOn: !!liveSrc,
+                  onOpenLive: () => setLive(true),
+                  score: state.score,
+                  mistakes: state.mistakes,
+                  isValid: isCurrentValid,
+                  isConfirmed: isPhaseConfirmed,
+                  isFrozen: isPhaseFrozen,
+                  readOnly,
+                  confirming: confirmingStep === currentBackendStep,
+                  onConfirm: onConfirmStep && attemptStatus === "in_progress" ? handleConfirmOpenStep : undefined,
+                }}
               />
             )}
             {openPhase === "mech" &&
