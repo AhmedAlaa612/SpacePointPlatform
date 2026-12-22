@@ -53,6 +53,7 @@ jinja2
 pillow
 qrcode
 python-docx
+python-pptx
 openpyxl
 pypdf
 cairosvg

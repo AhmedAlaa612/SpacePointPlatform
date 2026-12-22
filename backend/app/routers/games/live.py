@@ -51,7 +51,11 @@ from app.schemas.games_live import (
 import redis.asyncio as redis
 
 from app.services.games.points import max_points_for
-from app.services.games.realtime import get_realtime_redis_dep, safe_publish_to_run
+from app.services.games.realtime import (
+    get_realtime_redis_dep,
+    publish_to_participant,
+    safe_publish_to_run,
+)
 from app.services.games.runs import (
     advance_run,
     count_questions,
@@ -282,3 +286,30 @@ async def reveal_all_names(run_id: uuid.UUID, db: AsyncSession = Depends(get_db)
         RevealNameOut(participant_id=p.id, real_name=users[p.user_id].full_name if p.user_id in users else "(unknown)")
         for p in participants
     ]
+
+
+@router.delete("/runs/{run_id}/participants/{participant_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def kick_participant(
+    run_id: uuid.UUID,
+    participant_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    rt: redis.Redis | None = Depends(get_realtime_redis_dep),
+):
+    """Host kicks a participant from the run (cascade-deletes their answers),
+    broadcasts `participant_removed` on the run channel without PII, and sends
+    `participant_kicked` privately to that student's channel."""
+    participant = await db.get(GameParticipant, participant_id)
+    if participant is None or participant.run_id != run_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Participant not found")
+    target_user_id = str(participant.user_id)
+    await db.delete(participant)
+    await db.commit()
+    await safe_publish_to_run(rt, str(run_id), "participant_removed", {"participant_id": str(participant_id)})
+    if rt is not None:
+        try:
+            await publish_to_participant(
+                rt, str(run_id), target_user_id, "participant_kicked", {"participant_id": str(participant_id)},
+            )
+        except Exception:
+            pass
+    return None

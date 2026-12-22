@@ -145,6 +145,11 @@ import WebsiteManagement from "@/pages/operations/website/WebsiteManagement";
 import OrganizationEvents from "@/pages/organization/OrganizationEvents";
 import OrganizationPrograms from "@/pages/organization/OrganizationPrograms";
 import OrganizationTeam from "@/pages/organization/OrganizationTeam";
+import NebulaHome from "@/pages/nebula/NebulaHome";
+import NebulaEditor from "@/pages/nebula/NebulaEditor";
+import NebulaPresenter from "@/pages/nebula/NebulaPresenter";
+import NebulaVotePage from "@/pages/nebula/NebulaVotePage";
+import NebulaSimEmbed from "@/pages/nebula/NebulaSimEmbed";
 import { OrganizationSignup } from "@/pages/auth/OrganizationSignup";
 
 // Unified apply flow
@@ -1121,6 +1126,11 @@ const porg = () => organizationLayoutRoute;
 const organizationRoutes = [
   createRoute({
     getParentRoute: porg,
+    path: "/nebula",
+    component: NebulaHome,
+  }),
+  createRoute({
+    getParentRoute: porg,
     path: "/",
     beforeLoad: () => {
       const role = localStorage.getItem("active_role") as Role | null;
@@ -1815,6 +1825,57 @@ const learnBookReaderRoute = createRoute({
   }),
 });
 
+const learnNebulaDeckRoute = createRoute({
+  getParentRoute: () => learnLayoutRoute,
+  path: "/decks/$deckId",
+  component: () => <NebulaPresenter mode="student" />,
+});
+
+const nebulaHomeRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/nebula",
+  beforeLoad: () => {
+    if (!tokens.access) throw redirect({ to: "/login" });
+  },
+  component: NebulaHome,
+});
+
+const nebulaEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/nebula/$deckId/edit",
+  beforeLoad: () => {
+    if (!tokens.access) throw redirect({ to: "/login" });
+  },
+  component: NebulaEditor,
+});
+
+const nebulaPresentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/nebula/$deckId/present",
+  beforeLoad: () => {
+    if (!tokens.access) throw redirect({ to: "/login" });
+  },
+  component: () => <NebulaPresenter mode="team" />,
+});
+
+const nebulaPublicViewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/nebula/view/$publicToken",
+  component: () => <NebulaPresenter mode="public" />,
+});
+
+const nebulaVoteRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/nebula/vote/$joinCode",
+  component: NebulaVotePage,
+});
+
+const nebulaSimEmbedRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/nebula/sim/$provider/$simKey",
+  component: NebulaSimEmbed,
+});
+
 const learnRocketLabRoute = createRoute({
   getParentRoute: () => learnLayoutRoute,
   path: "/rocket-lab",
@@ -1830,6 +1891,11 @@ const learnRocketLabRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   ticketRoute,
   kitScanRoute,
+  nebulaPublicViewRoute,
+  nebulaVoteRoute,
+  nebulaSimEmbedRoute,
+  nebulaEditRoute,
+  nebulaPresentRoute,
   loginRoute,
   organizationSignupRoute,
   setPasswordRoute,
@@ -1847,7 +1913,7 @@ const routeTree = rootRoute.addChildren([
     learnGamesRoute, learnGamePlayRoute, learnDroneSoccerRoute,
     learnArcadeRoute, learnArcadeGameRoute,
     learnRocketLabRoute,
-    learnBooksRoute, learnBookDetailRoute, learnBookReaderRoute,
+    learnBooksRoute, learnBookDetailRoute, learnBookReaderRoute, learnNebulaDeckRoute,
     learnMissionsRoute, learnDesignBriefingRoute, learnDesignMissionRoute, learnDroneMissionRoute, learnRocketLabMissionRoute, learnOperateBriefingRoute,
     learnOperateMissionRoute, learnMissionRoute, learnGroundStationAttemptRoute,
   ]),
@@ -1866,6 +1932,7 @@ const routeTree = rootRoute.addChildren([
   applyBdPartnerCodeRoute,
   authLayoutRoute.addChildren([
     indexRoute,
+    nebulaHomeRoute,
     documentsRoute,
     articlesRoute,
     mentorProfileRoute,

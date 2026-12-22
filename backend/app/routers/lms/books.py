@@ -521,6 +521,8 @@ async def create_reader_session(
     profile: str | None = Query(default=None),
     chapter: str | None = Query(default=None),
     spread: str | None = Query(default=None),
+    spreads: str | None = Query(default=None),
+    standalone: bool = Query(default=False),
     theme: str | None = Query(default=None),
     lang: str | None = Query(default=None),
     edition_id: uuid.UUID | None = Query(default=None),
@@ -583,6 +585,10 @@ async def create_reader_session(
         qs_dict["chapter"] = allowed_chapters[0]
     if spread and not locked_scope:
         qs_dict["spread"] = spread
+    if spreads and not locked_scope:
+        qs_dict["spreads"] = spreads
+    if standalone:
+        qs_dict["standalone"] = "1"
     if theme in ("light", "dark"):
         qs_dict["theme"] = theme
     if lang in ("en", "ar"):
@@ -627,6 +633,8 @@ async def serve_book_bundle_asset(
     profile: str | None = Query(default=None),
     chapter: str | None = Query(default=None),
     spread: str | None = Query(default=None),
+    spreads: str | None = Query(default=None),
+    standalone: bool = Query(default=False),
     theme: str | None = Query(default=None),
     lang: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
@@ -700,6 +708,11 @@ async def serve_book_bundle_asset(
                 pass
         initial_state = dict(prog.raw_state or {}) if prog else {}
         visited_spreads = list(prog.visited_spreads or []) if prog else []
+        allowed_spreads = (
+            [s.strip() for s in spreads.split(",") if s.strip()]
+            if spreads and not allowed_chapters
+            else None
+        )
         injected = inject_runtime_into_html(
             raw_bytes,
             book_id=str(book.id),
@@ -714,7 +727,9 @@ async def serve_book_bundle_asset(
             start_theme=theme,
             start_lang=lang,
             allowed_chapters=allowed_chapters,
-            locked_scope=bool(allowed_chapters),
+            allowed_spreads=allowed_spreads,
+            locked_scope=bool(allowed_chapters or allowed_spreads),
+            standalone=standalone,
             edition_id=edition_id,
             edition_title=edition_title,
         )

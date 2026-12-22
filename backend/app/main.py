@@ -47,6 +47,8 @@ from app.routers.instructors import router as instructors_router
 from app.routers.inventory import router as inventory_router
 from app.routers.dev_tickets import router as dev_tickets_router
 from app.routers.portal_docs import router as portal_docs_router
+from app.routers.nebula import router as nebula_router
+from app.routers.nebula_ws import router as nebula_ws_router
 from app.routers.games import router as games_router
 from app.routers.ground_station import router as ground_station_router
 from app.routers.instructor_assessment import router as instructor_assessment_router
@@ -136,6 +138,17 @@ async def lifespan(app: FastAPI):
             PortalDocsCategory,
             PortalDocsMedia,
         )
+        from app.models.nebula import (
+            NebulaAsset,
+            NebulaBrandKit,
+            NebulaComment,
+            NebulaDeck,
+            NebulaDeckAttachment,
+            NebulaFolder,
+            NebulaLayout,
+            NebulaPollSession,
+            NebulaPollVote,
+        )
         from app.models.sessions.cohort import CohortCoordinator
         from app.services.website_events import ensure_default_events_seeded
         from app.services.website_case_studies import get_or_seed_case_studies_header, seed_default_case_studies
@@ -194,6 +207,15 @@ async def lifespan(app: FastAPI):
                 DevTicketRead,
                 DevTicketTimeEntry,
                 DevTicketDocLink,
+                NebulaBrandKit,
+                NebulaFolder,
+                NebulaDeck,
+                NebulaDeckAttachment,
+                NebulaAsset,
+                NebulaComment,
+                NebulaLayout,
+                NebulaPollSession,
+                NebulaPollVote,
             ):
                 await conn.run_sync(
                     lambda sync_conn, t=_tbl: t.__table__.create(sync_conn, checkfirst=True)
@@ -228,6 +250,9 @@ async def lifespan(app: FastAPI):
             await db.execute(text("ALTER TABLE pre_session_quiz_presets ADD COLUMN IF NOT EXISTS phases JSONB DEFAULT '[]'::jsonb;"))
             await db.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS readiness_scope VARCHAR(32) NOT NULL DEFAULT 'own';"))
             await db.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS allowed_readiness_preset_ids JSONB NOT NULL DEFAULT '[]'::jsonb;"))
+            await db.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS nebula_enabled BOOLEAN NOT NULL DEFAULT true;"))
+            await db.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS deck_scope VARCHAR(20) NOT NULL DEFAULT 'own';"))
+            await db.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS allowed_deck_ids JSONB NOT NULL DEFAULT '[]'::jsonb;"))
             await db.execute(text("ALTER TABLE pre_session_quiz_questions ADD COLUMN IF NOT EXISTS organization_id UUID REFERENCES organizations(id) ON DELETE CASCADE;"))
             await db.execute(text("ALTER TABLE pre_session_quiz_datasheets ADD COLUMN IF NOT EXISTS organization_id UUID REFERENCES organizations(id) ON DELETE CASCADE;"))
             await db.execute(text("ALTER TABLE pre_session_quiz_presets ADD COLUMN IF NOT EXISTS organization_id UUID REFERENCES organizations(id) ON DELETE CASCADE;"))
@@ -439,6 +464,8 @@ app.include_router(spine_router)
 app.include_router(inventory_router)
 app.include_router(dev_tickets_router)
 app.include_router(portal_docs_router)
+app.include_router(nebula_router)
+app.include_router(nebula_ws_router)
 
 # LMS domain (LM1-3): /lms/*
 app.include_router(lms_router)

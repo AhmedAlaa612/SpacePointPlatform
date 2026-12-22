@@ -91,3 +91,6 @@ export const revealParticipantNameApi = (runId: string, participantId: string) =
 
 export const revealAllNamesApi = (runId: string) =>
   api.get<{ participant_id: string; real_name: string }[]>(`/games/live/runs/${runId}/reveal-all`).then((r) => r.data);
+
+export const kickParticipantApi = (runId: string, participantId: string) =>
+  api.delete(`/games/live/runs/${runId}/participants/${participantId}`);

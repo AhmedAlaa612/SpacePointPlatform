@@ -795,7 +795,9 @@ def inject_runtime_into_html(
     start_theme: str | None = None,
     start_lang: str | None = None,
     allowed_chapters: list[str] | None = None,
+    allowed_spreads: list[str] | None = None,
     locked_scope: bool = False,
+    standalone: bool = False,
     edition_id: str | None = None,
     edition_title: str | None = None,
 ) -> bytes:
@@ -816,7 +818,9 @@ def inject_runtime_into_html(
         "startTheme": start_theme or "",
         "startLang": start_lang or "",
         "allowedChapters": [str(c) for c in allowed_chapters] if allowed_chapters else None,
+        "allowedSpreads": [str(s) for s in allowed_spreads] if allowed_spreads else None,
         "lockedScope": bool(locked_scope),
+        "standalone": bool(standalone),
         "editionId": edition_id or "",
         "editionTitle": edition_title or "",
     }

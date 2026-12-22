@@ -9,6 +9,7 @@ import { getLocationsApi, getWarehousesApi } from "@/api/inventory"
 import { SessionKitAssignment } from "@/pages/admin/components/SessionKitAssignment"
 import { SessionOpeningsPanel } from "@/pages/admin/components/SessionOpeningsPanel"
 import { MaterialsPanel } from "@/pages/admin/components/MaterialsPanel"
+import { SessionPresentationsPanel } from "@/components/nebula/SessionPresentationsPanel"
 import { GameAssignmentPanel } from "@/pages/admin/components/GameAssignmentPanel"
 import { SessionOpsChecklistPanel } from "@/pages/admin/components/SessionOpsChecklistPanel"
 import { SessionPreQuizOpsPanel } from "@/pages/admin/components/SessionPreQuizOpsPanel"
@@ -309,6 +310,11 @@ function SessionDetailView({ cohort, session, isOrgRoute, cohortBaseTo, onChange
               readOnly={!canEditSession}
             />
           </Card>
+
+          <SessionPresentationsPanel
+            sessionId={session.id}
+            readOnly={!canEditSession}
+          />
 
           <Card className="px-4">
             <GameAssignmentPanel sessionId={session.id} />

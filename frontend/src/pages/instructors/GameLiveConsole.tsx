@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useParams } from "@tanstack/react-router"
-import { CheckCircle2, ChevronLeft, Download, Eye, EyeOff, RotateCcw, Square, Timer, Trophy, Users } from "lucide-react"
+import { CheckCircle2, ChevronLeft, Download, Eye, EyeOff, RotateCcw, Square, Timer, Trophy, Users, X } from "lucide-react"
 import {
-  endRunApi, getCurrentQuestionApi, getLeaderboardApi, getRosterApi, getRunApi, nextQuestionApi,
-  revealAllNamesApi, revealParticipantNameApi, revealRunApi, restartRunApi, startRunApi,
+  endRunApi, getCurrentQuestionApi, getLeaderboardApi, getRosterApi, getRunApi,
+  kickParticipantApi, nextQuestionApi, revealAllNamesApi, revealParticipantNameApi,
+  revealRunApi, restartRunApi, startRunApi,
   type LeaderboardEntry, type QuestionResult, type RosterEntry,
 } from "@/api/games_live"
 import { useGameRunSocket } from "@/hooks/useGameRunSocket"
@@ -274,6 +275,11 @@ export default function GameLiveConsole() {
       qc.setQueryData<RosterEntry[]>(rosterKey, (old = []) =>
         old.map((p) => p.participant_id === msg.payload.participant_id ? { ...p, has_answered_current: true } : p),
       )
+    } else if (msg.type === "participant_removed") {
+      qc.setQueryData<RosterEntry[]>(rosterKey, (old = []) =>
+        old.filter((p) => p.participant_id !== msg.payload.participant_id),
+      )
+      qc.invalidateQueries({ queryKey: ["game-run-leaderboard", runId] })
     }
   })
 
@@ -298,6 +304,17 @@ export default function GameLiveConsole() {
   const next = useMutation({
     mutationFn: () => nextQuestionApi(runId),
     onSuccess: () => { setRevealed(false); setResults(null); setShowAnswersOnBoard(false); setLeadIn(true); qc.invalidateQueries({ queryKey: runKey }) },
+  })
+  const kick = useMutation({
+    mutationFn: (participantId: string) => kickParticipantApi(runId, participantId),
+    onSuccess: (_data, participantId) => {
+      qc.setQueryData<RosterEntry[]>(rosterKey, (old = []) =>
+        old.filter((p) => p.participant_id !== participantId),
+      )
+      qc.invalidateQueries({ queryKey: ["game-run-leaderboard", runId] })
+      toast.success("Removed player")
+    },
+    onError: () => toast.error("Could not remove player"),
   })
   const restart = useMutation({
     mutationFn: () => restartRunApi(runId),
@@ -373,11 +390,22 @@ export default function GameLiveConsole() {
               <p className="text-xs text-muted-foreground mt-1">Waiting for students. Start whenever you're ready.</p>
             </div>
             {roster.length > 0 && (
-              <div className="flex flex-wrap justify-center gap-2 max-w-md">
+              <div className="flex flex-wrap justify-center gap-3 max-w-lg">
                 {roster.map((p) => (
-                  <div key={p.participant_id} className="flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full bg-muted text-foreground">
-                    <AvatarBadge avatar={p.avatar} nickname={p.nickname} size={32} />
-                    <span className="text-xs">{p.nickname}</span>
+                  <div key={p.participant_id} className="group relative flex flex-col items-center gap-1 px-2 py-1.5 rounded-[10px]">
+                    <button
+                      type="button"
+                      disabled={kick.isPending}
+                      onClick={() => kick.mutate(p.participant_id)}
+                      title={`Kick ${p.nickname}`}
+                      aria-label={`Kick ${p.nickname}`}
+                      style={{ backgroundColor: "#E11D48" }}
+                      className="absolute -top-1 -right-1 w-5 h-5 rounded-full text-white flex items-center justify-center opacity-80 group-hover:opacity-100 hover:opacity-100 transition-opacity cursor-pointer"
+                    >
+                      <X size={11} />
+                    </button>
+                    <AvatarBadge avatar={p.avatar} nickname={p.nickname} size={44} />
+                    <span className="text-xs font-medium text-foreground">{p.nickname}</span>
                   </div>
                 ))}
               </div>

@@ -64,4 +64,5 @@ from app.models.contractor_agreement import (  # noqa: F401  (Unified Independen
 )
 from app.models import dev_tickets  # noqa: F401  (2026-12 — developer technical ticketing backlog)
 from app.models import portal_docs  # noqa: F401  (2026-12 — internal Portal Docs Wiki + ticket doc links)
+from app.models import nebula  # noqa: F401  (2026-12 — Nebula Studio presentations & org sandboxes)
 

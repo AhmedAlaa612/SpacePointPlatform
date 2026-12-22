@@ -40,6 +40,7 @@ const LOCK_HINT_MS = 3000
 import { SessionKitsPanel } from "@/pages/instructors/components/SessionKitsPanel"
 import { SessionEquipmentPanel } from "@/pages/instructors/components/SessionEquipmentPanel"
 import { SessionMaterialsPanel } from "@/pages/instructors/components/SessionMaterialsPanel"
+import { SessionPresentationsPanel } from "@/components/nebula/SessionPresentationsPanel"
 import { SessionGamesPanel } from "@/pages/instructors/components/SessionGamesPanel"
 import { SessionPreQuizModal } from "@/pages/instructors/components/SessionPreQuizModal"
 import { CohortDroneMatchPanel } from "@/pages/lms-authoring/components/CohortDroneMatchPanel"
@@ -569,6 +570,7 @@ export default function SessionDetail() {
             </Card>
           )}
           <SessionMaterialsPanel sessionId={sessionId} />
+          <SessionPresentationsPanel sessionId={sessionId} />
 
           {/* 3. Live Games */}
           <SessionGamesPanel sessionId={sessionId} />

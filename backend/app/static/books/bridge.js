@@ -31,6 +31,9 @@
   var USER_ID = CFG_META.userId || "anon";
   var CAN_TEACHER = Boolean(CFG_META.canTeacher);
   html.dataset.canTeacher = CAN_TEACHER ? "1" : "0";
+  if (CFG_META.standalone) {
+    html.dataset.spStandalone = "1";
+  }
   var RUNTIME_BASE = (CFG_META.runtimeBase || "__sp_runtime__").replace(/\/$/, "");
   var INITIAL_STATE = CFG_META.initialState && typeof CFG_META.initialState === "object" ? CFG_META.initialState : {};
   var INITIAL_VISITED = Array.isArray(CFG_META.visitedSpreads) ? CFG_META.visitedSpreads : [];
@@ -41,6 +44,9 @@
   var START_LANG = CFG_META.startLang || "";
   var ALLOWED_CHAPTERS = Array.isArray(CFG_META.allowedChapters) && CFG_META.allowedChapters.length
     ? CFG_META.allowedChapters.map(function (c) { return String(c); })
+    : null;
+  var ALLOWED_SPREADS = Array.isArray(CFG_META.allowedSpreads) && CFG_META.allowedSpreads.length
+    ? CFG_META.allowedSpreads.map(function (s) { return String(s); })
     : null;
   var LOCKED_SCOPE = Boolean(CFG_META.lockedScope);
   var EDITION_ID = CFG_META.editionId || "";
@@ -69,7 +75,7 @@
     };
   }
 
-  var OWNER_KEY = USER_ID + ":" + BOOK_ID + (EDITION_ID ? (":" + EDITION_ID) : (ALLOWED_CHAPTERS ? (":" + ALLOWED_CHAPTERS.join(",")) : ""));
+  var OWNER_KEY = USER_ID + ":" + BOOK_ID + (EDITION_ID ? (":" + EDITION_ID) : (ALLOWED_SPREADS ? (":sp:" + ALLOWED_SPREADS.join(",")) : (ALLOWED_CHAPTERS ? (":" + ALLOWED_CHAPTERS.join(",")) : "")));
   var LS_PREFIX = "satkit-book:";
 
   // 1. Isolate shared devices and hydrate Postgres state BEFORE book JS reads localStorage
@@ -89,7 +95,7 @@
     Object.keys(INITIAL_STATE).forEach(function (k) {
       if (k === "teacher" && !CAN_TEACHER) return;
       if (k === "cfg" && ALLOWED_CHAPTERS) return;
-      if (k === "spread" && ALLOWED_CHAPTERS) return;
+      if (k === "spread" && (ALLOWED_CHAPTERS || ALLOWED_SPREADS)) return;
       var val = INITIAL_STATE[k];
       if (val !== undefined) {
         if (k === "cfg" && val && typeof val === "object" && val.p === "custom") {
@@ -98,6 +104,24 @@
         localStorage.setItem(LS_PREFIX + k, typeof val === "string" ? val : JSON.stringify(val));
       }
     });
+
+    if (ALLOWED_SPREADS && typeof window.orderedSpreads === "function") {
+      var origOrderedForSpreads = window.orderedSpreads;
+      window.orderedSpreads = function () {
+        var filtered = origOrderedForSpreads().filter(function (s) {
+          return s && ALLOWED_SPREADS.indexOf(s.name) !== -1;
+        });
+        return filtered.length ? filtered : origOrderedForSpreads();
+      };
+      if (typeof window.buildViews === "function" && typeof window.render === "function") {
+        try {
+          window.buildViews();
+          if (typeof window.numberPages === "function") window.numberPages();
+          if (typeof window.go === "function") window.go(0);
+          else window.render();
+        } catch (_eSp) {}
+      }
+    }
 
     if (ALLOWED_CHAPTERS) {
       localStorage.setItem(LS_PREFIX + "cfg", JSON.stringify(buildScopedSatkitCfg(ALLOWED_CHAPTERS)));
@@ -487,6 +511,24 @@
       }
     }
 
+    if (ALLOWED_SPREADS && typeof window.orderedSpreads === "function") {
+      var origOrderedForSpreads = window.orderedSpreads;
+      window.orderedSpreads = function () {
+        var filtered = origOrderedForSpreads().filter(function (s) {
+          return s && ALLOWED_SPREADS.indexOf(s.name) !== -1;
+        });
+        return filtered.length ? filtered : origOrderedForSpreads();
+      };
+      if (typeof window.buildViews === "function" && typeof window.render === "function") {
+        try {
+          window.buildViews();
+          if (typeof window.numberPages === "function") window.numberPages();
+          if (typeof window.go === "function") window.go(0);
+          else window.render();
+        } catch (_eSp) {}
+      }
+    }
+
     if (ALLOWED_CHAPTERS) {
       if (typeof window.applyCfg === "function") {
         try {
@@ -646,7 +688,16 @@
     // Wrap window.go to automatically skip the removed Colour Key ('key') spread & scroll top on mobile
     if (typeof window.go === "function") {
       var origGo = window.go;
+      var turnTimer = null;
       window.go = function (to) {
+        var bookEl = document.querySelector(".book");
+        if (bookEl) {
+          bookEl.classList.add("sp-turning");
+          if (turnTimer) clearTimeout(turnTimer);
+          turnTimer = setTimeout(function () {
+            bookEl.classList.remove("sp-turning");
+          }, 720);
+        }
         var curElBefore = getCurrentSpreadEl();
         var prevName = (curElBefore && curElBefore.getAttribute("data-name")) || "";
         var keyIdx = typeof window.viewOfSpread === "function" ? window.viewOfSpread("key") : -1;

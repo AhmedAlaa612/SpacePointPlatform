@@ -45,6 +45,7 @@ MessageType = Literal[
     "question_started", "answer_ack", "leaderboard_update",
     "question_added", "question_deleted", "game_restarted", "game_ended",
     "participant_joined", "participant_updated", "participant_answered",
+    "participant_removed", "participant_kicked",
 ]
 
 

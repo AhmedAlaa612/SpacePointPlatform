@@ -309,6 +309,8 @@ export async function createBookReaderSession(
     profile?: string;
     chapter?: string;
     spread?: string;
+    spreads?: string;
+    standalone?: boolean;
     theme?: "light" | "dark";
     lang?: "en" | "ar";
     edition_id?: string;

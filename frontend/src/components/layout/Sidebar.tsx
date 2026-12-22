@@ -35,6 +35,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PlayCircle,
+  Presentation,
   QrCode,
   Settings as SettingsIcon,
   Share2,
@@ -200,6 +201,7 @@ const ICONS: Record<string, LucideIcon> = {
   Ambassadors: Share2,
   Courses: BookOpen,
   Books: BookOpen,
+  Nebula: Presentation,
   "Learning Paths": GitMerge,
   "Live Quiz": PlayCircle,
   "Quiz Bank": ListChecks,
@@ -282,6 +284,7 @@ const ADMIN_NAV_ITEMS: NavItem[] = [
   mk("Announcements", "/admin/announcements"),
   mk("Dev Backlog", "/dev/backlog"),
   mk("Learn", "/learn"),
+  mk("Nebula", "/nebula"),
   mk("Settings", "/admin/settings"),
   mk("Operations", "/operations/dashboard"),
 ];
@@ -363,6 +366,7 @@ const OPERATIONS_NAV_ITEMS: NavItem[] = [
   SALES_GROUP,
   MENTORS_GROUP,
   mk("Organizations", "/operations/organizations"),
+  mk("Nebula", "/nebula"),
   mk("Learn", "/learn"),
   // mk("Sessions Calendar", "/operations/calendar"),
   // mk("Ground Station Devices", "/operations/ground-station-devices"),
@@ -381,6 +385,7 @@ const DOMAIN_TITLE: Record<string, string> = {
   partners: "Business Development",
   bd: "Business Development",
   dev: "Dev",
+  nebula: "Nebula",
 };
 
 /**
@@ -392,6 +397,7 @@ function buildInstructorNavItems(grants?: { hasAnyGrant: boolean }): NavItem[] {
   const items: NavItem[] = [
     mk("Overview", "/instructors/dashboard"),
     mk("Sessions", "/instructors/my-sessions"),
+    mk("Nebula", "/nebula"),
     mk("Library Resources", "/instructors/library"),
     mk("SatKit Training", "/instructors/training"),
     mk("Personal Documents", "/instructors/personal-documents"),
@@ -421,6 +427,7 @@ function getNavItems(
     if (orgRole === "instructor") {
       return [
         mk("My Sessions", "/organization/my-sessions"),
+        mk("Nebula", "/organization/nebula"),
         mk("Learn", "/learn"),
       ];
     }
@@ -443,6 +450,7 @@ function getNavItems(
       mk("Invite Codes", "/lms-authoring/invite-codes"),
       mk("Courses", "/lms-authoring/courses"),
       mk("Books", "/lms-authoring/books"),
+      mk("Nebula", "/organization/nebula"),
       mk("Quiz Bank", "/lms-authoring/quiz-bank"),
       mk("Learn", "/learn"),
       mk("Landing Pages", "/organization/events"),
@@ -570,6 +578,7 @@ function getNavItems(
     if (activeRole === "facilitator") {
       return [
         mk("Sessions", "/instructors/my-sessions"),
+        mk("Nebula", "/nebula"),
         mkGroup("Instructors", undefined, [
           mk("Training", "/instructors/facilitator/training"),
           mk("Library", "/instructors/facilitator/library"),
@@ -658,6 +667,7 @@ function getNavItems(
   if (activeRole === "facilitator") {
     return [
       mk("Sessions", "/instructors/my-sessions"),
+      mk("Nebula", "/nebula"),
       mkGroup("Instructors", undefined, [
         mk("Training", "/instructors/facilitator/training"),
         mk("Library", "/instructors/facilitator/library"),

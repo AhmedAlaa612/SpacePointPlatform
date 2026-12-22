@@ -27,6 +27,8 @@ export type GameMessage =
   | { type: "participant_joined"; payload: { participant_id: string; nickname: string; avatar: string | null; joined_at: string | null } }
   | { type: "participant_updated"; payload: { participant_id: string; nickname: string; avatar: string | null } }
   | { type: "participant_answered"; payload: { participant_id: string } }
+  | { type: "participant_removed"; payload: { participant_id: string } }
+  | { type: "participant_kicked"; payload: { participant_id: string } }
 
 const BASE_DELAY_MS = 1000
 const MAX_DELAY_MS = 30000

@@ -17,6 +17,7 @@ import type {
 } from "@/types/sessions"
 import { getProgramsApi } from "@/api/sessions/programs"
 import { MaterialsPanel } from "@/pages/admin/components/MaterialsPanel"
+import { CohortPresentationsPanel } from "@/components/nebula/CohortPresentationsPanel"
 import { CohortCallsPanel } from "@/pages/admin/components/CohortCallsPanel"
 import CohortStaffingPanel from "@/pages/admin/components/CohortStaffingPanel"
 import CohortDayReviewsPanel from "@/pages/admin/components/CohortDayReviewsPanel"
@@ -720,6 +721,12 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
               readOnly={!canEditCohort}
             />
           </Card>
+
+          <CohortPresentationsPanel
+            cohortId={cohort.id}
+            sessions={sessions}
+            readOnly={!canEditCohort}
+          />
 
           {showFinancialsAndLogistics && (
             <Card className={`px-4 ${WIRE_CARD}`}>

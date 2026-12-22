@@ -70,6 +70,11 @@ class Organization(Base):
     book_scope = Column(String(20), nullable=False, default="none", server_default="none")
     allowed_book_ids = Column(JSONB, nullable=False, default=list, server_default="[]")
 
+    # Nebula Studio presentation & design sandbox grants ('own' | 'selected' | 'all')
+    nebula_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
+    deck_scope = Column(String(20), nullable=False, default="own", server_default="own")
+    allowed_deck_ids = Column(JSONB, nullable=False, default=list, server_default="[]")
+
     # Partner program landing page publishing access ('disabled' | 'review' | 'direct')
     program_page_access = Column(String(20), nullable=False, default="disabled", server_default="disabled")
 

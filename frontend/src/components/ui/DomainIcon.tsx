@@ -13,6 +13,7 @@ const DOMAIN_LABELS: Record<string, string> = {
   organization: "Partners",
   mentor: "Mentors",
   mentors: "Mentors",
+  nebula: "Nebula",
 };
 
 const ROLE_DOMAINS: Record<string, string> = {
@@ -37,7 +38,8 @@ export function DomainIcon({ className, label: labelProp }: { className?: string
   const { activeRole } = useAuth();
   const domain = pathname.split("/")[1];
 
-  let label = labelProp ?? DOMAIN_LABELS[domain];
+  const isNebulaPath = pathname === "/organization/nebula" || pathname.startsWith("/nebula");
+  let label = labelProp ?? (isNebulaPath ? "Nebula" : DOMAIN_LABELS[domain]);
   if (!label && activeRole) {
     label = ROLE_DOMAINS[activeRole];
   }

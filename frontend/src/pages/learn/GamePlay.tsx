@@ -71,8 +71,7 @@ function FinalStandings({ runId }: { runId: string }) {
   return (
     <div className="flex flex-col items-center gap-6 pt-4">
       <div className="text-center">
-        <Trophy className="size-10 text-primary mx-auto" />
-        <h1 className="font-display text-2xl font-extrabold mt-2">Game over!</h1>
+        <h1 className="font-display text-2xl font-extrabold">Game over!</h1>
       </div>
       <div className="w-full">
         <PodiumBoard entries={board} ownParticipantId={own?.participant_id} />
@@ -93,6 +92,7 @@ export default function GamePlay() {
   // the effect below), since a mid-lobby refresh never re-fires the
   // "Join game" button's own click handler.
   const [me, setMe] = useState<{ nickname: string; avatar: string | null } | null>(null)
+  const [kicked, setKicked] = useState(false)
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [ack, setAck] = useState<AnswerAck | null>(null)
   const [revealed, setRevealed] = useState(false)
@@ -168,6 +168,14 @@ export default function GamePlay() {
       qc.setQueryData<RosterEntry[]>(rosterKey, (old = []) =>
         old.map((p) => p.participant_id === msg.payload.participant_id ? { ...p, has_answered_current: true } : p),
       )
+    } else if (msg.type === "participant_removed") {
+      qc.setQueryData<RosterEntry[]>(rosterKey, (old = []) =>
+        old.filter((p) => p.participant_id !== msg.payload.participant_id),
+      )
+    } else if (msg.type === "participant_kicked") {
+      setKicked(true)
+      setMe(null)
+      qc.removeQueries({ queryKey: ["play-my-score", runId] })
     }
   })
 
@@ -194,9 +202,9 @@ export default function GamePlay() {
   // refresh, purely to re-populate `me` (the join button's own onSuccess
   // only fires once, the first time).
   useEffect(() => {
-    if (hasJoined && !me && !join.isPending) join.mutate()
+    if (hasJoined && !me && !kicked && !join.isPending) join.mutate()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasJoined, me])
+  }, [hasJoined, me, kicked])
 
   const answer = useMutation({
     mutationFn: (index: number | null) => {
@@ -210,6 +218,17 @@ export default function GamePlay() {
   })
 
   if (!run) return <div className="p-8 text-center text-sm text-muted-foreground">Loading…</div>
+
+  if (kicked) {
+    return (
+      <div className="mx-auto max-w-md px-5 py-16 flex flex-col items-center gap-4 text-center">
+        <h1 className="font-display text-2xl font-extrabold">Removed from game</h1>
+        <p className="text-sm text-muted-foreground">
+          The host removed you from this live quiz session.
+        </p>
+      </div>
+    )
+  }
 
   const phase: LocalPhase =
     run.status === "ended" ? "ended"
