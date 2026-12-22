@@ -499,7 +499,9 @@ function QuestionForm({ configId, question, existingCategories, onClose, onSaved
 }) {
   const [category, setCategory] = useState(question?.category ?? "")
   const [prompt, setPrompt] = useState(question?.prompt ?? "")
-  const [options, setOptions] = useState(question?.options ?? EMPTY_OPTIONS)
+  const [options, setOptions] = useState(() =>
+    question?.options?.map((o) => ({ ...o })) ?? EMPTY_OPTIONS.map((o) => ({ ...o })),
+  )
   const [critical, setCritical] = useState(question?.critical ?? false)
   const [rationale, setRationale] = useState(question?.rationale ?? "")
   const [error, setError] = useState("")
@@ -527,7 +529,13 @@ function QuestionForm({ configId, question, existingCategories, onClose, onSaved
   const setOptionText = (i: number, text: string) => setOptions((prev) => prev.map((o, idx) => (idx === i ? { ...o, text } : o)))
   const setCorrect = (i: number) => setOptions((prev) => prev.map((o, idx) => ({ ...o, is_correct: idx === i })))
 
-  const canSave = category.trim() && prompt.trim() && options.every((o) => o.text.trim())
+  const canSave = Boolean(
+    category.trim() &&
+    prompt.trim() &&
+    options.length >= 2 &&
+    options.every((o) => o.text.trim()) &&
+    options.filter((o) => o.is_correct).length === 1,
+  )
 
   return (
     <Modal title={question ? "Edit question" : "Add question"} onClose={onClose} maxWidth="max-w-xl">
@@ -574,14 +582,42 @@ function QuestionForm({ configId, question, existingCategories, onClose, onSaved
           <div className="flex flex-col gap-2">
             {options.map((o, i) => (
               <div key={i} className="flex items-center gap-2">
-                <input type="radio" checked={o.is_correct} onChange={() => setCorrect(i)} className="shrink-0" />
+                <input
+                  type="radio"
+                  name="assessment-correct-option"
+                  checked={o.is_correct}
+                  onChange={() => setCorrect(i)}
+                  className="shrink-0"
+                />
+                <span className="w-6 h-6 flex-none flex items-center justify-center rounded-md border border-border text-[11px] font-bold text-muted-foreground">
+                  {String.fromCharCode(65 + i)}
+                </span>
                 <input
                   value={o.text} onChange={(e) => setOptionText(i, e.target.value)}
                   placeholder={`Option ${String.fromCharCode(65 + i)}`}
                   className="flex-1 h-9 px-3 border border-border bg-card text-foreground rounded-lg text-sm focus:outline-none focus:border-primary"
                 />
+                {options.length > 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setOptions((prev) => prev.filter((_, idx) => idx !== i))}
+                    title="Remove option"
+                    className="w-9 h-9 flex-none flex items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-destructive hover:bg-muted transition-colors"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
               </div>
             ))}
+            {options.length < 26 && (
+              <button
+                type="button"
+                onClick={() => setOptions((prev) => [...prev, { text: "", is_correct: false }])}
+                className="h-9 px-3 border border-dashed border-border rounded-xl text-xs font-medium text-muted-foreground hover:bg-muted transition-colors w-fit flex items-center gap-1.5"
+              >
+                <Plus size={12} /> Add option
+              </button>
+            )}
           </div>
         </Field>
         <label className="flex items-center gap-2 text-sm">

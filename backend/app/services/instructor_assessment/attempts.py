@@ -294,12 +294,14 @@ async def get_attempt_review(db: AsyncSession, attempt: AssessmentAttempt) -> li
         if q is None or max(option_order, default=-1) >= len(q.options):
             continue  # same skip as get_attempt_questions/submit_attempt — shape changed since the draw
         answer = answers_by_qid.get(qid)
-        correct_original_index = next(i for i, o in enumerate(q.options) if o.get("is_correct"))
+        correct_original_index = next((i for i, o in enumerate(q.options) if o.get("is_correct")), None)
+        if correct_original_index is None or correct_original_index not in option_order:
+            continue  # correct option was moved to a newly added option or removed since the draw
         out.append({
             "question_id": q.id, "category": q.category, "prompt": q.prompt,
             "options": [q.options[i]["text"] for i in option_order],
             "selected_index": option_order.index(answer.selected_option_index)
-            if answer and answer.selected_option_index is not None else None,
+            if answer and answer.selected_option_index is not None and answer.selected_option_index in option_order else None,
             "correct_index": option_order.index(correct_original_index),
             "is_correct": bool(answer and answer.is_correct),
             "critical": q.critical, "rationale": q.rationale,

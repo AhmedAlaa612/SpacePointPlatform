@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from app.schemas.lms_cohort_quiz import CohortQuizQuestionIn, CohortQuizQuestionOptionIn
 
-OPTION_LETTERS = "ABCD"
+OPTION_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 TEMPLATE_HEADERS = [
     "ID", "Topic", "Subtopic", "Difficulty", "Bloom Level", "Time (sec)", "Question Type", "Question",
     "A", "B", "C", "D", "Correct Answer", "Explanation / Rationale", "Source / Basis",
@@ -59,18 +59,25 @@ def parse_cohort_quiz_question_import(file_bytes: bytes) -> tuple[list[CohortQui
     time_col = col("Time (sec)")
     qtype_col = col("Question Type")
     prompt_col = col("Question")
-    option_cols = [col(letter) for letter in OPTION_LETTERS]
+    option_cols = []
+    for letter in OPTION_LETTERS:
+        idx = col(letter)
+        if idx is None:
+            idx = col(f"Option {letter}")
+        if idx is not None:
+            option_cols.append((letter, idx))
+    present_letters = {letter for letter, _ in option_cols}
     correct_col = col("Correct Answer")
     explanation_col = col("Explanation / Rationale")
     source_col = col("Source / Basis")
 
     if (
         topic_col is None or difficulty_col is None or time_col is None or prompt_col is None
-        or correct_col is None or any(c is None for c in option_cols)
+        or correct_col is None or "A" not in present_letters or "B" not in present_letters
     ):
         errors.append(
             "Sheet is missing required columns: Topic, Difficulty, Time (sec), Question, "
-            "A-D, Correct Answer."
+            "A, B (and any additional option columns C, D, E, ...), Correct Answer."
         )
         return questions, errors
 
@@ -133,15 +140,12 @@ def parse_cohort_quiz_question_import(file_bytes: bytes) -> tuple[list[CohortQui
             continue
 
         options = []
-        missing_option = False
-        for letter, idx in zip(OPTION_LETTERS, option_cols):
+        for letter, idx in option_cols:
             text = text_or_none(row, idx)
-            if not text:
-                errors.append(f"Row {row_idx}: Option {letter} is required")
-                missing_option = True
-                break
-            options.append((letter, text))
-        if missing_option:
+            if text:
+                options.append((letter, text))
+        if len(options) < 2:
+            errors.append(f"Row {row_idx}: needs at least 2 options")
             continue
 
         correct_raw = cell(row, correct_col)
@@ -155,9 +159,13 @@ def parse_cohort_quiz_question_import(file_bytes: bytes) -> tuple[list[CohortQui
         )
 
         if not is_opinion:
-            invalid = [p for p in parts if p not in OPTION_LETTERS]
+            filled_letters = {letter for letter, _ in options}
+            invalid = [p for p in parts if p not in filled_letters]
             if invalid or not parts:
-                errors.append(f"Row {row_idx}: Correct Answer must be one or more of A, B, C, D (or None/blank for opinion-based)")
+                errors.append(
+                    f"Row {row_idx}: Correct Answer must be one or more of {', '.join(sorted(filled_letters))} "
+                    f"(or None/blank for opinion-based)"
+                )
                 continue
 
         final_qtype = "multiselect" if is_multiselect else "mcq"

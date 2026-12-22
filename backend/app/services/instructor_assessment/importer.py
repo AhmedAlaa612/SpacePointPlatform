@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from app.schemas.instructor_assessment import AssessmentQuestionIn, AssessmentQuestionOptionIn
 
-OPTION_LETTERS = "ABCD"
+OPTION_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 TEMPLATE_HEADERS = [
     "Category", "Scenario / Question", "Option A", "Option B", "Option C", "Option D",
     "Correct Answer", "Rationale / Instructor Standard", "Critical Scenario?",
@@ -53,15 +53,22 @@ def parse_assessment_question_import(file_bytes: bytes) -> tuple[list[Assessment
 
     category_col = col("Category")
     prompt_col = col("Scenario / Question")
-    option_cols = [col(f"Option {letter}") for letter in OPTION_LETTERS]
+    option_cols = []
+    for letter in OPTION_LETTERS:
+        idx = col(f"Option {letter}")
+        if idx is None:
+            idx = col(letter)
+        if idx is not None:
+            option_cols.append((letter, idx))
+    present_letters = {letter for letter, _ in option_cols}
     correct_col = col("Correct Answer")
     rationale_col = col("Rationale / Instructor Standard")
     critical_col = col("Critical Scenario?")
 
-    if category_col is None or prompt_col is None or correct_col is None or any(c is None for c in option_cols):
+    if category_col is None or prompt_col is None or correct_col is None or "A" not in present_letters or "B" not in present_letters:
         errors.append(
             "Sheet is missing required columns: Category, Scenario / Question, "
-            "Option A-D, Correct Answer."
+            "Option A, Option B (and any additional option columns Option C, D, E, ...), Correct Answer."
         )
         return questions, errors
 
@@ -81,41 +88,41 @@ def parse_assessment_question_import(file_bytes: bytes) -> tuple[list[Assessment
             continue
 
         options = []
-        for letter, idx in zip(OPTION_LETTERS, option_cols):
+        for letter, idx in option_cols:
             val = cell(row, idx)
             text = str(val).strip() if val is not None else ""
-            if not text:
-                errors.append(f"Row {row_idx}: Option {letter} is required")
-                break
-            options.append((letter, text))
-        else:
-            correct_raw = cell(row, correct_col)
-            correct_letter = str(correct_raw).strip().upper() if correct_raw is not None else ""
-            if correct_letter not in OPTION_LETTERS:
-                errors.append(f"Row {row_idx}: Correct Answer must be one of A, B, C, D")
-                continue
+            if text:
+                options.append((letter, text))
+        if len(options) < 2:
+            errors.append(f"Row {row_idx}: needs at least 2 options filled in")
+            continue
 
-            rationale_raw = cell(row, rationale_col)
-            rationale = str(rationale_raw).strip() if rationale_raw not in (None, "") else None
+        correct_raw = cell(row, correct_col)
+        correct_letter = str(correct_raw).strip().upper() if correct_raw is not None else ""
+        filled_letters = {letter for letter, _ in options}
+        if correct_letter not in filled_letters:
+            errors.append(f"Row {row_idx}: Correct Answer must be one of {', '.join(sorted(filled_letters))}")
+            continue
 
-            critical_raw = cell(row, critical_col)
-            critical = str(critical_raw).strip().lower() in ("yes", "y", "true", "1") if critical_raw not in (None, "") else False
+        rationale_raw = cell(row, rationale_col)
+        rationale = str(rationale_raw).strip() if rationale_raw not in (None, "") else None
 
-            try:
-                questions.append(AssessmentQuestionIn(
-                    category=category,
-                    prompt=prompt,
-                    options=[
-                        AssessmentQuestionOptionIn(text=text, is_correct=letter == correct_letter)
-                        for letter, text in options
-                    ],
-                    critical=critical,
-                    rationale=rationale,
-                ))
-            except ValidationError as e:
-                errors.append(f"Row {row_idx}: {e.errors()[0]['msg']}")
-        # else: the `break` above (a missing option) already logged an error;
-        # nothing left to do for this row.
+        critical_raw = cell(row, critical_col)
+        critical = str(critical_raw).strip().lower() in ("yes", "y", "true", "1") if critical_raw not in (None, "") else False
+
+        try:
+            questions.append(AssessmentQuestionIn(
+                category=category,
+                prompt=prompt,
+                options=[
+                    AssessmentQuestionOptionIn(text=text, is_correct=letter == correct_letter)
+                    for letter, text in options
+                ],
+                critical=critical,
+                rationale=rationale,
+            ))
+        except ValidationError as e:
+            errors.append(f"Row {row_idx}: {e.errors()[0]['msg']}")
 
     return questions, errors
 

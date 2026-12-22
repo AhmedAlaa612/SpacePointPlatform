@@ -215,7 +215,7 @@ function QuestionEditor({
                 )}
               </div>
             ))}
-            {options.length < 4 && (
+            {options.length < 26 && (
               <button
                 type="button"
                 onClick={() => setOptions([...options, { text: "", is_correct: false }])}

@@ -22,7 +22,7 @@ from typing import Any, Tuple
 
 from pydantic import BaseModel, Field
 
-OPTION_LETTERS = ["A", "B", "C", "D"]
+OPTION_LETTERS = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
 # Standard column aliases (all lowercase stripped)
 ALIAS_MAP = {
@@ -32,10 +32,6 @@ ALIAS_MAP = {
     ],
     "topic": ["category / topic", "category", "topic", "section", "inspection", "subsystem"],
     "prompt": ["scenario / question", "question / scenario", "question", "prompt", "scenario", "title", "question text"],
-    "option_a": ["option a", "choice a", "option 1", "opt a", "a"],
-    "option_b": ["option b", "choice b", "option 2", "opt b", "b"],
-    "option_c": ["option c", "choice c", "option 3", "opt c", "c"],
-    "option_d": ["option d", "choice d", "option 4", "opt d", "d"],
     "correct_letter": ["correct letter", "answer letter", "letter"],
     "correct_answer": ["correct answer", "answer", "correct", "key", "correct option"],
     "rationale": ["rationale / instructor standard", "rationale", "explanation", "standard", "notes"],
@@ -43,6 +39,11 @@ ALIAS_MAP = {
     "points": ["points", "point", "score", "pts", "weight"],
     "image": ["photo / figure reference", "photo", "image", "figure", "image_url", "image url", "figure_url"],
 }
+
+for _idx, _letter in enumerate(OPTION_LETTERS):
+    _low = _letter.lower()
+    _num = _idx + 1
+    ALIAS_MAP[f"option_{_low}"] = [f"option {_low}", f"choice {_low}", f"option {_num}", f"opt {_low}", _low]
 
 
 class ImportedQuestionItem(BaseModel):
@@ -125,7 +126,7 @@ def _find_header_mapping(row: list[Any]) -> dict[str, int] | None:
     # A valid header must at least have prompt/question and at least 2 option columns
     # or prompt and correct answer
     has_prompt = "prompt" in mapping
-    option_count = sum(1 for k in ["option_a", "option_b", "option_c", "option_d"] if k in mapping)
+    option_count = sum(1 for letter in OPTION_LETTERS if f"option_{letter.lower()}" in mapping)
     if has_prompt and (option_count >= 2 or "correct_answer" in mapping or "correct_letter" in mapping):
         return mapping
 
@@ -180,50 +181,46 @@ def _parse_raw_rows(
         raw_topic = get_cell("topic")
         topic = (topic_override or raw_topic or "General").strip()
 
-        # Build options
-        opts_raw = [
-            get_cell("option_a"),
-            get_cell("option_b"),
-            get_cell("option_c"),
-            get_cell("option_d"),
+        # Build options across all present option columns (A-Z)
+        filled_opts = [
+            (letter, text)
+            for letter in OPTION_LETTERS
+            if f"option_{letter.lower()}" in current_mapping
+            for text in [get_cell(f"option_{letter.lower()}")]
+            if text
         ]
 
-        # Filter out trailing empties if only A/B/C present
-        while opts_raw and not opts_raw[-1]:
-            opts_raw.pop()
-
-        if len(opts_raw) < 2:
+        if len(filled_opts) < 2:
             errors.append(f"Row {row_idx}: Question requires at least 2 options ('{prompt[:40]}...')")
             continue
+
+        letter_to_idx = {letter: idx for idx, (letter, _) in enumerate(filled_opts)}
 
         # Determine correct option
         correct_letter = get_cell("correct_letter").upper()
         correct_answer_str = get_cell("correct_answer")
 
         correct_idx = -1
-        # 1. Try letter matching (A=0, B=1, C=2, D=3)
+        # 1. Try letter matching (A-Z)
         candidate_letter = correct_letter or (correct_answer_str.upper() if len(correct_answer_str) == 1 else "")
-        if candidate_letter in OPTION_LETTERS:
-            letter_idx = OPTION_LETTERS.index(candidate_letter)
-            if letter_idx < len(opts_raw):
-                correct_idx = letter_idx
+        if candidate_letter in letter_to_idx:
+            correct_idx = letter_to_idx[candidate_letter]
 
         # 2. Try exact / stripped text matching
         if correct_idx == -1 and correct_answer_str:
             norm_target = correct_answer_str.strip().lower()
-            for idx, opt_text in enumerate(opts_raw):
+            for idx, (_, opt_text) in enumerate(filled_opts):
                 if opt_text.strip().lower() == norm_target:
                     correct_idx = idx
                     break
 
         # 3. Try letter prefix inside answer string like "B – Explanation..."
         if correct_idx == -1 and correct_answer_str:
-            match = re.match(r"^([A-D])[\s\.\:\-\)]", correct_answer_str.strip(), re.IGNORECASE)
+            match = re.match(r"^([A-Z])[\s\.\:\-\)]", correct_answer_str.strip(), re.IGNORECASE)
             if match:
                 letter = match.group(1).upper()
-                letter_idx = OPTION_LETTERS.index(letter)
-                if letter_idx < len(opts_raw):
-                    correct_idx = letter_idx
+                if letter in letter_to_idx:
+                    correct_idx = letter_to_idx[letter]
 
         if correct_idx == -1:
             errors.append(f"Row {row_idx}: Could not match correct answer '{correct_letter or correct_answer_str}' to options for '{prompt[:40]}...'")
@@ -231,7 +228,7 @@ def _parse_raw_rows(
 
         options = [
             {"text": opt_text, "is_correct": (i == correct_idx)}
-            for i, opt_text in enumerate(opts_raw)
+            for i, (_, opt_text) in enumerate(filled_opts)
         ]
 
         # Parse Critical flag
@@ -509,8 +506,8 @@ def generate_question_template_xlsx() -> bytes:
         ["Question ID", "Optional", "Text (e.g. A01, B01, 1)", "Question code or identifier for sorting and reference."],
         ["Category / Topic", "Required", "Text", "Topic name (e.g. Safety & PPE, SatKit Inspection, Facilitation)."],
         ["Scenario / Question", "Required", "Text", "The scenario prompt or technical question text."],
-        ["Option A - D", "Required", "Text", "Multiple choice answer options."],
-        ["Correct Answer", "Required", "A, B, C, D or exact text", "Specifies the correct option (letter or full matching text)."],
+        ["Option A - D (or E, F, ...)", "Required", "Text", "Multiple choice answer options."],
+        ["Correct Answer", "Required", "A, B, C, D... or exact text", "Specifies the correct option (letter or full matching text)."],
         ["Rationale / Instructor Standard", "Optional", "Text", "Explanation shown in test debriefs and review mode."],
         ["Critical Scenario?", "Optional", "Yes / No (default No)", "Flag for safety-critical questions with minimum pass floors."],
         ["Points", "Optional", "Number (default 1)", "Scoring weight per question."],

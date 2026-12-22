@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from app.schemas.games_admin import GameQuestionIn, GameQuestionOptionIn
 
-OPTION_LETTERS = "ABCD"
+OPTION_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 TEMPLATE_HEADERS = [
     "Prompt", "Option A", "Option B", "Option C", "Option D",
     "Correct Option (A-D)", "Time Limit (seconds)", "Points Mode (normal/double)",
@@ -55,12 +55,23 @@ def parse_game_question_import(file_bytes: bytes) -> tuple[list[GameQuestionIn],
     image_url_col = col("Image URL")
     if image_url_col is None:
         image_url_col = col("Image")
-    option_cols = [col(f"Option {letter}") for letter in OPTION_LETTERS]
+    option_cols = []
+    for letter in OPTION_LETTERS:
+        idx = col(f"Option {letter}")
+        if idx is None:
+            idx = col(letter)
+        if idx is not None:
+            option_cols.append((letter, idx))
+    present_letters = {letter for letter, _ in option_cols}
     correct_col = col("Correct Option (A-D)")
+    if correct_col is None:
+        correct_col = col("Correct Option")
+    if correct_col is None:
+        correct_col = col("Correct Answer")
     time_limit_col = col("Time Limit (seconds)")
     points_mode_col = col("Points Mode (normal/double)")
 
-    if prompt_col is None or correct_col is None or option_cols[0] is None or option_cols[1] is None:
+    if prompt_col is None or correct_col is None or "A" not in present_letters or "B" not in present_letters:
         errors.append("Sheet is missing required columns: Prompt, Option A, Option B, Correct Option (A-D).")
         return questions, errors
 
@@ -77,7 +88,7 @@ def parse_game_question_import(file_bytes: bytes) -> tuple[list[GameQuestionIn],
         image_url = str(image_url_raw).strip() if image_url_raw not in (None, "") else None
 
         filled = []
-        for letter, idx in zip(OPTION_LETTERS, option_cols):
+        for letter, idx in option_cols:
             val = cell(row, idx)
             text = str(val).strip() if val is not None else ""
             if text:

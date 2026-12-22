@@ -76,7 +76,7 @@ export function ImportQuestionsModal({
               Standard SpacePoint Template
             </span>
             <p className="text-[11px] text-muted-foreground">
-              Supports .xlsx and .csv workbooks. Auto-detects headers: ID, Topic/Section, Question, Options A-D, Answer Key, Rationale, Critical?, Points, and Photo.
+              Supports .xlsx and .csv workbooks. Auto-detects headers: ID, Topic/Section, Question, Options A-D (or more: E, F, ...), Answer Key, Rationale, Critical?, Points, and Photo.
             </p>
           </div>
           <button
