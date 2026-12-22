@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Check,
   CornerDownLeft,
   Download,
   Eye,
@@ -10,6 +11,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Share2,
   Trash2,
   Upload,
   Video,
@@ -287,9 +289,55 @@ export default function PortalDocs() {
   // Import Markdown modal
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const mdFileInputRef = useRef<HTMLInputElement>(null);
   const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  const handleShareDoc = async (slug: string) => {
+    const url = `${window.location.origin}/docs?slug=${encodeURIComponent(slug)}`;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      }
+      ta.remove();
+    }
+    if (copied) {
+      setCopiedSlug(slug);
+      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopiedSlug((cur) => (cur === slug ? null : cur));
+      }, 2000);
+      toast.success("Link copied");
+    } else {
+      toast.error("Could not copy link");
+    }
+  };
 
   useEffect(() => {
     if (search.slug) {
@@ -836,29 +884,49 @@ export default function PortalDocs() {
                         </span>
                       )}
                     </div>
-                    {activeArticle.can_edit && (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => startEdit(activeArticle)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-border px-2.5 text-xs font-semibold text-foreground hover:border-primary"
-                        >
-                          <Pencil size={12} /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          disabled={deleteArticleMut.isPending}
-                          onClick={() => {
-                            if (window.confirm(`Delete "${activeArticle.title}"?`)) {
-                              deleteArticleMut.mutate(activeArticle.id);
-                            }
-                          }}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-rose-500/60 px-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
-                        >
-                          <Trash2 size={12} /> Delete
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleShareDoc(activeArticle.slug)}
+                        aria-label="Copy link to document"
+                        title="Copy share link"
+                        className={cn(
+                          "inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-colors",
+                          copiedSlug === activeArticle.slug
+                            ? "border-green-600/60 text-green-700 dark:text-green-400"
+                            : "border-border text-muted-foreground hover:border-primary hover:text-foreground",
+                        )}
+                      >
+                        {copiedSlug === activeArticle.slug ? (
+                          <Check size={13} />
+                        ) : (
+                          <Share2 size={13} />
+                        )}
+                      </button>
+                      {activeArticle.can_edit && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => startEdit(activeArticle)}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-border px-2.5 text-xs font-semibold text-foreground hover:border-primary"
+                          >
+                            <Pencil size={12} /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deleteArticleMut.isPending}
+                            onClick={() => {
+                              if (window.confirm(`Delete "${activeArticle.title}"?`)) {
+                                deleteArticleMut.mutate(activeArticle.id);
+                              }
+                            }}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-rose-500/60 px-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+                          >
+                            <Trash2 size={12} /> Delete
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
