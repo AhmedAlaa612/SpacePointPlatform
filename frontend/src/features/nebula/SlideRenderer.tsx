@@ -57,6 +57,7 @@ function QrSvgBlock({
   ecl?: "L" | "M" | "Q" | "H";
 }) {
   const [svg, setSvg] = useState<string>("");
+  const transparent = bg === "transparent";
   useEffect(() => {
     let active = true;
     QRCode.toString(data || "https://spacepoint.ae", {
@@ -65,7 +66,7 @@ function QrSvgBlock({
       errorCorrectionLevel: ecl,
       color: {
         dark: color || "#140D21",
-        light: bg || "#FFFFFF",
+        light: transparent ? "#00000000" : bg || "#FFFFFF",
       },
     })
       .then((res) => {
@@ -77,11 +78,15 @@ function QrSvgBlock({
     return () => {
       active = false;
     };
-  }, [data, color, bg, ecl]);
+  }, [data, color, bg, transparent, ecl]);
 
   if (!svg) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-white text-[#140D21] text-sm font-medium rounded-[10px]">
+      <div
+        className={`w-full h-full flex items-center justify-center text-[#140D21] text-sm font-medium rounded-[10px] ${
+          transparent ? "bg-transparent" : "bg-white"
+        }`}
+      >
         QR
       </div>
     );
@@ -89,7 +94,7 @@ function QrSvgBlock({
   return (
     <div
       className="w-full h-full rounded-[10px] overflow-hidden [&>svg]:w-full [&>svg]:h-full [&>svg]:block"
-      style={{ backgroundColor: bg || "#FFFFFF" }}
+      style={{ backgroundColor: transparent ? "transparent" : bg || "#FFFFFF" }}
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );
@@ -1054,6 +1059,7 @@ export function SlideRenderer({
               </div>
             );
           } else if (el.k === "qr") {
+            const qrTransparent = el.bg === "transparent";
             content = (
               <div
                 style={{
@@ -1061,8 +1067,8 @@ export function SlideRenderer({
                   height: "100%",
                   borderRadius: 12,
                   padding: 12,
-                  backgroundColor: el.bg || "#FFFFFF",
-                  border: `2px solid ${th.border}`,
+                  backgroundColor: qrTransparent ? "transparent" : el.bg || "#FFFFFF",
+                  border: qrTransparent ? "none" : `2px solid ${th.border}`,
                 }}
               >
                 <QrSvgBlock

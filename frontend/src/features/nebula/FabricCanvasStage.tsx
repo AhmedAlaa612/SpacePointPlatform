@@ -213,6 +213,7 @@ async function buildFabricObject(
     }
     obj = new Group(items, commonProps);
   } else if (el.k === "qr") {
+    const qrTransparent = el.bg === "transparent";
     try {
       const dataUrl = await QRCode.toDataURL(el.data || "https://spacepoint.ae", {
         width: 512,
@@ -220,7 +221,7 @@ async function buildFabricObject(
         errorCorrectionLevel: el.ecl || "M",
         color: {
           dark: el.color || "#140D21",
-          light: el.bg || "#FFFFFF",
+          light: qrTransparent ? "#00000000" : el.bg || "#FFFFFF",
         },
       });
       const img = await FabricImage.fromURL(dataUrl);
@@ -234,8 +235,8 @@ async function buildFabricObject(
         height: Math.max(60, el.h),
         rx: 12,
         ry: 12,
-        fill: el.bg || "#FFFFFF",
-        stroke: th.border,
+        fill: qrTransparent ? "rgba(0,0,0,0)" : el.bg || "#FFFFFF",
+        stroke: qrTransparent ? "rgba(0,0,0,0)" : th.border,
         strokeWidth: 2,
         originX: "left",
         originY: "top",
@@ -256,8 +257,8 @@ async function buildFabricObject(
         height: el.h,
         rx: 12,
         ry: 12,
-        fill: "#FFFFFF",
-        stroke: th.border,
+        fill: qrTransparent ? "rgba(0,0,0,0)" : "#FFFFFF",
+        stroke: qrTransparent ? "rgba(0,0,0,0)" : th.border,
         strokeWidth: 2,
       });
     }

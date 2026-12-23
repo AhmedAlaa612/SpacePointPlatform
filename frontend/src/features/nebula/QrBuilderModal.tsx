@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import { Copy, Download, QrCode, X } from "lucide-react";
@@ -20,6 +20,15 @@ interface QrBuilderModalProps {
 
 const FG_SWATCHES = ["#140D21", "#231134", "#653F84", "#05030A", "#FFFFFF"];
 const BG_SWATCHES = ["#FFFFFF", "#F1EEF7", "#231134", "#1A0F26"];
+const TRANSPARENT_BG = "transparent";
+
+const CHECKERBOARD_STYLE: CSSProperties = {
+  backgroundColor: "#FFFFFF",
+  backgroundImage:
+    "linear-gradient(45deg, #D6C7E1 25%, transparent 25%), linear-gradient(-45deg, #D6C7E1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #D6C7E1 75%), linear-gradient(-45deg, transparent 75%, #D6C7E1 75%)",
+  backgroundSize: "16px 16px",
+  backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0",
+};
 
 export function QrBuilderModal({ open, onClose, initialElement, onInsert }: QrBuilderModalProps) {
   const toast = useToast();
@@ -48,6 +57,7 @@ export function QrBuilderModal({ open, onClose, initialElement, onInsert }: QrBu
   // Style fields
   const [fgColor, setFgColor] = useState("#140D21");
   const [bgColor, setBgColor] = useState("#FFFFFF");
+  const [bgIsTransparent, setBgIsTransparent] = useState(false);
   const [ecl, setEcl] = useState<Ecl>("M");
   const [svgPreview, setSvgPreview] = useState("");
 
@@ -61,7 +71,12 @@ export function QrBuilderModal({ open, onClose, initialElement, onInsert }: QrBu
     if (!open) return;
     if (initialElement?.k === "qr") {
       setFgColor(initialElement.color || "#140D21");
-      setBgColor(initialElement.bg || "#FFFFFF");
+      if (initialElement.bg === TRANSPARENT_BG) {
+        setBgIsTransparent(true);
+      } else {
+        setBgIsTransparent(false);
+        setBgColor(initialElement.bg || "#FFFFFF");
+      }
       setEcl(initialElement.ecl || "M");
       const raw = initialElement.data || "https://spacepoint.ae";
       setTab("custom");
@@ -152,7 +167,7 @@ export function QrBuilderModal({ open, onClose, initialElement, onInsert }: QrBu
       type: "svg",
       margin: 1,
       errorCorrectionLevel: ecl,
-      color: { dark: fgColor, light: bgColor },
+      color: { dark: fgColor, light: bgIsTransparent ? "#00000000" : bgColor },
     })
       .then((svg) => {
         if (active) setSvgPreview(svg);
@@ -163,7 +178,7 @@ export function QrBuilderModal({ open, onClose, initialElement, onInsert }: QrBu
     return () => {
       active = false;
     };
-  }, [open, payload, fgColor, bgColor, ecl]);
+  }, [open, payload, fgColor, bgColor, bgIsTransparent, ecl]);
 
   if (!open) return null;
 
@@ -172,7 +187,7 @@ export function QrBuilderModal({ open, onClose, initialElement, onInsert }: QrBu
       width: 1024,
       margin: 2,
       errorCorrectionLevel: ecl,
-      color: { dark: fgColor, light: bgColor },
+      color: { dark: fgColor, light: bgIsTransparent ? "#00000000" : bgColor },
     });
     const a = document.createElement("a");
     a.href = dataUrl;
@@ -515,19 +530,38 @@ export function QrBuilderModal({ open, onClose, initialElement, onInsert }: QrBu
                 <div className="space-y-1.5">
                   <span className="text-muted-foreground font-medium block">Background</span>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setBgIsTransparent(true)}
+                      title="Transparent background"
+                      aria-label="Transparent background"
+                      aria-pressed={bgIsTransparent}
+                      className={`w-6 h-6 rounded-[10px] border ${
+                        bgIsTransparent ? "border-primary ring-2 ring-primary/40" : "border-border"
+                      }`}
+                      style={CHECKERBOARD_STYLE}
+                    />
                     {BG_SWATCHES.map((c) => (
                       <button
                         key={c}
                         type="button"
-                        onClick={() => setBgColor(c)}
-                        className={`w-6 h-6 rounded-[10px] border ${bgColor === c ? "border-primary ring-2 ring-primary/40" : "border-border"}`}
+                        onClick={() => {
+                          setBgColor(c);
+                          setBgIsTransparent(false);
+                        }}
+                        className={`w-6 h-6 rounded-[10px] border ${
+                          !bgIsTransparent && bgColor === c ? "border-primary ring-2 ring-primary/40" : "border-border"
+                        }`}
                         style={{ backgroundColor: c }}
                       />
                     ))}
                     <input
                       type="color"
                       value={bgColor}
-                      onChange={(e) => setBgColor(e.target.value)}
+                      onChange={(e) => {
+                        setBgColor(e.target.value);
+                        setBgIsTransparent(false);
+                      }}
                       className="w-7 h-6 rounded-[10px] border border-border cursor-pointer bg-transparent"
                     />
                   </div>
@@ -540,7 +574,7 @@ export function QrBuilderModal({ open, onClose, initialElement, onInsert }: QrBu
           <div className="flex flex-col items-center justify-between gap-4 p-4 rounded-[10px] border border-border bg-background">
             <div
               className="w-56 h-56 p-3 rounded-[10px] border border-border flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:block"
-              style={{ backgroundColor: bgColor }}
+              style={bgIsTransparent ? CHECKERBOARD_STYLE : { backgroundColor: bgColor }}
               dangerouslySetInnerHTML={{ __html: svgPreview }}
             />
             <div className="w-full space-y-2 text-xs">
@@ -589,7 +623,12 @@ export function QrBuilderModal({ open, onClose, initialElement, onInsert }: QrBu
             <button
               type="button"
               onClick={() => {
-                onInsert({ data: payload, color: fgColor, bg: bgColor, ecl });
+                onInsert({
+                  data: payload,
+                  color: fgColor,
+                  bg: bgIsTransparent ? TRANSPARENT_BG : bgColor,
+                  ecl,
+                });
                 onClose();
               }}
               className="h-9 px-4 rounded-[10px] bg-affair text-white text-xs font-semibold hover:opacity-90"

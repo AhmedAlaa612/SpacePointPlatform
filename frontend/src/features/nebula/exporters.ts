@@ -341,11 +341,15 @@ export async function exportDeckPptx(opts: {
           );
         } else if (el.k === "qr") {
           try {
+            const qrTransparent = el.bg === "transparent";
             const qrData = await QRCode.toDataURL(el.data || "https://spacepoint.ae", {
               width: 512,
               margin: 1,
               errorCorrectionLevel: el.ecl || "M",
-              color: { dark: el.color || "#140D21", light: el.bg || "#FFFFFF" },
+              color: {
+                dark: el.color || "#140D21",
+                light: qrTransparent ? "#00000000" : el.bg || "#FFFFFF",
+              },
             });
             pSlide.addImage({ data: qrData, x, y, w, h });
           } catch {
