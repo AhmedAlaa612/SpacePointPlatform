@@ -140,13 +140,15 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
   const isOrgRoute = pathname.startsWith("/organization")
   const isPartnerUser = isOrgRoute || activeRole === "organization"
   const isOrgObserver = isPartnerUser && activeOrgRole === "observer"
+  const isPartnerReadOnly = isPartnerUser && cohort.organization_access_mode === "read_only"
+  const isCohortReadOnly = isOrgObserver || isPartnerReadOnly
   const isPartnerMode = cohort.management_mode === "partner"
   const isSpacePointManagedForOrg = isPartnerUser && cohort.management_mode === "spacepoint"
   const scopedCohortMode = isPartnerUser ? null : cohortMode(cohort.id)
   const isOpsGranted = !isPartnerUser && (isPlatformOps || scopedCohortMode === "operations")
   const isLmsOnlyGranted = !isPartnerUser && !isPlatformOps && scopedCohortMode === "lms"
-  const canEditCohort = isPartnerUser ? !isOrgObserver : isOpsGranted
-  const canManageDelivery = !isOrgObserver && (isPartnerUser ? isPartnerMode : isOpsGranted)
+  const canEditCohort = isPartnerUser ? !isCohortReadOnly : isOpsGranted
+  const canManageDelivery = !isCohortReadOnly && (isPartnerUser ? isPartnerMode : isOpsGranted)
   const showFinancialsAndLogistics = isOpsGranted
   const useOrgStaffing = isPartnerMode || isPartnerUser
   const hasOrgScope = isPartnerUser || Boolean(cohort.organization_id)
@@ -471,6 +473,11 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
             {isSpacePointManagedForOrg && (
               <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-500/20 text-sky-100 border border-sky-400/30">
                 Delivered by SpacePoint
+              </span>
+            )}
+            {isCohortReadOnly && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-100 border border-amber-400/30">
+                View only
               </span>
             )}
             {hasOrgScope && cohort.visibility === "public" && (
@@ -813,7 +820,7 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
                 <OrgCohortStaffingSection
                   cohortId={cohort.id}
                   onChanged={invalidateSessions}
-                  readOnly={isOrgObserver}
+                  readOnly={isCohortReadOnly}
                   isSpacePointManaged={isSpacePointManagedForOrg}
                 />
               </Card>
@@ -869,7 +876,7 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
       {tab === "lms" && (
         <div className="space-y-5">
           <Card className={`px-4 ${WIRE_CARD}`}>
-            <LmsCohortSection cohortId={cohort.id} cohortName={cohort.name} mode="authoring" readOnly={isOrgObserver} />
+            <LmsCohortSection cohortId={cohort.id} cohortName={cohort.name} mode="authoring" readOnly={isCohortReadOnly} />
           </Card>
         </div>
       )}
@@ -887,7 +894,7 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
           />
 
           {participantsSub === "observers" && hasOrgScope && (
-            <OrgObserversSection cohortId={cohort.id} readOnly={isOrgObserver} />
+            <OrgObserversSection cohortId={cohort.id} readOnly={isCohortReadOnly} />
           )}
           {participantsSub === "assign" && canEditCohort && (
             <div className="space-y-3">
@@ -1274,7 +1281,7 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
           programName={programs.find((p) => p.id === cohort.program_id)?.name ?? cohort.program_name ?? undefined}
           programTemplates={programTemplates}
           onOpenExcuseLetter={showFinancialsAndLogistics ? () => setExcuseModalOpen(true) : undefined}
-          readOnly={isOrgObserver}
+          readOnly={isCohortReadOnly}
         />
       )}
 

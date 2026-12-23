@@ -309,6 +309,7 @@ export interface OrgCohortDetail {
   name: string
   status: string
   management_mode?: "spacepoint" | "partner"
+  organization_access_mode?: "manage" | "read_only"
   location_id?: string | null
   location_name?: string | null
   starts_on: string | null

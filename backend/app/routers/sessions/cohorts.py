@@ -116,12 +116,14 @@ from app.services.notification import create_notification
 from app.services.inventory.cohort_kits import resolve_session_kits
 from app.services.missions.cohort_access import instructor_cohort_ids, is_cohort_lms_editor
 from app.services.org_access import (
+    COHORT_READ_ONLY_DETAIL,
     assert_user_eligible_for_cohort_staffing,
     can_manage_cohort_delivery,
     can_read_cohort,
     cohort_organization_id,
     effective_org_roles,
     is_cohort_org_manager,
+    is_cohort_partner_read_only,
     is_ops_or_admin,
     is_partner_managed,
     require_cohort_delivery_manager_or_ops,
@@ -236,6 +238,7 @@ async def _cohort_out(
         out.effective_warehouse_id = warehouse.id
         out.effective_warehouse_name = warehouse.name
     out.coordinator_access_mode = getattr(cohort, "coordinator_access_mode", None) or "general"
+    out.organization_access_mode = getattr(cohort, "organization_access_mode", None) or "manage"
     raw_coords = coordinators
     if raw_coords is None and cohort.organization_id is not None:
         cmap = await cohort_coordinators_map(db, [cohort.id])
@@ -672,6 +675,11 @@ async def update_cohort(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
 
     changes = body.model_dump(exclude_unset=True)
+    if "organization_access_mode" in changes and changes["organization_access_mode"] is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="organization_access_mode must be 'manage' or 'read_only'.",
+        )
     is_ops = bool({"operations", "admin", "coo"} & set(current_user.role_values)) or await has_cohort_ops_access(
         db, cohort_id=cohort_id, user=current_user, cohort=cohort
     )
@@ -704,6 +712,8 @@ async def update_cohort(
                     raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Location not found")
                 if org_id is None or loc.organization_id != org_id:
                     raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Location does not belong to your organization")
+        elif await is_cohort_partner_read_only(db, cohort, current_user):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail=COHORT_READ_ONLY_DETAIL)
         else:
             is_editor = await is_cohort_lms_editor(db, cohort_id=cohort_id, user=current_user)
             allowed_editor_fields = {"checklist_title_override", "keep_course_access_after_completion"}
@@ -872,6 +882,7 @@ async def clone_cohort(
         completion_rule_value=source.completion_rule_value,
         default_certificate_template_id=source.default_certificate_template_id,
         default_team_certificate_template_id=source.default_team_certificate_template_id,
+        organization_access_mode="manage",
     )
     if "basics" in body.carry:
         new_cohort.location_id = source.location_id

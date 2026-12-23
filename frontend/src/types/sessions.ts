@@ -187,6 +187,7 @@ export interface Cohort {
   organization_id?: string | null;
   organization_name?: string | null;
   management_mode?: "spacepoint" | "partner";
+  organization_access_mode?: "manage" | "read_only";
   visibility: CohortVisibility;
   created_at: string;
   /** Ops-set once per cohort — the master poster template link a team's

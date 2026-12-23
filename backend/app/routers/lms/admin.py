@@ -3768,6 +3768,12 @@ async def _enforce_cohort_lms_access(
         if cohort is not None and await can_read_cohort(db, cohort, user):
             return
     if not await is_cohort_lms_editor(db, cohort_id=cohort_id, user=user):
+        if not read_only:
+            from app.services.org_access import COHORT_READ_ONLY_DETAIL, is_cohort_partner_read_only
+
+            cohort = await db.get(Cohort, cohort_id)
+            if cohort is not None and await is_cohort_partner_read_only(db, cohort, user):
+                raise HTTPException(status.HTTP_403_FORBIDDEN, detail=COHORT_READ_ONLY_DETAIL)
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
 

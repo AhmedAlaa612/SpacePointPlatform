@@ -547,6 +547,7 @@ export default function OrganizationPrograms() {
                     .map(({ cohort, program }) => {
                     const venue = cohort.location_name || cohort.location || "Venue unassigned"
                     const isModeB = cohort.management_mode === "spacepoint"
+                    const isCohortReadOnly = isObserver || cohort.organization_access_mode === "read_only"
                     return (
                       <tr key={cohort.id} className="hover:bg-muted/30 transition-colors">
                         <td className="py-3 px-4">
@@ -561,6 +562,11 @@ export default function OrganizationPrograms() {
                             {cohort.variation_name && (
                               <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary/10 text-primary">
                                 {cohort.variation_name}
+                              </span>
+                            )}
+                            {cohort.organization_access_mode === "read_only" && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                                View only
                               </span>
                             )}
                             {!isModeB && (cohort.unstaffed_count ?? 0) > 0 && (
@@ -618,7 +624,7 @@ export default function OrganizationPrograms() {
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="inline-flex items-center gap-1.5">
-                            {!isObserver && (
+                            {!isCohortReadOnly && (
                               <>
                                 <button
                                   type="button"
@@ -643,7 +649,7 @@ export default function OrganizationPrograms() {
                               params={{ cohortId: cohort.id }}
                               className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 font-semibold transition"
                             >
-                              Manage <ArrowRight className="w-3 h-3" />
+                              {isCohortReadOnly ? "View" : "Manage"} <ArrowRight className="w-3 h-3" />
                             </Link>
                           </div>
                         </td>
@@ -1032,6 +1038,7 @@ function OrgCohortCard({
   onDuplicate: () => void
 }) {
   const isModeB = cohort.management_mode === "spacepoint"
+  const isCohortReadOnly = isObserver || cohort.organization_access_mode === "read_only"
   const unstaffed = !isModeB ? (cohort.unstaffed_count ?? 0) : 0
   const fillPct =
     cohort.capacity != null && cohort.capacity > 0
@@ -1062,6 +1069,11 @@ function OrgCohortCard({
           {isModeB && (
             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-300 border border-violet-500/30">
               Delivered by SpacePoint
+            </span>
+          )}
+          {cohort.organization_access_mode === "read_only" && (
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+              View only
             </span>
           )}
           {cohort.is_public && (
@@ -1150,7 +1162,7 @@ function OrgCohortCard({
 
       <div className="flex items-center justify-between pt-2.5 border-t border-border gap-1.5 flex-wrap">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {!isObserver && (
+          {!isCohortReadOnly && (
             <button
               type="button"
               onClick={onEdit}
@@ -1160,7 +1172,7 @@ function OrgCohortCard({
               <Pencil className="w-3 h-3" /> Edit
             </button>
           )}
-          {!isObserver && (
+          {!isCohortReadOnly && (
             <button
               type="button"
               onClick={onCoordinators}
@@ -1170,7 +1182,7 @@ function OrgCohortCard({
               <UserCog className="w-3 h-3" /> Coordinators
             </button>
           )}
-          {!isObserver && isOrgOwnedProgram && !isModeB && (
+          {!isCohortReadOnly && isOrgOwnedProgram && !isModeB && (
             <button
               type="button"
               onClick={onDuplicate}
@@ -1187,7 +1199,7 @@ function OrgCohortCard({
           params={{ cohortId: cohort.id }}
           className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-xs font-semibold transition ml-auto"
         >
-          Manage <ChevronRight className="w-3.5 h-3.5" />
+          {isCohortReadOnly ? "View" : "Manage"} <ChevronRight className="w-3.5 h-3.5" />
         </Link>
       </div>
     </div>

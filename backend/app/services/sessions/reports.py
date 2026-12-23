@@ -40,6 +40,11 @@ async def upload_report(
         from app.services.org_access import is_cohort_org_manager
 
         is_ops = await is_cohort_org_manager(db, cohort, user)
+    if not is_ops:
+        from app.services.org_access import COHORT_READ_ONLY_DETAIL, is_cohort_partner_read_only
+
+        if await is_cohort_partner_read_only(db, cohort, user):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail=COHORT_READ_ONLY_DETAIL)
     if session_id is not None:
         session = await db.get(Session, session_id)
         if session is None or session.cohort_id != cohort_id:

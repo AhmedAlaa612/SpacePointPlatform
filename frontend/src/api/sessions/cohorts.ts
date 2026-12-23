@@ -51,6 +51,7 @@ export const createCohortApi = (data: {
   duration_hours?: number | null
   organization_id?: string | null
   management_mode?: "spacepoint" | "partner"
+  organization_access_mode?: "manage" | "read_only"
   status?: CohortStatus
   visibility?: CohortVisibility
   notes?: string
@@ -77,6 +78,7 @@ export const updateCohortApi = (
     duration_hours: number | null
     organization_id: string | null
     management_mode: "spacepoint" | "partner"
+    organization_access_mode: "manage" | "read_only"
     status: CohortStatus
     visibility: CohortVisibility
     notes: string | null

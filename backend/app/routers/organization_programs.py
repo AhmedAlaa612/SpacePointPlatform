@@ -4,7 +4,7 @@ import re
 import uuid
 import datetime as dt
 from datetime import date, datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, EmailStr, Field
@@ -37,6 +37,7 @@ from app.models.website_event import WebsiteEvent
 from app.services.lms.ops_integration import deactivate_registration_enrollments, sync_registration_lms
 from app.services.lms.program import team_for_cohort_member
 from app.services.org_access import (
+    COHORT_READ_ONLY_DETAIL,
     accessible_org_cohort_ids,
     can_manage_cohort_delivery,
     can_org_use_shared_program,
@@ -47,6 +48,7 @@ from app.services.org_access import (
     effective_org_roles,
     global_roles_for_org_role,
     has_org_role,
+    is_cohort_partner_read_only,
     is_ops_or_admin,
     is_partner_managed,
     is_program_allowed_for_org,
@@ -128,6 +130,8 @@ async def _resolve_cohort_and_org(
     if read_only and not await can_read_cohort(db, cohort, current_user):
         raise HTTPException(status_code=403, detail="Operation not permitted")
     if not read_only and not await can_write_cohort(db, cohort, current_user):
+        if await is_cohort_partner_read_only(db, cohort, current_user):
+            raise HTTPException(status_code=403, detail=COHORT_READ_ONLY_DETAIL)
         raise HTTPException(status_code=403, detail="Operation not permitted")
     return cohort, org
 
@@ -272,6 +276,7 @@ class OrganizationCohortSummary(BaseModel):
     variation_id: uuid.UUID | None = None
     variation_name: str | None = None
     management_mode: str = "spacepoint"
+    organization_access_mode: Literal["manage", "read_only"] = "manage"
     location_id: uuid.UUID | None = None
     location_name: str | None = None
     checklist_title_override: str | None = None
@@ -322,6 +327,7 @@ class OrganizationCohortCreate(BaseModel):
     variation_id: uuid.UUID | None = None
     poster_template_url: str | None = None
     checklist_title_override: str | None = None
+    organization_access_mode: Literal["manage", "read_only"] | None = None
     coordinator_access_mode: str | None = None
     coordinator_user_ids: list[uuid.UUID] | None = None
 
@@ -342,6 +348,7 @@ class OrganizationCohortUpdate(BaseModel):
     poster_template_url: str | None = None
     checklist_title_override: str | None = None
     status: str | None = None
+    organization_access_mode: Literal["manage", "read_only"] | None = None
     coordinator_access_mode: str | None = None
     coordinator_user_ids: list[uuid.UUID] | None = None
 
@@ -352,6 +359,7 @@ class OrganizationCohortOut(BaseModel):
     program_name: str
     program_type: str
     management_mode: str = "spacepoint"
+    organization_access_mode: Literal["manage", "read_only"] = "manage"
     can_manage_delivery: bool = True
     coordinator_access_mode: str = "general"
     coordinators: list[dict[str, Any]] = []
@@ -691,6 +699,7 @@ async def get_organization_programs_overview(
                     location_id=c.location_id,
                     location_name=location_names.get(c.location_id) if c.location_id else None,
                     management_mode=getattr(c, "management_mode", "spacepoint") or "spacepoint",
+                    organization_access_mode=getattr(c, "organization_access_mode", "manage") or "manage",
                     status=c.status,
                     capacity=c.capacity,
                     duration_hours=c.duration_hours,
@@ -981,6 +990,15 @@ async def create_organization_cohort(
     require_org_manager(current_user)
     _ensure_org_approved(org, current_user)
 
+    if (
+        "organization_access_mode" in body.model_fields_set
+        and not _is_admin_or_ops(current_user)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only SpacePoint Operations can set the partner access mode for a cohort.",
+        )
+
     program = await db.get(Program, body.program_id)
     if program is None or (not _is_admin_or_ops(current_user) and not is_program_allowed_for_org(org, program)):
         raise HTTPException(status_code=404, detail="Program not found")
@@ -1058,6 +1076,7 @@ async def create_organization_cohort(
         status=cohort_status,
         organization_id=org.id,
         management_mode="partner",
+        organization_access_mode=body.organization_access_mode or "manage",
         coordinator_access_mode=default_coord_mode,
         inherit_default_checklists=True,
         poster_template_url=poster_url,
@@ -1174,6 +1193,7 @@ async def get_organization_cohort_detail(
         program_name=program.name,
         program_type=program.program_type,
         management_mode=getattr(cohort, "management_mode", "spacepoint") or "spacepoint",
+        organization_access_mode=getattr(cohort, "organization_access_mode", "manage") or "manage",
         can_manage_delivery=await can_manage_cohort_delivery(db, cohort, current_user),
         coordinator_access_mode=getattr(cohort, "coordinator_access_mode", "general") or "general",
         coordinators=coordinators_map.get(cohort.id, []),
@@ -1231,6 +1251,17 @@ async def update_organization_cohort(
             )
 
     updates = body.model_dump(exclude_unset=True)
+    if "organization_access_mode" in updates:
+        if not _is_admin_or_ops(current_user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only SpacePoint Operations can change the partner access mode for a cohort.",
+            )
+        if updates["organization_access_mode"] is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="organization_access_mode must be 'manage' or 'read_only'.",
+            )
     if "status" in updates:
         new_status = updates["status"]
         if not await can_manage_cohort_delivery(db, cohort, current_user):
@@ -1337,6 +1368,7 @@ async def duplicate_organization_cohort(
         status="registration_open",
         organization_id=org.id,
         management_mode="partner",
+        organization_access_mode="manage",
         coordinator_access_mode=getattr(source, "coordinator_access_mode", "general") or "general",
         poster_template_url=source.poster_template_url,
         checklist_title_override=source.checklist_title_override,
@@ -2094,6 +2126,7 @@ async def get_cohort_staff(
     return {
         "cohort_id": str(cohort.id),
         "management_mode": getattr(cohort, "management_mode", "spacepoint") or "spacepoint",
+        "organization_access_mode": getattr(cohort, "organization_access_mode", "manage") or "manage",
         "can_manage_delivery": await can_manage_cohort_delivery(db, cohort, current_user),
         "sessions": [
             {

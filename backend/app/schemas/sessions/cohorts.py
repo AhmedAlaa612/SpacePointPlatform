@@ -17,6 +17,7 @@ CohortStatus = Literal["planned", "registration_open", "running", "completed", "
 StaffingStatus = Literal["unstaffed", "open_call", "staffed"]
 Visibility = Literal["public", "private"]
 ManagementMode = Literal["spacepoint", "partner"]
+OrganizationAccessMode = Literal["manage", "read_only"]
 
 
 class CohortBase(BaseModel):
@@ -43,6 +44,7 @@ class CohortBase(BaseModel):
     organization_id: UUID | None = None
     visibility: Visibility = "private"
     management_mode: ManagementMode = "spacepoint"
+    organization_access_mode: OrganizationAccessMode = "manage"
     # Ops-set once per cohort — the master poster template link a team's
     # working copy is duplicated from.
     poster_template_url: str | None = None
@@ -94,6 +96,7 @@ class CohortUpdate(BaseModel):
     organization_id: UUID | None = None
     visibility: Visibility | None = None
     management_mode: ManagementMode | None = None
+    organization_access_mode: OrganizationAccessMode | None = None
     poster_template_url: str | None = None
     checklist_title_override: str | None = None
     keep_course_access_after_completion: bool | None = None

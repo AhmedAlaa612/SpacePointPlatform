@@ -54,35 +54,51 @@ async def _get_deliverable_session(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Session not found")
     if "operations" in user.role_values or "admin" in user.role_values:
         return session
+    cohort = await db.get(Cohort, session.cohort_id)
+    if cohort is not None:
+        # Scoped SpacePoint operations grants stay exempt from partner read-only.
+        from app.services.scoped_access import has_cohort_ops_access
+
+        if await has_cohort_ops_access(db, cohort_id=cohort.id, user=user, cohort=cohort):
+            return session
     assigned = await db.scalar(
         select(SessionInstructor).where(
             SessionInstructor.session_id == session_id, SessionInstructor.user_id == user.id,
         )
     )
     if assigned is not None:
+        if not read_only and cohort is not None:
+            from app.services.org_access import COHORT_READ_ONLY_DETAIL, is_cohort_partner_read_only
+
+            if await is_cohort_partner_read_only(db, cohort, user):
+                raise HTTPException(status.HTTP_403_FORBIDDEN, detail=COHORT_READ_ONLY_DETAIL)
         return session
     if "organization" in user.role_values:
         from app.services.org_access import (
+            COHORT_READ_ONLY_DETAIL,
             can_manage_cohort_delivery,
             can_read_cohort,
             is_cohort_org_manager,
+            is_cohort_partner_read_only,
         )
 
-        cohort = await db.get(Cohort, session.cohort_id)
         if cohort is not None:
             if read_only:
                 if await can_read_cohort(db, cohort, user):
                     return session
-            elif delivery_control:
-                if await is_cohort_org_manager(db, cohort, user):
-                    if not await can_manage_cohort_delivery(db, cohort, user):
-                        raise HTTPException(
-                            status.HTTP_403_FORBIDDEN,
-                            detail="Delivery controls for SpacePoint-managed cohorts are managed by SpacePoint Ops.",
-                        )
+            else:
+                if await is_cohort_partner_read_only(db, cohort, user):
+                    raise HTTPException(status.HTTP_403_FORBIDDEN, detail=COHORT_READ_ONLY_DETAIL)
+                if delivery_control:
+                    if await is_cohort_org_manager(db, cohort, user):
+                        if not await can_manage_cohort_delivery(db, cohort, user):
+                            raise HTTPException(
+                                status.HTTP_403_FORBIDDEN,
+                                detail="Delivery controls for SpacePoint-managed cohorts are managed by SpacePoint Ops.",
+                            )
+                        return session
+                elif await is_cohort_org_manager(db, cohort, user):
                     return session
-            elif await is_cohort_org_manager(db, cohort, user):
-                return session
     raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Session not found")
 
 

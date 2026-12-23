@@ -140,11 +140,13 @@ function SessionDetailView({ cohort, session, isOrgRoute, cohortBaseTo, onChange
   const { isPlatformOps, cohortMode } = useMyAccessGrants()
   const isPartnerUser = isOrgRoute || activeRole === "organization"
   const isOrgObserver = isPartnerUser && activeOrgRole === "observer"
+  const isPartnerReadOnly = isPartnerUser && cohort.organization_access_mode === "read_only"
+  const isCohortReadOnly = isOrgObserver || isPartnerReadOnly
   const isPartnerMode = cohort.management_mode === "partner"
   const isSpacePointManagedForOrg = isPartnerUser && cohort.management_mode === "spacepoint"
   const isOpsGranted = isPlatformOps || cohortMode(cohort.id) === "operations"
-  const canEditSession = isPartnerUser ? !isOrgObserver : isOpsGranted
-  const canManageDelivery = isPartnerUser ? (!isOrgObserver && isPartnerMode) : isOpsGranted
+  const canEditSession = isPartnerUser ? !isCohortReadOnly : isOpsGranted
+  const canManageDelivery = isPartnerUser ? (!isCohortReadOnly && isPartnerMode) : isOpsGranted
   const showFinancialsAndLogistics = !isPartnerUser && isOpsGranted
 
   const [activeTab, setActiveTab] = useState<SessionTab>("setup")
@@ -226,6 +228,11 @@ function SessionDetailView({ cohort, session, isOrgRoute, cohortBaseTo, onChange
         subtitle={`${cohort.name} · ${session.meeting_date}${session.starts_at ? ` · ${session.starts_at.slice(0, 5)}` : ""}`}
         action={
           <div className="flex items-center gap-2 flex-wrap">
+            {isCohortReadOnly && (
+              <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                View only
+              </span>
+            )}
             {!session.completed_at && canManageDelivery && (
               <button
                 onClick={() => setCompleteConfirmOpen(true)}

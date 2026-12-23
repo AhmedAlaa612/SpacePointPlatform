@@ -12,6 +12,7 @@ export interface OrgCohortSummary {
   location_id?: string | null
   location_name?: string | null
   management_mode?: "spacepoint" | "partner"
+  organization_access_mode?: "manage" | "read_only"
   status?: string
   capacity: number | null
   duration_hours?: number | null

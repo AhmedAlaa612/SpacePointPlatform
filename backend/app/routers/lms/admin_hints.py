@@ -47,11 +47,25 @@ def _require_ops_or_admin(user: User):
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Ops or admin privileges required")
 
 
-async def _require_cohort_hint_access(db: AsyncSession, cohort_id: uuid.UUID, user: User) -> None:
+async def _require_cohort_hint_access(
+    db: AsyncSession, cohort_id: uuid.UUID, user: User, *, read_only: bool = False
+) -> None:
     if any(r in user.role_values for r in ("admin", "operations")):
         return
+    if read_only:
+        from app.services.org_access import can_read_cohort
+
+        cohort = await db.get(Cohort, cohort_id)
+        if cohort is not None and await can_read_cohort(db, cohort, user):
+            return
     if await is_cohort_lms_editor(db, cohort_id=cohort_id, user=user):
         return
+    if not read_only:
+        from app.services.org_access import COHORT_READ_ONLY_DETAIL, is_cohort_partner_read_only
+
+        cohort = await db.get(Cohort, cohort_id)
+        if cohort is not None and await is_cohort_partner_read_only(db, cohort, user):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail=COHORT_READ_ONLY_DETAIL)
     raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Ops, admin, or cohort LMS editor privileges required")
 
 
@@ -76,7 +90,7 @@ async def _require_hint_owner_access(
     db: AsyncSession, owner_type: str, owner_id: uuid.UUID, user: User, *, read_only: bool = False
 ) -> None:
     if owner_type == "cohort":
-        await _require_cohort_hint_access(db, owner_id, user)
+        await _require_cohort_hint_access(db, owner_id, user, read_only=read_only)
         return
     if owner_type == "program":
         await _require_program_hint_access(db, owner_id, user, read_only=read_only)

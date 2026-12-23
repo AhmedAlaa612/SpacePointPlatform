@@ -53,6 +53,11 @@ async def checkin(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Session not found")
     if not is_ops_or_admin(current_user):
         cohort = await db.get(Cohort, session.cohort_id)
+        if cohort is not None:
+            from app.services.org_access import COHORT_READ_ONLY_DETAIL, is_cohort_partner_read_only
+
+            if await is_cohort_partner_read_only(db, cohort, current_user):
+                raise HTTPException(status.HTTP_403_FORBIDDEN, detail=COHORT_READ_ONLY_DETAIL)
         is_org_mgr = bool(cohort and await is_cohort_org_manager(db, cohort, current_user))
         if not is_org_mgr:
             assigned = await db.scalar(

@@ -308,6 +308,7 @@ async def lifespan(app: FastAPI):
             await db.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS book_scope VARCHAR(20) NOT NULL DEFAULT 'none';"))
             await db.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS allowed_book_ids JSONB NOT NULL DEFAULT '[]'::jsonb;"))
             await db.execute(text("ALTER TABLE cohorts ADD COLUMN IF NOT EXISTS coordinator_access_mode VARCHAR(16) NOT NULL DEFAULT 'general';"))
+            await db.execute(text("ALTER TABLE cohorts ADD COLUMN IF NOT EXISTS organization_access_mode VARCHAR(16) NOT NULL DEFAULT 'manage';"))
             await db.execute(text("ALTER TABLE lms_book_enrollments ADD COLUMN IF NOT EXISTS book_edition_id UUID REFERENCES lms_book_editions(id) ON DELETE SET NULL;"))
             await db.execute(text("ALTER TABLE lms_program_items ADD COLUMN IF NOT EXISTS book_edition_id UUID REFERENCES lms_book_editions(id) ON DELETE SET NULL;"))
             await db.execute(text("ALTER TABLE lms_program_items ADD COLUMN IF NOT EXISTS book_chapters JSONB;"))

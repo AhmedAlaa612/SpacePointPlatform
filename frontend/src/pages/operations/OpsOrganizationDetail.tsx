@@ -2318,6 +2318,7 @@ function OpsCreateOrgCohortModal({
   const [visibility, setVisibility] = useState<"public" | "private">("private")
   const [coordinatorAccessMode, setCoordinatorAccessMode] = useState<"general" | "assigned">("general")
   const [coordinatorUserIds, setCoordinatorUserIds] = useState<string[]>([])
+  const [organizationAccessMode, setOrganizationAccessMode] = useState<"manage" | "read_only">("manage")
   const [createLocOpen, setCreateLocOpen] = useState(false)
 
   const effectiveProgramId = programId || ownPrograms[0]?.id || spPrograms[0]?.id || ""
@@ -2354,6 +2355,7 @@ function OpsCreateOrgCohortModal({
         visibility,
         organization_id: orgId,
         management_mode: managementMode,
+        organization_access_mode: organizationAccessMode,
         coordinator_access_mode: coordinatorAccessMode,
         coordinator_user_ids: coordinatorAccessMode === "assigned" ? coordinatorUserIds : [],
       }),
@@ -2590,6 +2592,23 @@ function OpsCreateOrgCohortModal({
               </label>
             </div>
 
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-semibold text-muted-foreground">Partner Access</span>
+              <select
+                value={organizationAccessMode}
+                onChange={(e) => setOrganizationAccessMode(e.target.value as "manage" | "read_only")}
+                className="h-9 rounded-[10px] border border-border bg-background px-3 text-sm focus:border-primary focus:outline-none"
+              >
+                <option value="manage">Partner can manage</option>
+                <option value="read_only">Partner view-only (observer mode)</option>
+              </select>
+              <span className="text-[11px] text-muted-foreground">
+                {organizationAccessMode === "read_only"
+                  ? "Partner members can view this cohort, its sessions, roster, and staffing, but cannot edit anything."
+                  : "Partner owners, coordinators, and assigned instructors keep normal editing access."}
+              </span>
+            </label>
+
             <CoordinatorAccessPicker
               organizationId={orgId}
               mode={coordinatorAccessMode}
@@ -2675,6 +2694,11 @@ function OpsOrgCohortCard({
           ) : (
             <span className="text-[11px] font-medium px-2 py-0.5 rounded-full border border-border bg-muted/40 text-muted-foreground">
               All coordinators
+            </span>
+          )}
+          {c.organization_access_mode === "read_only" && (
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+              View-only
             </span>
           )}
         </div>

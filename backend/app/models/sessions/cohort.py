@@ -104,6 +104,13 @@ class Cohort(Base):
     # 'assigned' = only org owner + coordinators explicitly listed in cohort_coordinators
     coordinator_access_mode = Column(String(16), nullable=False, default="general", server_default="general")
 
+    # Per-cohort partner access mode:
+    # 'manage' = partner organization owner/coordinators/instructors keep their
+    #            normal editing privileges on this cohort;
+    # 'read_only' = partner organization members are view-only for this cohort.
+    # SpacePoint Ops/Admin and scoped operations/LMS grants remain exempt.
+    organization_access_mode = Column(String(16), nullable=False, default="manage", server_default="manage")
+
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 

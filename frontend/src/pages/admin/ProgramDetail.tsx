@@ -476,7 +476,7 @@ export default function ProgramDetail() {
                         isPartnerUser={isPartnerUser}
                         canManageCohort={
                           isPartnerUser
-                            ? !isOrgObserver && c.management_mode === "partner"
+                            ? !isOrgObserver && c.organization_access_mode !== "read_only" && c.management_mode === "partner"
                             : isOpsGranted || cohortMode(c.id) === "operations"
                         }
                         onEdit={() => setEditingCohort(c)}
@@ -508,7 +508,7 @@ export default function ProgramDetail() {
                         isPartnerUser={isPartnerUser}
                         canManageCohort={
                           isPartnerUser
-                            ? !isOrgObserver && c.management_mode === "partner"
+                            ? !isOrgObserver && c.organization_access_mode !== "read_only" && c.management_mode === "partner"
                             : isOpsGranted || cohortMode(c.id) === "operations"
                         }
                         onEdit={() => setEditingCohort(c)}
@@ -545,7 +545,7 @@ export default function ProgramDetail() {
                           isPartnerUser={isPartnerUser}
                           canManageCohort={
                             isPartnerUser
-                              ? !isOrgObserver && c.management_mode === "partner"
+                              ? !isOrgObserver && c.organization_access_mode !== "read_only" && c.management_mode === "partner"
                               : isOpsGranted || cohortMode(c.id) === "operations"
                           }
                           onEdit={() => setEditingCohort(c)}

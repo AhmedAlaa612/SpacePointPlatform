@@ -385,6 +385,11 @@ async def _enforce_instructor_item_scope(db: AsyncSession, *, current: User, coh
     cohort's override UNLESS granted LMS editor access for this cohort."""
     if await is_cohort_lms_editor(db, cohort_id=cohort_id, user=current):
         return
+    from app.services.org_access import COHORT_READ_ONLY_DETAIL, is_cohort_partner_read_only
+
+    cohort = await db.get(Cohort, cohort_id)
+    if cohort is not None and await is_cohort_partner_read_only(db, cohort, current):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=COHORT_READ_ONLY_DETAIL)
     restricted = await instructor_cohort_ids(db, user=current)
     if restricted is not None and item_type != "mission_run":
         raise HTTPException(
@@ -496,6 +501,11 @@ async def reorder_cohort_override_items_instructor(
 ):
     await require_cohort_access(db, cohort_id=cohort_id, user=current)
     if not await is_cohort_lms_editor(db, cohort_id=cohort_id, user=current):
+        from app.services.org_access import COHORT_READ_ONLY_DETAIL, is_cohort_partner_read_only
+
+        cohort = await db.get(Cohort, cohort_id)
+        if cohort is not None and await is_cohort_partner_read_only(db, cohort, current):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail=COHORT_READ_ONLY_DETAIL)
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             detail="Only ops or instructors with LMS edit access can reorder checklist items.",

@@ -37,6 +37,7 @@ ORG_ROLES: tuple[str, ...] = ("owner", "coordinator", "instructor", "judge", "ob
 ASSIGNABLE_ORG_ROLES: tuple[str, ...] = ("coordinator", "instructor", "judge", "observer")
 ORG_MANAGER_ROLES: tuple[str, ...] = ("owner", "coordinator")
 OWNER_EXTRA_ORG_ROLES: tuple[str, ...] = ("instructor", "judge", "observer")
+COHORT_READ_ONLY_DETAIL = "This cohort is view-only for your organization."
 _ORG_ROLE_ORDER: dict[str, int] = {r: i for i, r in enumerate(ORG_ROLES)}
 
 
@@ -271,8 +272,10 @@ async def accessible_org_cohort_ids(db: AsyncSession, org, user: User) -> set[uu
     }
 
 
-async def is_cohort_org_manager(db: AsyncSession, cohort: Cohort, user: User) -> bool:
-    """True when `user` is an organization owner/coordinator permitted on `cohort`."""
+async def _is_cohort_org_manager_unrestricted(
+    db: AsyncSession, cohort: Cohort, user: User
+) -> bool:
+    """Raw org owner/coordinator check for `cohort`, ignoring read-only mode."""
     if "organization" not in user.role_values or not is_org_manager(user):
         return False
     from app.services.website_events import resolve_user_organization
@@ -286,6 +289,21 @@ async def is_cohort_org_manager(db: AsyncSession, cohort: Cohort, user: User) ->
     if org.owner_user_id == user.id:
         return True
     return await is_cohort_assigned_to_coordinator(db, cohort, user)
+
+
+async def is_cohort_org_manager(db: AsyncSession, cohort: Cohort, user: User) -> bool:
+    """True when `user` is an organization owner/coordinator permitted on `cohort`.
+
+    On a cohort with `organization_access_mode == 'read_only'`, partner org
+    managers lose write privileges, except for users holding a SpacePoint
+    scoped `operations`/`lms` grant on the cohort (which stays exempt).
+    """
+    if is_cohort_org_read_only(cohort):
+        from app.services.scoped_access import has_cohort_lms_access
+
+        if not await has_cohort_lms_access(db, cohort_id=cohort.id, user=user, cohort=cohort):
+            return False
+    return await _is_cohort_org_manager_unrestricted(db, cohort, user)
 
 
 async def is_program_org_manager(db: AsyncSession, program_id: uuid.UUID, user: User) -> bool:
@@ -352,6 +370,37 @@ def is_partner_managed(cohort: Cohort) -> bool:
 def is_spacepoint_managed(cohort: Cohort) -> bool:
     """True when SpacePoint Ops runs this cohort (standard or Mode B for partner)."""
     return not is_partner_managed(cohort)
+
+
+def is_cohort_org_read_only(cohort: Cohort) -> bool:
+    """True when the cohort's partner organization is restricted to view-only."""
+    return (getattr(cohort, "organization_access_mode", "manage") or "manage") == "read_only"
+
+
+async def is_cohort_partner_read_only(
+    db: AsyncSession, cohort: Cohort, user: User
+) -> bool:
+    """True when `user` is a partner organization member restricted to read-only
+    for this cohort.
+
+    SpacePoint Ops/Admin and users holding a SpacePoint scoped
+    `operations`/`lms` grant on the cohort remain exempt.
+    """
+    if is_ops_or_admin(user):
+        return False
+    if not is_cohort_org_read_only(cohort):
+        return False
+    from app.services.scoped_access import has_cohort_lms_access
+
+    if await has_cohort_lms_access(db, cohort_id=cohort.id, user=user, cohort=cohort):
+        return False
+    from app.services.website_events import resolve_user_organization
+
+    org = await resolve_user_organization(db, user)
+    if org is None:
+        return False
+    org_id = await cohort_organization_id(db, cohort)
+    return org_id is not None and org_id == org.id
 
 
 async def is_cohort_org_member(db: AsyncSession, cohort: Cohort, user: User) -> bool:
@@ -550,6 +599,11 @@ async def require_cohort_manager_or_ops(
     if "organization" in user.role_values and is_org_manager(user):
         if await is_cohort_org_manager(db, cohort, user):
             return cohort
+        if (
+            await _is_cohort_org_manager_unrestricted(db, cohort, user)
+            and await is_cohort_partner_read_only(db, cohort, user)
+        ):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, detail=COHORT_READ_ONLY_DETAIL)
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
     raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Operation not permitted")
 

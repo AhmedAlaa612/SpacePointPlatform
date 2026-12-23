@@ -314,6 +314,11 @@ function CohortRow({ cohort: c, canManage, onEdit, onDelete, deleting }: {
               Partner-Run
             </span>
           )}
+          {c.organization_id && c.organization_access_mode === "read_only" && (
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+              Partner view-only
+            </span>
+          )}
           {c.variation_name && (
             <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
               {c.variation_name}
@@ -450,6 +455,9 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
   const [coordinatorAccessMode, setCoordinatorAccessMode] = useState<"general" | "assigned">(
     cohort?.coordinator_access_mode ?? "general",
   )
+  const [organizationAccessMode, setOrganizationAccessMode] = useState<"manage" | "read_only">(
+    cohort?.organization_access_mode ?? "manage",
+  )
   const [coordinatorUserIds, setCoordinatorUserIds] = useState<string[]>(
     (cohort?.coordinators ?? []).map((c) => c.id),
   )
@@ -558,8 +566,11 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
             ? {
                 coordinator_access_mode: coordinatorAccessMode,
                 coordinator_user_ids: coordinatorAccessMode === "assigned" ? coordinatorUserIds : [],
+                ...(canManageOrgAssignment ? { organization_access_mode: organizationAccessMode } : {}),
               }
-            : {}),
+            : {
+                ...(canManageOrgAssignment ? { organization_access_mode: "manage" as const } : {}),
+              }),
         })
       }
       return createCohortApi({
@@ -583,6 +594,7 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
           ? {
               coordinator_access_mode: coordinatorAccessMode,
               coordinator_user_ids: coordinatorAccessMode === "assigned" ? coordinatorUserIds : [],
+              ...(canManageOrgAssignment ? { organization_access_mode: organizationAccessMode } : {}),
             }
           : {}),
       })
@@ -691,6 +703,23 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
                   {selectedOrgId
                     ? "SpacePoint delivers this cohort on behalf of the assigned organization."
                     : "Assign an organization to let a partner track this cohort while SpacePoint keeps running it."}
+                </p>
+              </Field>
+            )}
+            {(managementMode === "partner" || Boolean(selectedOrgId) || Boolean(effectiveOrgId)) && (
+              <Field label="Partner access">
+                <select
+                  value={organizationAccessMode}
+                  onChange={(e) => setOrganizationAccessMode(e.target.value as "manage" | "read_only")}
+                  className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
+                >
+                  <option value="manage">Partner can manage</option>
+                  <option value="read_only">Partner view-only (observer mode)</option>
+                </select>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {organizationAccessMode === "read_only"
+                    ? "Everyone in the partner organization (including owners, coordinators, and assigned instructors) can view this cohort, its sessions, roster, and staffing, but cannot edit anything."
+                    : "Partner organization owners, coordinators, and assigned instructors keep their normal editing permissions on this cohort."}
                 </p>
               </Field>
             )}
