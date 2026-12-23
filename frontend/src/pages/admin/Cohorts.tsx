@@ -457,8 +457,8 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
 
   const selectedProgram = programs.find((p) => p.id === programId)
   const { data: organizations = [] } = useQuery<Organization[]>({
-    queryKey: ["spine-organizations", "picker"],
-    queryFn: () => listOrganizationsApi(),
+    queryKey: ["spine-organizations", "partner-picker"],
+    queryFn: () => listOrganizationsApi(undefined, true),
     enabled: isEdit && canManageOrgAssignment,
   })
   const effectiveOrgId = organizationId || selectedOrgId || selectedProgram?.organization_id || null

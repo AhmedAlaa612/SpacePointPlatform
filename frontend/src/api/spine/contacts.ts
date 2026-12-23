@@ -33,8 +33,13 @@ export const createContactRelationshipApi = (
   data: { related_contact_id: string; relation: string }
 ) => api.post<ContactRelationshipOut>(`/spine/contacts/${contactId}/relationships`, data).then((r) => r.data)
 
-export const listOrganizationsApi = (q?: string) =>
-  api.get<Organization[]>("/spine/organizations", { params: q ? { q } : undefined }).then((r) => r.data)
+export const listOrganizationsApi = (q?: string, partnerOnly = false) =>
+  api.get<Organization[]>("/spine/organizations", {
+    params: {
+      ...(q ? { q } : {}),
+      ...(partnerOnly ? { partner_only: true } : {}),
+    },
+  }).then((r) => r.data)
 
 export const createOrganizationApi = (data: OrganizationCreate) =>
   api.post<Organization>("/spine/organizations", data).then((r) => r.data)

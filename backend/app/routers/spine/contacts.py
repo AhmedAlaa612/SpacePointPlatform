@@ -428,10 +428,15 @@ async def create_relationship(
 @router.get("/organizations", response_model=list[OrganizationOut])
 async def list_organizations(
     q: str | None = None,
+    partner_only: bool = False,
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_operations),
 ):
     stmt = select(Organization).order_by(Organization.name_latin.asc())
+    if partner_only:
+        # Partner organizations own a portal account (owner_user_id is set);
+        # login-less schools/universities don't count as partners.
+        stmt = stmt.where(Organization.owner_user_id.is_not(None))
     if q:
         pattern = f"%{q.strip()}%"
         stmt = stmt.where(or_(Organization.name_latin.ilike(pattern), Organization.name_arabic.ilike(pattern)))

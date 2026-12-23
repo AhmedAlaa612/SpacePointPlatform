@@ -1012,3 +1012,30 @@ async def test_ops_can_assign_organization_on_spacepoint_cohort_from_edit(db, cl
     await db.refresh(partner_cohort)
     assert partner_cohort.organization_id == w["org"].id
     assert partner_cohort.management_mode == "partner"
+
+
+@pytest.mark.asyncio
+async def test_partner_organizations_picker_lists_only_partner_orgs(db, client):
+    w = await _seed_phase2_world(db)
+    ops_hdrs = _headers(w["ops"])
+
+    school_only = Organization(
+        id=uuid.uuid4(),
+        name_latin="Login-less School Org",
+        org_type="school",
+        owner_user_id=None,
+    )
+    db.add(school_only)
+    await db.commit()
+
+    partner_resp = await client.get("/spine/organizations?partner_only=true", headers=ops_hdrs)
+    assert partner_resp.status_code == 200, partner_resp.text
+    partner_ids = {row["id"] for row in partner_resp.json()}
+    assert str(w["org"].id) in partner_ids
+    assert str(w["other_org"].id) in partner_ids
+    assert str(school_only.id) not in partner_ids
+
+    all_resp = await client.get("/spine/organizations", headers=ops_hdrs)
+    assert all_resp.status_code == 200, all_resp.text
+    all_ids = {row["id"] for row in all_resp.json()}
+    assert str(school_only.id) in all_ids
