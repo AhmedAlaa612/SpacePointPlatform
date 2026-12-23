@@ -3,7 +3,9 @@ import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tansta
 import { Link, useNavigate } from "@tanstack/react-router"
 import { Plus, Pencil, Trash2, Search, X, Layers, Calendar, MapPin, Clock, Users } from "lucide-react"
 import type { Cohort, CohortStatus, CohortVisibility, Program, ProgramVariation } from "@/types/sessions"
+import type { Organization } from "@/types/spine"
 import { getProgramsApi, listProgramVariationsApi } from "@/api/sessions/programs"
+import { listOrganizationsApi } from "@/api/spine/contacts"
 import { getLocationsApi, getWarehousesApi, getCitiesApi, createLocationApi } from "@/api/inventory"
 import {
   getCohortsPagedApi, createCohortApi, updateCohortApi, deleteCohortApi,
@@ -412,11 +414,18 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
   const queryClient = useQueryClient()
   const { hasRole } = useAuth()
   const isEdit = !!cohort
+  const canManageOrgAssignment = hasRole("operations") || hasRole("admin")
   const [programId, setProgramId] = useState(cohort?.program_id ?? initialProgramId ?? "")
   const [managementMode, setManagementMode] = useState<"spacepoint" | "partner">(
     cohort?.management_mode ?? defaultManagementMode ?? "spacepoint",
   )
-  const hideWarehouse = (cohort?.management_mode ?? managementMode) === "partner"
+  const hideWarehouse = managementMode === "partner"
+  const [selectedOrgId, setSelectedOrgId] = useState(
+    cohort?.organization_id
+      ?? organizationId
+      ?? programs.find((p) => p.id === (cohort?.program_id ?? initialProgramId))?.organization_id
+      ?? "",
+  )
   const [name, setName] = useState(cohort?.name ?? "")
   const [startsOn, setStartsOn] = useState(cohort?.starts_on ?? "")
   const [endsOn, setEndsOn] = useState(cohort?.ends_on ?? "")
@@ -447,7 +456,12 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
   const [error, setError] = useState("")
 
   const selectedProgram = programs.find((p) => p.id === programId)
-  const effectiveOrgId = organizationId || cohort?.organization_id || selectedProgram?.organization_id || null
+  const { data: organizations = [] } = useQuery<Organization[]>({
+    queryKey: ["spine-organizations", "picker"],
+    queryFn: () => listOrganizationsApi(),
+    enabled: isEdit && canManageOrgAssignment,
+  })
+  const effectiveOrgId = organizationId || selectedOrgId || selectedProgram?.organization_id || null
   const { data: variations = [] } = useQuery<ProgramVariation[]>({
     queryKey: ["program-variations-modal", programId, isEdit],
     queryFn: () => listProgramVariationsApi(programId, !isEdit),
@@ -528,7 +542,7 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
           starts_on: startsOn || null,
           ends_on: endsOn || null,
           location_id: locationId || null,
-          warehouse_id: hideWarehouse ? undefined : (warehouseId || null),
+          warehouse_id: managementMode === "partner" ? null : (warehouseId || null),
           capacity: capacity.trim() ? Number(capacity) : null,
           duration_hours: durationHours.trim() ? Number(durationHours) : null,
           visibility,
@@ -537,6 +551,9 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
           poster_template_url: posterTemplateUrl.trim() || null,
           keep_course_access_after_completion: keepCourseAccessAfterCompletion,
           variation_id: effectiveVariationId && !isBlankChoice ? effectiveVariationId : null,
+          ...(canManageOrgAssignment && cohort?.management_mode !== "partner"
+            ? { organization_id: selectedOrgId || null }
+            : {}),
           ...(effectiveOrgId
             ? {
                 coordinator_access_mode: coordinatorAccessMode,
@@ -625,6 +642,60 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
             className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors"
           />
         </Field>
+        {isEdit && canManageOrgAssignment && (
+          <div className="flex flex-col gap-3 p-3 rounded-xl border border-border bg-muted/20">
+            <Field label="Delivery mode">
+              <p className="text-sm font-medium text-foreground">
+                {managementMode === "partner" ? "Partner-run" : "Delivered by SpacePoint"}
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {managementMode === "partner"
+                  ? "The assigned organization staffs its own team and handles delivery."
+                  : "SpacePoint staffs instructors, equipment, and payouts. The partner can still track students and progress."}
+                {" "}Delivery mode is chosen when the cohort is created and can't be changed here.
+              </p>
+            </Field>
+            {managementMode === "partner" ? (
+              <Field label="Partner organization">
+                <p className="text-sm text-foreground">
+                  {cohort?.organization_name
+                    || organizations.find((o) => o.id === selectedOrgId)?.name_latin
+                    || "—"}
+                </p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  The partner organization is chosen when a Partner-run cohort is created.
+                </p>
+              </Field>
+            ) : (
+              <Field label="Assigned organization">
+                <select
+                  value={selectedOrgId}
+                  onChange={(e) => {
+                    setSelectedOrgId(e.target.value)
+                    setCoordinatorAccessMode("general")
+                    setCoordinatorUserIds([])
+                  }}
+                  className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
+                >
+                  <option value="">— None (not assigned to an organization) —</option>
+                  {selectedOrgId && !organizations.some((o) => o.id === selectedOrgId) && (
+                    <option value={selectedOrgId}>
+                      {cohort?.organization_name || "Current organization"}
+                    </option>
+                  )}
+                  {organizations.map((o) => (
+                    <option key={o.id} value={o.id}>{o.name_latin}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {selectedOrgId
+                    ? "SpacePoint delivers this cohort on behalf of the assigned organization."
+                    : "Assign an organization to let a partner track this cohort while SpacePoint keeps running it."}
+                </p>
+              </Field>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Starts on">
             <input

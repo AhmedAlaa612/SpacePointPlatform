@@ -890,3 +890,125 @@ async def test_group_d_ops_manage_org_and_modes_directly(db, client):
     assert len(a_openings) == 1 and a_openings[0].amount_aed is None
     a_gates = (await db.execute(select(AssessmentCohortAssignment).where(AssessmentCohortAssignment.cohort_id == mode_a_id))).scalars().all()
     assert len(a_gates) == 0
+
+@pytest.mark.asyncio
+async def test_ops_can_assign_organization_on_spacepoint_cohort_from_edit(db, client):
+    w = await _seed_phase2_world(db)
+    ops_hdrs = _headers(w["ops"])
+    owner_hdrs = _headers(w["org_owner"])
+
+    # SpacePoint-managed cohort with no organization yet, pulling from a warehouse.
+    cohort = Cohort(
+        id=uuid.uuid4(),
+        program_id=w["sp_prog_1"].id,
+        name="Unassigned Ops Cohort",
+        status="planned",
+        organization_id=None,
+        management_mode="spacepoint",
+        warehouse_id=w["warehouse"].id,
+    )
+    db.add(cohort)
+    await db.commit()
+
+    # 1. Assign to an organization while staying SpacePoint-managed (Mode B).
+    resp = await client.patch(
+        f"/sessions/cohorts/{cohort.id}",
+        headers=ops_hdrs,
+        json={"organization_id": str(w["org"].id)},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["organization_id"] == str(w["org"].id)
+    assert body["organization_name"] == w["org"].name_latin
+    assert body["management_mode"] == "spacepoint"
+    assert body["warehouse_id"] == str(w["warehouse"].id)
+
+    # 2. Delivery mode is immutable after creation: SpacePoint -> Partner is rejected.
+    resp = await client.patch(
+        f"/sessions/cohorts/{cohort.id}",
+        headers=ops_hdrs,
+        json={"management_mode": "partner"},
+    )
+    assert resp.status_code == 400, resp.text
+    assert "can't be changed later" in resp.text
+    await db.refresh(cohort)
+    assert cohort.management_mode == "spacepoint"
+
+    # Sending the unchanged mode alongside other edits is still fine.
+    resp = await client.patch(
+        f"/sessions/cohorts/{cohort.id}",
+        headers=ops_hdrs,
+        json={"management_mode": "spacepoint", "notes": "Still SpacePoint-run"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["management_mode"] == "spacepoint"
+
+    # 3. Organization owner cannot change delivery mode or org assignment.
+    resp = await client.patch(
+        f"/sessions/cohorts/{cohort.id}",
+        headers=owner_hdrs,
+        json={"management_mode": "partner"},
+    )
+    assert resp.status_code == 403
+    resp = await client.patch(
+        f"/sessions/cohorts/{cohort.id}",
+        headers=owner_hdrs,
+        json={"organization_id": str(w["other_org"].id)},
+    )
+    assert resp.status_code == 403
+
+    # 4. Unknown organization is a 404.
+    resp = await client.patch(
+        f"/sessions/cohorts/{cohort.id}",
+        headers=ops_hdrs,
+        json={"organization_id": str(uuid.uuid4())},
+    )
+    assert resp.status_code == 404
+
+    # 5. SpacePoint-managed cohort's org can be reassigned or cleared.
+    resp = await client.patch(
+        f"/sessions/cohorts/{cohort.id}",
+        headers=ops_hdrs,
+        json={"organization_id": str(w["other_org"].id)},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["organization_id"] == str(w["other_org"].id)
+    assert resp.json()["management_mode"] == "spacepoint"
+
+    resp = await client.patch(
+        f"/sessions/cohorts/{cohort.id}",
+        headers=ops_hdrs,
+        json={"organization_id": None},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["organization_id"] is None
+    assert body["management_mode"] == "spacepoint"
+    assert body["warehouse_id"] == str(w["warehouse"].id)
+
+    # 6. A Partner-run cohort keeps its organization and mode from creation.
+    partner_cohort = Cohort(
+        id=uuid.uuid4(),
+        program_id=w["sp_prog_1"].id,
+        name="Partner Run Cohort",
+        status="planned",
+        organization_id=w["org"].id,
+        management_mode="partner",
+    )
+    db.add(partner_cohort)
+    await db.commit()
+
+    for payload in (
+        {"organization_id": str(w["other_org"].id)},
+        {"organization_id": None},
+        {"management_mode": "spacepoint"},
+    ):
+        resp = await client.patch(
+            f"/sessions/cohorts/{partner_cohort.id}",
+            headers=ops_hdrs,
+            json=payload,
+        )
+        assert resp.status_code == 400, resp.text
+    await db.refresh(partner_cohort)
+    assert partner_cohort.organization_id == w["org"].id
+    assert partner_cohort.management_mode == "partner"

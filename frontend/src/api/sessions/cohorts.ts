@@ -75,6 +75,8 @@ export const updateCohortApi = (
     warehouse_id: string | null
     capacity: number | null
     duration_hours: number | null
+    organization_id: string | null
+    management_mode: "spacepoint" | "partner"
     status: CohortStatus
     visibility: CohortVisibility
     notes: string | null

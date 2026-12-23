@@ -56,7 +56,7 @@ from app.models.inventory.location import Location
 from app.models.inventory.warehouse import Warehouse
 from app.models.sessions.attendance import AttendanceRecord
 from app.models.sessions.checklist import DeliveryChecklistItem
-from app.models.sessions.cohort import Cohort
+from app.models.sessions.cohort import Cohort, CohortCoordinator
 from app.models.sessions.cohort_opening import CohortOpening
 from app.models.sessions.material import Material
 from app.models.sessions.instructor_interest import InstructorInterest
@@ -724,6 +724,31 @@ async def update_cohort(
     if changes.get("warehouse_id") and await db.get(Warehouse, changes["warehouse_id"]) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Warehouse not found")
 
+    if "management_mode" in changes and changes["management_mode"] is None:
+        changes.pop("management_mode")
+    current_mode = cohort.management_mode or "spacepoint"
+    if "management_mode" in changes and changes["management_mode"] != current_mode:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail="Delivery mode is set when a cohort is created and can't be changed later.",
+        )
+    old_org_id = cohort.organization_id
+    org_changed = "organization_id" in changes and changes["organization_id"] != old_org_id
+    if "organization_id" in changes and changes["organization_id"] is not None:
+        if await db.get(Organization, changes["organization_id"]) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Organization not found")
+    if current_mode == "partner" and org_changed:
+        if changes.get("organization_id") is None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail="Partner-run cohorts must be assigned to an organization.",
+            )
+        if old_org_id is not None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail="The partner organization is set when a Partner-run cohort is created and can't be changed later.",
+            )
+
     was_planned = cohort.status == "planned"
     old_keep_access = cohort.keep_course_access_after_completion
     coord_mode = changes.pop("coordinator_access_mode", None)
@@ -732,6 +757,17 @@ async def update_cohort(
         if field == "keep_course_access_after_completion" and value is None:
             continue
         setattr(cohort, field, value)
+
+    # Partner-run cohorts don't pull kits from a SpacePoint warehouse — same
+    # rule create_cohort applies (`if data["management_mode"] == "partner"`).
+    if cohort.management_mode == "partner":
+        cohort.warehouse_id = None
+
+    if org_changed:
+        # Coordinators are members of the previous organization; drop stale
+        # assignments when the cohort moves to another org (or no org).
+        await db.execute(sa_delete(CohortCoordinator).where(CohortCoordinator.cohort_id == cohort.id))
+        cohort.coordinator_access_mode = "general"
 
     if coord_mode is not None or coord_ids is not None:
         eff_org_id = await cohort_organization_id(db, cohort)
