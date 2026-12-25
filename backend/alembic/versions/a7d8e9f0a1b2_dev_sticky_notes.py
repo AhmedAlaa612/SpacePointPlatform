@@ -1,7 +1,7 @@
 """add dev_sticky_notes table
 
 Revision ID: a7d8e9f0a1b2
-Revises: z6c7d8e9f0a1
+Revises: 01a2b3c4d5e9
 Create Date: 2026-12-26 00:12:00.000000
 """
 
@@ -10,7 +10,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "a7d8e9f0a1b2"
-down_revision = "z6c7d8e9f0a1"
+down_revision = "01a2b3c4d5e9"
 branch_labels = None
 depends_on = None
 
