@@ -985,8 +985,8 @@ async def update_me(
                 contact.country = current_user.country
     if data.linkedin_url is not None:
         current_user.linkedin_url = data.linkedin_url or None
-    if data.mascot_id is not None:
-        current_user.mascot_id = data.mascot_id.strip() or None
+    if "mascot_id" in data.model_fields_set:
+        current_user.mascot_id = (data.mascot_id.strip() or None) if data.mascot_id else None
     if data.city_id is not None:
         current_user.city_id = data.city_id
         if current_user.contact_id:

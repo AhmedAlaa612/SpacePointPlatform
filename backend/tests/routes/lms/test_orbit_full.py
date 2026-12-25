@@ -468,13 +468,20 @@ async def test_orbit_regressions_validation_choice_labels_and_zero_cohort_org(cl
     assert res_zero_stu.status_code == 200
     assert str(invited_stu.id) in {r["user_id"] for r in res_zero_stu.json()["items"]}
 
-    # 6. UpdateMeRequest validates mascot_id & clears empty string to None
+    # 6. UpdateMeRequest validates mascot_id & clears empty string to None via PATCH /auth/me
     from pydantic import ValidationError
     from app.schemas.auth import UpdateMeRequest
     assert UpdateMeRequest(mascot_id="").mascot_id is None
     assert UpdateMeRequest(mascot_id="  emirati-astronaut  ").mascot_id == "emirati-astronaut"
     with pytest.raises(ValidationError):
         UpdateMeRequest(mascot_id="invalid-mascot-slug")
+    student_headers = {"Authorization": f"Bearer {create_access_token(student.id, 'student')}"}
+    set_res = await client.patch("/auth/me", headers=student_headers, json={"mascot_id": "emirati-astronaut"})
+    assert set_res.status_code == 200
+    assert set_res.json()["mascot_id"] == "emirati-astronaut"
+    clear_res = await client.patch("/auth/me", headers=student_headers, json={"mascot_id": ""})
+    assert clear_res.status_code == 200
+    assert clear_res.json()["mascot_id"] is None
 
     # 7. join_run truncates >64-char full_name cleanly
     from app.models.games.game import Game
