@@ -140,11 +140,11 @@ function StickyNoteCard({
         className="sp-sticky-note-textarea"
         style={{
           color: palette.ink,
-          fontFamily: '"Just Another Hand", cursive',
+          fontFamily: '"Patrick Hand", cursive',
           fontStyle: "normal",
-          fontSize: "26px",
-          lineHeight: 1.08,
-          letterSpacing: "0.01em",
+          fontSize: "20px",
+          lineHeight: 1.18,
+          letterSpacing: "0.015em",
           background: "transparent",
           border: 0,
           outline: "none",
