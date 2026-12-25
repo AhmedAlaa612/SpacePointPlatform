@@ -772,11 +772,12 @@ body:not(:has(.sp-legacy-lms)) textarea:not(.sp-sticky-note-textarea):focus {
   outline: none !important;
   resize: none;
   overflow-y: auto;
-  font-family: "Patrick Hand", cursive !important;
+  font-family: "Caveat", cursive !important;
+  font-weight: 600 !important;
   font-style: normal !important;
-  font-size: 20px !important;
-  line-height: 1.18 !important;
-  letter-spacing: 0.015em !important;
+  font-size: 26px !important;
+  line-height: 1.08 !important;
+  letter-spacing: 0.01em !important;
   scrollbar-width: auto !important;
   scrollbar-color: auto !important;
   color-scheme: dark;
