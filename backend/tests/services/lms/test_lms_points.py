@@ -92,23 +92,25 @@ async def test_award_points_zero_or_negative_is_a_noop(db):
 # ── award_quiz_points: the quiz-specific rule ───────────────────────────────
 
 @pytest.mark.asyncio
-async def test_award_quiz_points_full_amount_with_no_hints(db):
+async def test_award_quiz_points_is_a_noop_under_2026_12_rules(db):
     student = await _user(db)
     item_id = uuid.uuid4()
+    assert QUIZ_PASS_POINTS == 0
+    assert QUIZ_PASS_POINTS_WITH_HINTS == 0
     event = await award_quiz_points(
         db, user_id=student.id, item_id=item_id, first_score=100, hints_used_at_first_submit=0, pass_threshold=70,
     )
-    assert event.points == QUIZ_PASS_POINTS
+    assert event is None
 
 
 @pytest.mark.asyncio
-async def test_award_quiz_points_reduced_amount_when_hints_were_used(db):
+async def test_award_quiz_points_noop_when_hints_were_used(db):
     student = await _user(db)
     item_id = uuid.uuid4()
     event = await award_quiz_points(
         db, user_id=student.id, item_id=item_id, first_score=100, hints_used_at_first_submit=3, pass_threshold=70,
     )
-    assert event.points == QUIZ_PASS_POINTS_WITH_HINTS
+    assert event is None
 
 
 @pytest.mark.asyncio
@@ -122,13 +124,13 @@ async def test_award_quiz_points_nothing_for_a_failed_first_attempt(db):
 
 
 @pytest.mark.asyncio
-async def test_award_quiz_points_threshold_zero_always_passes(db):
+async def test_award_quiz_points_threshold_zero_is_also_a_noop(db):
     student = await _user(db)
     item_id = uuid.uuid4()
     event = await award_quiz_points(
         db, user_id=student.id, item_id=item_id, first_score=0, hints_used_at_first_submit=0, pass_threshold=0,
     )
-    assert event.points == QUIZ_PASS_POINTS
+    assert event is None
 
 
 # ── submit_quiz end-to-end: first-attempt-only, the actual oracle fix ──────

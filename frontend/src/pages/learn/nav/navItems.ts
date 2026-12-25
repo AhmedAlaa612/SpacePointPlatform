@@ -6,6 +6,7 @@ import {
   GitMerge,
   GraduationCap,
   Home,
+  Orbit,
   Rocket,
   Search,
   Target,
@@ -26,6 +27,7 @@ export const NAV_ITEMS: {
 }[] = [
   { key: "home", label: "Home", to: "/learn/home", icon: Home },
   { key: "my-courses", label: "My Learning", to: "/learn/my-courses", icon: GraduationCap },
+  { key: "orbit", label: "Orbit", to: "/learn/orbit", icon: Orbit },
   { key: "books", label: "Books", to: "/learn/books", icon: BookOpen },
   { key: "checklists", label: "Programs", to: "/learn/checklists", icon: ClipboardCheck },
   { key: "missions", label: "Missions", to: "/learn/missions", icon: Target },

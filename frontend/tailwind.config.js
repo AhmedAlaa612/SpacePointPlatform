@@ -9,6 +9,18 @@ export default {
         heliotrope: "#a880ff",
         affair: "#643f83",
         snuff: "#d6c7e1",
+        // unified SpacePoint semantic surface tokens
+        sp: {
+          canvas: "var(--sp-canvas)",
+          surface: "var(--sp-surface)",
+          high: "var(--sp-surface-high)",
+          ink: "var(--sp-ink)",
+          muted: "var(--sp-ink-muted)",
+          cta: "var(--sp-cta)",
+          "cta-fg": "var(--sp-cta-fg)",
+          accent: "var(--sp-accent)",
+          control: "var(--sp-control-border)",
+        },
         // instructors "space" theme palette (dark theme source values)
         space: {
           900: "#05030A",
@@ -52,6 +64,7 @@ export default {
         display: ["Outfit", "Inter Variable", "Inter", "ui-sans-serif", "system-ui", "sans-serif"],
       },
       borderRadius: {
+        sp: "var(--sp-radius, 10px)",
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",

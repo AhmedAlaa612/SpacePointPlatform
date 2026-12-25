@@ -4,8 +4,7 @@ import { useParams } from "@tanstack/react-router"
 import { CheckCircle2, ChevronLeft, Download, Eye, EyeOff, RotateCcw, Square, Timer, Trophy, Users, X } from "lucide-react"
 import {
   endRunApi, getCurrentQuestionApi, getLeaderboardApi, getRosterApi, getRunApi,
-  kickParticipantApi, nextQuestionApi, revealAllNamesApi, revealParticipantNameApi,
-  revealRunApi, restartRunApi, startRunApi,
+  kickParticipantApi, nextQuestionApi, revealRunApi, restartRunApi, startRunApi,
   type LeaderboardEntry, type QuestionResult, type RosterEntry,
 } from "@/api/games_live"
 import { useGameRunSocket } from "@/hooks/useGameRunSocket"
@@ -80,33 +79,6 @@ function Countdown({ seconds, keyProp, onExpire }: { seconds: number; keyProp: s
   )
 }
 
-function RevealNamePopover({ runId, participantId, nickname }: { runId: string; participantId: string; nickname: string }) {
-  const [name, setName] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
-
-  const reveal = async () => {
-    if (name) { setName(null); return }
-    setLoading(true)
-    try {
-      const res = await revealParticipantNameApi(runId, participantId)
-      setName(res.real_name)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <button
-      onClick={reveal}
-      className="text-sm text-foreground hover:underline text-left"
-      title="Click to reveal real name (staff only)"
-    >
-      {name ?? nickname}
-      {loading && "…"}
-    </button>
-  )
-}
-
 function csvEscape(value: string): string {
   return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
 }
@@ -122,48 +94,16 @@ function downloadCsv(filename: string, rows: string[][]) {
 }
 
 /** The instructor's projected final screen (Live Games Phase 2C, 8-8b,
- * Frame 06) — built from the real final leaderboard, not mock data. The
- * global "Reveal names" toggle is distinct from the live per-row popover
- * (8-7): one flips every row at once for the class to see on the
- * projector. */
+ * Frame 06) — built from the real final leaderboard, not mock data. */
 function FinalPodium({ runId }: { runId: string }) {
-  const [namesRevealed, setNamesRevealed] = useState(false)
-  const [names, setNames] = useState<Record<string, string>>({})
-
   const { data: board = [] } = useQuery<LeaderboardEntry[]>({
     queryKey: ["game-run-final-leaderboard", runId], queryFn: () => getLeaderboardApi(runId),
   })
 
-  const revealAll = useMutation({
-    mutationFn: () => revealAllNamesApi(runId),
-    onSuccess: (rows) => {
-      setNames(Object.fromEntries(rows.map((r) => [r.participant_id, r.real_name])))
-      setNamesRevealed(true)
-    },
-  })
-
-  /** The exported file is a staff record, not the projector.
-   *
-   * This used to write the real-name column only if "Reveal names" happened
-   * to be toggled on, and blank it again the moment it was toggled off — so
-   * whether the export was usable depended on the state of an unrelated
-   * display control. The reveal toggle exists to protect nicknames *on the
-   * screen the class is looking at*; the file an instructor downloads to
-   * their own machine has no audience to protect it from, and a results
-   * export that can't tell you who scored what is not a results export.
-   */
-  const exportResults = async () => {
-    let resolved = names
-    if (Object.keys(resolved).length === 0) {
-      const rows = await revealAllNamesApi(runId)
-      resolved = Object.fromEntries(rows.map((r) => [r.participant_id, r.real_name]))
-      setNames(resolved)
-    }
+  const exportResults = () => {
     downloadCsv(`live-quiz-results-${runId}.csv`, [
-      ["Rank", "Nickname", "Real name", "Score"],
-      ...board.map((row, i) => [
-        String(i + 1), row.nickname, resolved[row.participant_id] ?? "", String(row.score),
-      ]),
+      ["Rank", "Name", "Score"],
+      ...board.map((row, i) => [String(i + 1), row.nickname, String(row.score)]),
     ])
   }
 
@@ -173,21 +113,14 @@ function FinalPodium({ runId }: { runId: string }) {
         <p className="text-sm font-semibold text-foreground">Final standings</p>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => namesRevealed ? setNamesRevealed(false) : revealAll.mutate()}
-            disabled={revealAll.isPending}
-            className="h-8 px-3 border border-border rounded-lg text-xs font-medium text-foreground hover:bg-muted transition-colors flex items-center gap-1.5 disabled:opacity-50"
-          >
-            {namesRevealed ? <EyeOff size={12} /> : <Eye size={12} />} {namesRevealed ? "Hide names" : "Reveal names"}
-          </button>
-          <button
-            onClick={() => void exportResults()}
+            onClick={exportResults}
             className="h-8 px-3 border border-border rounded-lg text-xs font-medium text-foreground hover:bg-muted transition-colors flex items-center gap-1.5"
           >
             <Download size={12} /> Export results
           </button>
         </div>
       </div>
-      <PodiumBoard entries={board} revealedNames={namesRevealed ? names : undefined} />
+      <PodiumBoard entries={board} />
     </div>
   )
 }
@@ -564,7 +497,7 @@ export default function GameLiveConsole() {
                   <div key={row.participant_id} className="flex items-center gap-3 py-1.5">
                     <span className="w-5 text-xs font-bold text-muted-foreground">{i + 1}</span>
                     <AvatarBadge avatar={row.avatar} nickname={row.nickname} size={32} />
-                    <RevealNamePopover runId={runId} participantId={row.participant_id} nickname={row.nickname} />
+                    <span className="text-sm text-foreground">{row.nickname}</span>
                     <span className="ml-auto text-sm font-semibold text-foreground">{row.score}</span>
                   </div>
                 ))}

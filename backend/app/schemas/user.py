@@ -62,7 +62,6 @@ class UserUpdate(BaseModel):
     author_scope_all: bool | None = None
     phone: str | None = None
     birthdate: date | None = None
-    nickname: str | None = None
     avatar: str | None = None
     status: str | None = None
     organization_id: UUID | None = None
@@ -117,8 +116,7 @@ class UserOut(UserReadBase):
     linkedin_url: str | None = None
     invite_code: str | None = None
     created_at: datetime | None = None
-    # Live-games identity (students only).
-    nickname: str | None = None
+    # Live-games default avatar (students only).
     avatar: str | None = None
     # The code this person typed at signup — the column the students table
     # groups by, and the answer to "which cohort did this account come from".

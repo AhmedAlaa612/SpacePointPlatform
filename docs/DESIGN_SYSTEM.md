@@ -36,10 +36,10 @@ The palette is strictly **Purple, Black, White, and Grayscale**, with **Rose** (
 
 | Role | Light (`:root`) | Dark (`.dark`) | Tailwind Class |
 |---|---|---|---|
-| **Canvas Background** | `#F9F7FC` (`258 40% 98%`) | `#05030A` (`space-900`) | `bg-background` / `text-foreground` |
-| **Card / Surface** | `#FFFFFF` | `#1A0F26` (`space-800`) | `bg-card` / `text-card-foreground` |
-| **Secondary / Muted** | `#F1EEF7` (`258 40% 95%`) | `#261934` (`269 35% 15%`) | `bg-secondary` / `bg-muted` / `text-muted-foreground` |
-| **Borders & Inputs** | `#E4DFF0` (`258 35% 90%`) | `#2E203C` (`268 30% 18%`) | `border-border` / `border-input` |
+| **Canvas Background** | `#EDEAE6` (`34.3 16.3% 91.6%`) | `#05030A` (`space-900`) | `bg-background` / `bg-sp-canvas` / `text-foreground` |
+| **Card / Surface** | `#F6F4F0` (`36 20% 95.3%`) | `#1A0F26` (`space-800`) | `bg-card` / `bg-sp-surface` / `text-card-foreground` |
+| **Secondary / Surface High** | `#EAE6DF` | `#231134` (`sp-high`) | `bg-secondary` / `bg-sp-high` / `text-muted-foreground` |
+| **Borders & Controls** | `#D7D2CB` (`2px` control border) | `#4A3A60` / `#2E203C` (`border-border`) | `border-border` / `border-sp-control` / `border-input` |
 | **Alert — Rose** | `#E11D48` / `#BE123C` / `#FFE4E6` | `bg-destructive` / `text-rose-500` | Critical alerts, errors, destructive/cancel actions |
 | **Alert — Green** | `#16A34A` / `#15803D` / `#DCFCE7` | `text-green-600` / `bg-green-500/15` | Success badges, active/live/completed indicators |
 

@@ -27,7 +27,6 @@ from app.services.documents.id_card import ensure_card_number
 from app.services.email import send_email
 from app.services.lms.invite_grants import redeem_invite_code
 from app.services.lms.ops_integration import build_set_password_link
-from app.services.nicknames import assign_nickname
 from app.services.spine.identity import resolve_or_create_contact
 
 logger = logging.getLogger("booth")
@@ -223,7 +222,6 @@ async def process_booth_capture(
             db.add(new_user)
             await db.flush()
 
-            await assign_nickname(db, new_user)
             await ensure_card_number(db, new_user)
 
             if event.invitation_code:

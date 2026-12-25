@@ -602,6 +602,8 @@ async def lock_team_checkpoint(
     progress.penalty_points = norm_penalty
     progress.penalty_notes = clean_notes[:255] if clean_notes else None
     await db.flush()
+    from app.services.lms.points import award_program_item_target
+    await award_program_item_target(db, item=target, target=progress)
     return team
 
 

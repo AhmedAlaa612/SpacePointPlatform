@@ -113,11 +113,9 @@ class User(Base):
         server_default=text("'{}'"),
     )
 
-    # Live Games (Phase 2C, 8-1). Students-only public identity: auto-
-    # generated at account creation (services/nicknames.py), never a real
-    # name — the platform's leaderboards and live games show this, never
-    # full_name. NULL for every non-student account. Unique so two students
-    # are never confusable on a shared leaderboard.
+    # Retired (nicknames): legacy columns kept for existing rows only.
+    # Leaderboards and live games now use full_name; nothing assigns, reads,
+    # or edits these anymore. Safe to drop in a future migration.
     nickname = Column(String(64), unique=True, nullable=True)
     nickname_rerolled_at = Column(DateTime(timezone=True), nullable=True)
     # The student's default game avatar (a key from
@@ -126,6 +124,8 @@ class User(Base):
     # or the student themselves outside a lobby — to actually set. A run still
     # carries its own snapshot; this is what it defaults from.
     avatar = Column(String(64), nullable=True)
+    # Selected interactive Emirati mascot id (frontend/public/mascots/), separate from gender.
+    mascot_id = Column(String(64), nullable=True)
 
     @validates("email")
     def _normalize_email(self, key: str, value: str | None) -> str | None:

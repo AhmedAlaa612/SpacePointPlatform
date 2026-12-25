@@ -47,7 +47,7 @@ from app.models.lms.program import (
 )
 from app.services.lms.invite_grants import redeem_invite_code
 from app.models.competitions.judging import CompetitionScore
-from app.models.missions.mission import Mission, MissionAttempt, MissionVariant
+from app.models.missions.mission import Mission, MissionAttempt
 from app.models.user import User
 from app.schemas.curriculum import PrerequisiteItemOut
 from app.schemas.lms import (
@@ -112,6 +112,7 @@ from app.services.curriculum import is_unlocked, prerequisite_status
 from app.services.lms.certificates import award_for_course_completion
 from app.services.lms.dashboard import my_courses_dashboard, recent_activity
 from app.services.lms.leaderboard import leaderboard
+from app.services.lms.points import MISSION_COMPLETION_POINTS, award_program_item_target
 from app.services.lms.my_programs import my_programs
 from app.models.missions.design import Design
 from app.models.missions.mission import MissionAttempt
@@ -735,7 +736,9 @@ async def my_programs_route(
 async def my_program_assignments(
     db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user),
 ):
-    return await list_student_assignments(db, user_id=current.id)
+    rows = await list_student_assignments(db, user_id=current.id)
+    await db.commit()
+    return rows
 
 
 @router.get("/programs/{assignment_id}", response_model=LmsProgramChecklistOut)
@@ -745,6 +748,7 @@ async def program_checklist(
     checklist = await get_student_checklist(db, assignment_id=assignment_id, user_id=current.id)
     if checklist is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Program assignment not found")
+    await db.commit()
     return checklist
 
 
@@ -911,6 +915,8 @@ async def complete_program_item(
     if isinstance(target, LmsProgramTeamItemProgress):
         target.updated_by_user_id = current.id
     target.updated_at = datetime.now(timezone.utc)
+    if target.status == "done":
+        await award_program_item_target(db, item=item, target=target, assignment_user_id=current.id)
     await db.commit()
     await db.refresh(target)
     return await _checklist_item_out(db, item=item, target=target)
@@ -1106,6 +1112,8 @@ async def submit_program_item(
             design.poster_url = body.url
             design.updated_at = datetime.now(timezone.utc)
 
+    if target.status == "done":
+        await award_program_item_target(db, item=item, target=target, assignment_user_id=current.id)
     await db.commit()
     await db.refresh(target)
     return await _checklist_item_out(db, item=item, target=target)
@@ -1173,6 +1181,8 @@ async def set_team_name(
     target.updated_by_user_id = current.id
     target.updated_at = datetime.now(timezone.utc)
 
+    if target.status == "done":
+        await award_program_item_target(db, item=item, target=target, assignment_user_id=current.id)
     await db.commit()
     await db.refresh(target)
     return await _checklist_item_out(db, item=item, target=target)
@@ -1245,6 +1255,8 @@ async def set_mission_summary(
     target.updated_by_user_id = current.id
     target.updated_at = datetime.now(timezone.utc)
 
+    if target.status == "done":
+        await award_program_item_target(db, item=item, target=target, assignment_user_id=current.id)
     await db.commit()
     await db.refresh(target)
     return await _checklist_item_out(db, item=item, target=target)
@@ -1277,6 +1289,7 @@ async def _formation_checklist_out(db: AsyncSession, *, assignment_id: uuid.UUID
     checklist = await get_student_checklist(db, assignment_id=assignment_id, user_id=user_id)
     if checklist is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Program assignment not found")
+    await db.commit()
     return checklist
 
 
@@ -1383,6 +1396,7 @@ async def final_submit_program(
     checklist = await get_student_checklist(db, assignment_id=assignment_id, user_id=current.id)
     if checklist is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Program assignment not found")
+    await db.commit()
     return checklist
 
 
@@ -1431,6 +1445,7 @@ async def lock_checkpoint_item(
     target.updated_at = datetime.now(timezone.utc)
     target.penalty_points = None
     target.penalty_notes = None
+    await award_program_item_target(db, item=item, target=target, assignment_user_id=current.id)
     await db.commit()
     await db.refresh(target)
     return await _checklist_item_out(db, item=item, target=target)
@@ -1611,6 +1626,7 @@ async def observer_reset_progress(
     checklist = await get_student_checklist(db, assignment_id=assignment_id, user_id=assignment.user_id)
     if checklist is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Program assignment not found")
+    await db.commit()
     return checklist
 
 
@@ -1660,6 +1676,7 @@ async def observer_reset_team(
     checklist = await get_student_checklist(db, assignment_id=assignment_id, user_id=assignment.user_id)
     if checklist is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Program assignment not found")
+    await db.commit()
     return checklist
 
 
@@ -1940,9 +1957,8 @@ async def get_leaderboard(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(get_current_active_user),
 ):
-    """P2-4, linked into the frontend as of Live Games Phase 2C (8-2). D6
-    (scope + display-name policy) is settled: `display_name` is the
-    student's nickname (`services/nicknames.py`, 8-1), never a real name."""
+    """P2-4, linked into the frontend as of Live Games Phase 2C (8-2).
+    `display_name` is the student's real full name (nicknames retired)."""
     if scope == "cohort" and cohort_id is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="cohort_id is required for scope=cohort")
     return await leaderboard(db, cohort_id=cohort_id if scope == "cohort" else None)
@@ -2028,11 +2044,6 @@ async def _mission_embed_state(db: AsyncSession, item: ModuleItem, user_id: uuid
         return {"mission_title": None, "mission_kind": None, "points": None, "attempt_status": None}
 
     mission = await db.get(Mission, mission_id)
-    variant_id = content.get("variant_id")
-    points = None
-    if variant_id:
-        variant = await db.get(MissionVariant, variant_id)
-        points = variant.points if variant else None
 
     attempt = (await db.execute(
         select(MissionAttempt)
@@ -2043,7 +2054,7 @@ async def _mission_embed_state(db: AsyncSession, item: ModuleItem, user_id: uuid
     return {
         "mission_title": mission.title if mission else None,
         "mission_kind": mission.kind if mission else None,
-        "points": points,
+        "points": MISSION_COMPLETION_POINTS if mission is not None else None,
         "attempt_status": attempt.status if attempt else None,
     }
 

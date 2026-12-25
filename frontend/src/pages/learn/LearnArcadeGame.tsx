@@ -98,15 +98,15 @@ export default function LearnArcadeGame() {
           <div className="hidden sm:flex items-center gap-2 text-muted-foreground min-w-0">
             <span>/</span>
             {currentGame && (
-              <span className="text-xs font-semibold uppercase tracking-wider text-primary/80 bg-primary/10 px-2 py-0.5 rounded border border-primary/20 shrink-0">
-                M{currentGame.module_no} · {currentGame.module_name}
+              <span className="text-[10px] font-bold uppercase tracking-wider text-sp-cta dark:text-sp-accent shrink-0">
+                Module {currentGame.module_no} — {currentGame.module_name}
               </span>
             )}
             <span className="font-display font-bold text-foreground truncate">
               {currentGame?.title || gameKey}
             </span>
             {currentGame?.is_3d && (
-              <span className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold text-primary bg-primary/15 border border-primary/30 shrink-0">
+              <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-sp-cta dark:text-sp-accent shrink-0">
                 <Box className="size-2.5" /> 3D
               </span>
             )}
@@ -150,9 +150,9 @@ export default function LearnArcadeGame() {
             </button>
           </div>
 
-          {/* Cleared badge */}
+          {/* Cleared status */}
           {(justPassed || modeData?.passed) && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 rounded-full">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
               <CheckCircle2 className="size-3.5" /> Cleared ({modeData?.best_score ?? 100}/100)
             </span>
           )}

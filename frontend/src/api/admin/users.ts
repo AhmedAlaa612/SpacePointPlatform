@@ -46,7 +46,7 @@ export const updateUserApi = (
   id: string,
   data: Partial<{
     full_name: string; email: string; password: string; phone: string; roles: string[];
-    nickname: string; avatar: string; status: string;
+    avatar: string; status: string;
     author_can_publish: boolean; author_scope_all: boolean;
     org_name_latin: string; org_name_arabic: string; org_type: string; org_country: string; org_city: string;
     org_is_approved: boolean; org_can_publish_events: boolean; org_can_author_courses: boolean;

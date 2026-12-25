@@ -2,8 +2,10 @@ import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Calendar, MapPin, Users, BookOpen, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/context/AuthContext";
+import { cn } from "@/lib/utils";
 import { submitProgramInterest, type UpcomingProgram } from "@/api/lms";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -80,6 +82,228 @@ export function UpcomingProgramRow({ program }: { program: UpcomingProgram }) {
 
       {isPlanned && <NotifyMeDialog program={program} open={interestOpen} onOpenChange={setInterestOpen} />}
     </div>
+  );
+}
+
+function ProgramStatusChip({ isPlanned }: { isPlanned: boolean }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-[10px] px-2 py-1 text-[11px] font-semibold",
+        isPlanned ? "bg-sp-high text-sp-muted" : "bg-sp-cta text-white",
+      )}
+    >
+      {isPlanned ? "Coming soon" : "Open for registration"}
+    </span>
+  );
+}
+
+function ProgramDateBlock({
+  startsOn,
+  size,
+}: {
+  startsOn: string | null;
+  size: "lg" | "sm";
+}) {
+  const d = startsOn ? new Date(startsOn) : null;
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 flex-col items-center justify-center rounded-[10px]",
+        size === "lg" ? "h-20 w-20 sm:h-24 sm:w-24" : "h-14 w-14",
+        d ? "bg-sp-cta text-white" : "bg-sp-high text-sp-ink",
+      )}
+    >
+      <span
+        className={cn(
+          "font-bold uppercase leading-none tracking-wider",
+          size === "lg" ? "text-[11px]" : "text-[9px]",
+          d ? "text-white/80" : "text-sp-muted",
+        )}
+      >
+        {d ? MONTHS[d.getMonth()] : "TBA"}
+      </span>
+      <span
+        className={cn(
+          "mt-1 font-display font-extrabold leading-none tabular-nums",
+          size === "lg" ? "text-3xl sm:text-4xl" : "text-xl",
+        )}
+      >
+        {d ? d.getDate() : "?"}
+      </span>
+    </div>
+  );
+}
+
+function ProgramMeta({
+  program,
+  size = "sm",
+}: {
+  program: UpcomingProgram;
+  size?: "lg" | "sm";
+}) {
+  const location = program.location_name ?? program.location;
+  const iconClass = size === "lg" ? "size-3.5 shrink-0" : "size-3 shrink-0";
+  const linkIconClass = size === "lg" ? "size-3.5" : "size-3";
+
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-x-4 gap-y-1.5 text-muted-foreground",
+        size === "lg" ? "text-xs sm:text-sm" : "text-[11px] sm:text-xs",
+      )}
+    >
+      {location && (
+        <span className="inline-flex items-center gap-1.5">
+          <MapPin className={iconClass} />
+          {location}
+        </span>
+      )}
+      {program.location_maps_url && (
+        <a
+          href={program.location_maps_url}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-1 font-medium text-sp-cta hover:underline dark:text-sp-accent"
+        >
+          map <ExternalLink className={linkIconClass} />
+        </a>
+      )}
+      {program.spots_left != null && (
+        <span className="inline-flex items-center gap-1.5">
+          <Users className={iconClass} />
+          {program.spots_left} {program.spots_left === 1 ? "spot" : "spots"} left
+        </span>
+      )}
+      <span className="inline-flex items-center gap-1.5">
+        <Calendar className={iconClass} />
+        {program.price_display}
+      </span>
+      {program.curriculum_titles.length > 0 && (
+        <span className="inline-flex items-center gap-1.5">
+          <BookOpen className={iconClass} />
+          {program.curriculum_titles.length} {program.curriculum_titles.length === 1 ? "module" : "modules"}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Option B — large featured card for the first upcoming program (home page). */
+export function UpcomingProgramFeaturedCard({ program }: { program: UpcomingProgram }) {
+  const navigate = useNavigate();
+  const [interestOpen, setInterestOpen] = useState(false);
+  const isPlanned = program.status === "planned";
+
+  const openProgram = () =>
+    void navigate({ to: "/learn/programs/$cohortId", params: { cohortId: program.cohort_id } });
+
+  return (
+    <>
+      <Card
+        onClick={openProgram}
+        className="group cursor-pointer overflow-hidden rounded-[10px] p-0"
+      >
+        <div className="flex flex-1 flex-col gap-5 p-6 sm:p-8">
+          <div className="flex items-start gap-4 sm:gap-5">
+            <ProgramDateBlock startsOn={program.starts_on} size="lg" />
+            <div className="min-w-0 flex-1">
+              <ProgramStatusChip
+                isPlanned={isPlanned}
+              />
+              <h3 className="mt-2 font-display text-2xl font-extrabold leading-tight tracking-tight text-foreground transition-colors group-hover:text-sp-cta sm:text-3xl dark:group-hover:text-sp-accent">
+                {program.program_name}
+              </h3>
+            </div>
+          </div>
+
+          <ProgramMeta program={program} size="lg" />
+
+          {program.description && (
+            <p className="text-sm leading-relaxed text-muted-foreground">{program.description}</p>
+          )}
+
+          <div
+            className="mt-auto flex flex-wrap items-center gap-3 pt-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Button
+              className="h-11 rounded-[10px] px-5 text-sm font-semibold"
+              onClick={() => {
+                if (isPlanned) setInterestOpen(true);
+                else openProgram();
+              }}
+            >
+              {isPlanned ? "Notify me" : "Register now"}
+            </Button>
+            <Button
+              variant="outline"
+              className="h-11 rounded-[10px] border-2 border-sp-control px-5 text-sm font-semibold hover:bg-sp-high"
+              onClick={openProgram}
+            >
+              Program details
+            </Button>
+          </div>
+        </div>
+      </Card>
+      {isPlanned && (
+        <NotifyMeDialog program={program} open={interestOpen} onOpenChange={setInterestOpen} />
+      )}
+    </>
+  );
+}
+
+/** Option B — compact card for the remaining upcoming programs (home page). */
+export function UpcomingProgramCompactCard({ program }: { program: UpcomingProgram }) {
+  const navigate = useNavigate();
+  const [interestOpen, setInterestOpen] = useState(false);
+  const isPlanned = program.status === "planned";
+
+  const openProgram = () =>
+    void navigate({ to: "/learn/programs/$cohortId", params: { cohortId: program.cohort_id } });
+
+  return (
+    <>
+      <Card
+        onClick={openProgram}
+        className="group flex-1 cursor-pointer overflow-hidden rounded-[10px] p-0"
+      >
+        <div className="flex flex-1 flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5">
+          <div className="flex min-w-0 flex-1 items-start gap-3.5 sm:items-center sm:gap-4">
+            <ProgramDateBlock startsOn={program.starts_on} size="sm" />
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-display text-base font-extrabold leading-snug tracking-tight text-foreground transition-colors group-hover:text-sp-cta dark:group-hover:text-sp-accent">
+                  {program.program_name}
+                </h3>
+                <ProgramStatusChip isPlanned={isPlanned} />
+              </div>
+              <ProgramMeta program={program} />
+            </div>
+          </div>
+
+          <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+            <Button
+              variant={isPlanned ? "outline" : "default"}
+              className={cn(
+                "h-9 w-full rounded-[10px] px-3.5 text-xs font-semibold sm:w-auto",
+                isPlanned && "border-2 border-sp-control hover:bg-sp-high",
+              )}
+              onClick={() => {
+                if (isPlanned) setInterestOpen(true);
+                else openProgram();
+              }}
+            >
+              {isPlanned ? "Notify me" : "Register"}
+            </Button>
+          </div>
+        </div>
+      </Card>
+      {isPlanned && (
+        <NotifyMeDialog program={program} open={interestOpen} onOpenChange={setInterestOpen} />
+      )}
+    </>
   );
 }
 

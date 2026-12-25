@@ -11,6 +11,7 @@ to mark this done on its own say-so.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -58,6 +59,7 @@ async def complete_embedded_items(
     if not items:
         return
 
+    touched: set[tuple[uuid.UUID, uuid.UUID]] = set()
     for item in items:
         pinned_variant = (item.content or {}).get("variant_id")
         if pinned_variant and pinned_variant != str(variant_id):
@@ -76,4 +78,15 @@ async def complete_embedded_items(
                 row.status = "completed"
                 row.completed_at = datetime.now(timezone.utc)
             row.updated_at = datetime.now(timezone.utc)
+            touched.add((user_id, module.course_id))
     await db.flush()
+
+    if touched:
+        from app.services.lms.certificates import award_for_course_completion
+        logger = logging.getLogger(__name__)
+        for user_id, course_id in touched:
+            try:
+                await award_for_course_completion(db, user_id=user_id, course_id=course_id)
+            except Exception:
+                # Certificate/point bookkeeping must never block mission completion.
+                logger.exception("course completion award failed for user=%s course=%s", user_id, course_id)

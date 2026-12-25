@@ -115,12 +115,10 @@ export interface User {
   org_max_cohorts?: number | null;
   org_max_students_per_cohort?: number | null;
   org_max_observers_per_cohort?: number | null;
-  // Auto-generated student callsign (Live Games Phase 2C, 8-1) — present
-  // on student accounts, absent/null for other roles.
-  nickname?: string | null;
   /** The account's default game avatar — an AVATAR_PRESETS key. A run still
    * snapshots its own, this is what it defaults from. */
   avatar?: string | null;
+  mascot_id?: string | null;
   /** The code this person typed at signup. */
   invitation_code_used?: string | null;
   /** All invitation codes redeemed by this user. */

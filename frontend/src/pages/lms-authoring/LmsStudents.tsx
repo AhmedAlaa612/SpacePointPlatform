@@ -10,7 +10,7 @@ import { listInviteCodesApi, searchStudentsPagedApi } from "@/api/lms_admin"
 import { UserProfileModal } from "@/components/UserProfileModal"
 
 /** Student management list (2026-08-12) — the operator's ask was somewhere
- * to see every student, their nickname, and drill into what they're
+ * to see every student, their name, and drill into what they're
  * enrolled in, distinct from the per-cohort Progress Grid a prior pass
  * mistakenly built instead. Search-first rather than a full unpaginated
  * roster — the backend caps results at 50 rows.
@@ -18,8 +18,8 @@ import { UserProfileModal } from "@/components/UserProfileModal"
  * The batch filter (2026-08-13) reads `invite_code` from the URL so the
  * invite-codes page can deep-link into "the students on this code".
  *
- * **A table, not cards (2026-08-14).** The card list showed a name, an email
- * and a nickname pill, which meant identifying anyone — which school, which
+ * **A table, not cards (2026-08-14).** The card list showed a name and
+ * email, which meant identifying anyone — which school, which
  * grade, which intake, joined when — required opening their page one at a
  * time. Those are columns you scan down a roster, which is what the
  * operator's own prior tooling did and why they asked for it back.

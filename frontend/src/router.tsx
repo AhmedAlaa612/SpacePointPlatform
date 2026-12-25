@@ -192,6 +192,7 @@ import LearnPaths from "@/pages/learn/LearnPaths";
 import LearnPath from "@/pages/learn/LearnPath";
 import LearnProfile from "@/pages/learn/LearnProfile";
 import LearnLeaderboard from "@/pages/learn/LearnLeaderboard";
+import LearnOrbit from "@/pages/learn/orbit/LearnOrbit";
 import LearnGames from "@/pages/learn/LearnGames";
 import GamePlay from "@/pages/learn/GamePlay";
 import LearnProgram from "@/pages/learn/LearnProgram";
@@ -227,6 +228,7 @@ import LmsModuleDetail from "@/pages/lms-authoring/LmsModuleDetail";
 import LmsProgramAdmin from "@/pages/lms-authoring/LmsProgramAdmin";
 import LmsLearningPaths from "@/pages/lms-authoring/LmsLearningPaths";
 import LmsLearningPathDetail from "@/pages/lms-authoring/LmsLearningPathDetail";
+import LmsOrbitAdmin from "@/pages/lms-authoring/LmsOrbitAdmin";
 import LmsProgressGrid from "@/pages/lms-authoring/LmsProgressGrid";
 import LmsMissions from "@/pages/lms-authoring/LmsMissions";
 import LmsDesignLibrary from "@/pages/lms-authoring/LmsDesignLibrary";
@@ -1324,6 +1326,7 @@ const lmsAuthoringRoutes = [
   createRoute({ getParentRoute: pla, path: "/learning-paths", component: LmsLearningPaths }),
   createRoute({ getParentRoute: pla, path: "/learning-paths/$pathId", component: LmsLearningPathDetail }),
   createRoute({ getParentRoute: pla, path: "/progress", component: LmsProgressGrid }),
+  createRoute({ getParentRoute: pla, path: "/orbit", component: LmsOrbitAdmin }),
   createRoute({ getParentRoute: pla, path: "/missions", component: LmsMissions }),
   // Design v2 (7D-7). Its own section, not per-mission admin: the
   // component library has no mission_id and every design mission reads it.
@@ -1549,8 +1552,13 @@ const learnPlayerRoute = createRoute({
   getParentRoute: () => learnLayoutRoute,
   path: "/courses/$courseId/learn",
   component: LearnPlayer,
-  validateSearch: (search: Record<string, unknown>): { program?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { program?: string; item?: string; preview?: string; outline?: string } => ({
     program: typeof search.program === "string" ? search.program : undefined,
+    item: typeof search.item === "string" ? search.item : undefined,
+    preview: typeof search.preview === "string" ? search.preview : undefined,
+    outline: typeof search.outline === "string" ? search.outline : undefined,
   }),
 });
 
@@ -1757,6 +1765,17 @@ const learnLeaderboardRoute = createRoute({
   component: LearnLeaderboard,
 });
 
+const learnOrbitRoute = createRoute({
+  getParentRoute: () => learnLayoutRoute,
+  path: "/orbit",
+  beforeLoad: () => {
+    if (!tokens.access) {
+      throw redirect({ to: "/learn/login" });
+    }
+  },
+  component: LearnOrbit,
+});
+
 // Live Quiz (Live Games Phase 2C, 8-8, D5) — own top-level surface.
 const learnGamesRoute = createRoute({
   getParentRoute: () => learnLayoutRoute,
@@ -1909,7 +1928,7 @@ const routeTree = rootRoute.addChildren([
     learnLandingRoute, learnHomeRoute, learnCatalogRoute, learnMyCoursesRoute, learnCourseRoute, learnPlayerRoute,
     learnCheckoutSuccessRoute,
     learnPathsRoute, learnPathRoute, learnChecklistsRoute, learnChecklistRoute, learnCohortQuizRoute, learnHintStationRoute,
-    learnProfileRoute, learnProgramRoute, learnLeaderboardRoute,
+    learnProfileRoute, learnProgramRoute, learnLeaderboardRoute, learnOrbitRoute,
     learnGamesRoute, learnGamePlayRoute, learnDroneSoccerRoute,
     learnArcadeRoute, learnArcadeGameRoute,
     learnRocketLabRoute,

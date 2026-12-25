@@ -11,16 +11,16 @@ function errorDetail(err: unknown, fallback: string): string {
   return fallback
 }
 
-/** Lobby-only nickname/mascot override for one game (D18) — mascots only,
+/** Lobby-only mascot override for one game (D18) — real name, mascots only,
  * floating cleanly with no circle frame. */
 export function AvatarNicknamePicker({
   runId,
-  nickname,
+  name,
   avatar,
   onUpdated,
 }: {
   runId: string
-  nickname: string
+  name: string
   avatar: string | null
   onUpdated: (p: { nickname: string; avatar: string | null }) => void
 }) {
@@ -28,12 +28,11 @@ export function AvatarNicknamePicker({
   const [gender, setGender] = useState<"male" | "female">(
     () => (avatar && MASCOT_BY_KEY[avatar]?.gender) || "male",
   )
-  const [draftNickname, setDraftNickname] = useState(nickname)
   const [draftAvatar, setDraftAvatar] = useState(avatar)
   const [error, setError] = useState("")
 
   const save = useMutation({
-    mutationFn: () => updateMyProfileApi(runId, draftNickname.trim(), draftAvatar),
+    mutationFn: () => updateMyProfileApi(runId, draftAvatar),
     onSuccess: (p) => {
       onUpdated({ nickname: p.nickname, avatar: p.avatar })
       setEditing(false)
@@ -51,7 +50,6 @@ export function AvatarNicknamePicker({
       <button
         type="button"
         onClick={() => {
-          setDraftNickname(nickname)
           setDraftAvatar(avatar)
           if (avatar && MASCOT_BY_KEY[avatar]) {
             setGender(MASCOT_BY_KEY[avatar].gender)
@@ -62,14 +60,14 @@ export function AvatarNicknamePicker({
         className="flex flex-col items-center gap-2 text-center cursor-pointer bg-transparent border-0"
       >
         <div className="relative">
-          <AvatarBadge avatar={avatar} nickname={nickname} size={96} />
+          <AvatarBadge avatar={avatar} nickname={name} size={96} />
           <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center">
             <Pencil size={12} />
           </span>
         </div>
         <div>
-          <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Your callsign</p>
-          <p className="font-display text-lg font-bold">{nickname}</p>
+          <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Playing as</p>
+          <p className="font-display text-lg font-bold">{name}</p>
           <p className="text-xs text-muted-foreground mt-0.5">Tap your mascot to change it.</p>
         </div>
       </button>
@@ -78,14 +76,7 @@ export function AvatarNicknamePicker({
 
   return (
     <div className="flex flex-col gap-3 items-center w-full max-w-sm">
-      <AvatarBadge avatar={draftAvatar} nickname={draftNickname || nickname} size={96} />
-      <input
-        value={draftNickname}
-        onChange={(e) => setDraftNickname(e.target.value)}
-        maxLength={64}
-        placeholder="Your callsign"
-        className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-[10px] text-sm text-center focus:outline-none focus:border-primary transition-colors"
-      />
+      <AvatarBadge avatar={draftAvatar} nickname={name} size={96} />
 
       <div className="flex gap-1.5 w-full">
         {(
@@ -140,7 +131,7 @@ export function AvatarNicknamePicker({
         <button
           type="button"
           onClick={() => save.mutate()}
-          disabled={save.isPending || !draftNickname.trim()}
+          disabled={save.isPending}
           className="flex-1 h-9 bg-primary text-primary-foreground rounded-[10px] text-xs font-semibold hover:opacity-90 transition-colors disabled:opacity-50 cursor-pointer"
         >
           {save.isPending ? "Saving…" : "Save"}

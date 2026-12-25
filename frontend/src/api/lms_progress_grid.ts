@@ -145,3 +145,295 @@ export const getCoursesOverviewApi = () =>
 
 export const getMissionsOverviewApi = () =>
   api.get<MissionOverviewRow[]>("/lms/admin/progress/missions-overview").then((r) => r.data);
+
+// ── Orbit Analytics, Student Activity, Question Bank & Excel Import ──────
+
+export type OrbitPeriod = "today" | "week" | "month";
+
+export interface OrbitDailyBreakdown {
+  date: string;
+  active_students: number;
+  lessons_passed: number;
+  attempts: number;
+  accuracy_pct: number | null;
+  daily_refills_used: number;
+  minutes: number;
+}
+
+export interface OrbitHardestQuestion {
+  question_id: string;
+  lesson_id: string;
+  lesson_title: string;
+  track_title: string;
+  kind: string;
+  prompt: string;
+  attempts: number;
+  students: number;
+  accuracy_pct: number;
+  top_wrong_choice_index: number | null;
+  top_wrong_choice_label: string | null;
+  top_wrong_share_pct: number | null;
+}
+
+export interface OrbitAdminOverview {
+  period: OrbitPeriod;
+  period_start: string;
+  period_end: string;
+  active_students: number;
+  students_completed_today: number;
+  total_lessons_passed: number;
+  total_attempts: number;
+  avg_accuracy_pct: number | null;
+  avg_minutes_per_learner: number;
+  daily_missions_used: number;
+  daily_missions_refueled: number;
+  active_questions: number;
+  daily_pool_questions: number;
+  daily_breakdown: OrbitDailyBreakdown[];
+  hardest_questions: OrbitHardestQuestion[];
+}
+
+export interface OrbitStudentRow {
+  user_id: string;
+  full_name: string;
+  email: string;
+  orbit_points: number;
+  streak: number;
+  completed_today: boolean;
+  fuel: number;
+  daily_refill_used_today: boolean;
+  lessons_passed: number;
+  total_attempts: number;
+  accuracy_pct: number | null;
+  days_active: number;
+  period_window_days: number;
+  minutes_spent: number;
+  last_active_at: string | null;
+}
+
+export interface OrbitLessonStat {
+  lesson_id: string;
+  track_id: string;
+  track_title: string;
+  lesson_title: string;
+  level: string;
+  question_count: number;
+  students_attempted: number;
+  students_passed: number;
+  pass_rate_pct: number | null;
+  avg_score_pct: number | null;
+}
+
+export interface OrbitQuestionAdmin {
+  id: string;
+  lesson_id: string;
+  lesson_title: string;
+  track_id: string;
+  track_title: string;
+  kind: string;
+  prompt: string;
+  explain: string;
+  hint: string | null;
+  payload: Record<string, unknown>;
+  in_daily_pool: boolean;
+  is_active: boolean;
+  attempts: number;
+  accuracy_pct: number | null;
+  lapses: number;
+}
+
+export interface OrbitCatalogLookupLesson {
+  id: string;
+  track_id: string;
+  track_title: string;
+  title: string;
+}
+
+export interface OrbitCohortOption {
+  id: string;
+  name: string;
+  program_name: string | null;
+  organization_id: string | null;
+}
+
+export interface OrbitImportResult {
+  dry_run: boolean;
+  created: number;
+  skipped_duplicates: number;
+  errors: string[];
+  preview_rows: Array<{
+    row_num: number;
+    lesson_id: string;
+    kind: string;
+    prompt: string;
+    in_daily_pool: boolean;
+    status: "new" | "duplicate";
+  }>;
+}
+
+export interface OrbitStudentDetail {
+  user_id: string;
+  full_name: string;
+  email: string;
+  streak: number;
+  completed_today: boolean;
+  orbit_points: number;
+  fuel: number;
+  max_fuel: number;
+  daily_mission_used_today: boolean;
+  refueled_today: boolean;
+  reminder_enabled: boolean;
+  reminder_timezone: string;
+  lessons_passed: number;
+  lessons_attempted: number;
+  total_attempts: number;
+  accuracy_pct: number | null;
+  lessons: Array<{
+    lesson_id: string;
+    track_id: string;
+    track_title: string;
+    lesson_title: string;
+    passed: boolean;
+    best_correct: number;
+    best_total: number;
+    attempts_count: number;
+    last_attempted_at: string | null;
+  }>;
+  due_reviews: Array<{
+    question_id: string;
+    prompt: string;
+    lesson_title: string;
+    box: number;
+    due_date: string;
+    lapses: number;
+  }>;
+}
+
+export interface OrbitQuestionQualityItem {
+  question_id: string;
+  lesson_id: string;
+  lesson_title: string;
+  track_title: string;
+  kind: string;
+  prompt: string;
+  answers: number;
+  accuracy_pct: number;
+  flags: Array<"too-hard" | "too-easy" | "unused-option">;
+  unused_options: string[];
+}
+
+export interface OrbitQuestionQuality {
+  total_answers_analyzed: number;
+  total_questions_analyzed: number;
+  min_answers_threshold: number;
+  min_option_answers_threshold: number;
+  items: OrbitQuestionQualityItem[];
+}
+
+export interface OrbitPagedEnvelope<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export const getOrbitCohortsApi = (scope: "admin" | "instructor") =>
+  api.get<OrbitCohortOption[]>(`/lms/${scope}/orbit/cohorts`).then((r) => r.data);
+
+export const getOrbitOverviewApi = (
+  scope: "admin" | "instructor",
+  period: OrbitPeriod = "today",
+  cohortId?: string,
+) =>
+  api
+    .get<OrbitAdminOverview>(`/lms/${scope}/orbit/overview`, {
+      params: { period, cohort_id: cohortId || undefined },
+    })
+    .then((r) => r.data);
+
+export const getOrbitStudentsPagedApi = (
+  scope: "admin" | "instructor",
+  params: { period?: OrbitPeriod; cohort_id?: string; q?: string; status_filter?: string; page?: number; page_size?: number } = {},
+) =>
+  api
+    .get<OrbitPagedEnvelope<OrbitStudentRow>>(`/lms/${scope}/orbit/students/paged`, { params })
+    .then((r) => r.data);
+
+export const getOrbitLessonsPagedApi = (
+  scope: "admin" | "instructor",
+  params: { period?: OrbitPeriod; cohort_id?: string; q?: string; track_id?: string; page?: number; page_size?: number } = {},
+) =>
+  api
+    .get<OrbitPagedEnvelope<OrbitLessonStat>>(`/lms/${scope}/orbit/lessons/paged`, { params })
+    .then((r) => r.data);
+
+export const getOrbitStudentDetailApi = (
+  scope: "admin" | "instructor",
+  userId: string,
+) =>
+  api.get<OrbitStudentDetail>(`/lms/${scope}/orbit/students/${userId}`).then((r) => r.data);
+
+export const getOrbitLessonsLookupApi = () =>
+  api.get<OrbitCatalogLookupLesson[]>("/lms/admin/orbit/lessons/lookup").then((r) => r.data);
+
+export const getOrbitQuestionsPagedApi = (params: {
+  q?: string;
+  lesson_id?: string;
+  kind?: string;
+  include_inactive?: boolean;
+  page?: number;
+  page_size?: number;
+} = {}) =>
+  api.get<OrbitPagedEnvelope<OrbitQuestionAdmin>>("/lms/admin/orbit/questions/paged", { params }).then((r) => r.data);
+
+export const createOrbitQuestionApi = (body: {
+  lesson_id: string;
+  kind: string;
+  prompt: string;
+  explain: string;
+  hint?: string | null;
+  payload: Record<string, unknown>;
+  in_daily_pool: boolean;
+}) => api.post<OrbitQuestionAdmin>("/lms/admin/orbit/questions", body).then((r) => r.data);
+
+export const updateOrbitQuestionApi = (
+  questionId: string,
+  body: Partial<{
+    lesson_id: string;
+    kind: string;
+    prompt: string;
+    explain: string;
+    hint: string | null;
+    payload: Record<string, unknown>;
+    in_daily_pool: boolean;
+    is_active: boolean;
+  }>,
+) => api.patch<OrbitQuestionAdmin>(`/lms/admin/orbit/questions/${encodeURIComponent(questionId)}`, body).then((r) => r.data);
+
+export async function downloadOrbitQuestionTemplateXlsx(): Promise<Blob> {
+  const { data } = await api.get("/lms/admin/orbit/questions/template.xlsx", {
+    responseType: "blob",
+  });
+  return data;
+}
+
+export const getOrbitQuestionQualityApi = () =>
+  api.get<OrbitQuestionQuality>("/lms/admin/orbit/questions/quality").then((r) => r.data);
+
+export async function downloadOrbitQuestionQualityCsv(): Promise<Blob> {
+  const { data } = await api.get("/lms/admin/orbit/questions/quality.csv", {
+    responseType: "blob",
+  });
+  return data;
+}
+
+export async function importOrbitQuestionsXlsxApi(file: File, dryRun = false): Promise<OrbitImportResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post<OrbitImportResult>("/lms/admin/orbit/questions/import-xlsx", form, {
+    params: { dry_run: dryRun },
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return data;
+}

@@ -241,10 +241,11 @@ async def _path_is_complete(db: AsyncSession, *, user_id: UUID, path_id: UUID) -
 async def award_for_course_completion(
     db: AsyncSession, *, user_id: UUID, course_id: UUID, notify: bool = True,
 ) -> list[Certificate]:
-    """Called after any progress write. Issues the course certificate if the
-    course is now finished, then any learning-path certificate that finishing
-    it completed. Returns whatever was newly issued or already held — callers
-    generally ignore it and just commit.
+    """Called after any progress write. Awards the flat course-completion
+    points and issues the course certificate if the course is now finished,
+    then any learning-path certificate that finishing it completed. Returns
+    whatever was newly issued or already held — callers generally ignore it
+    and just commit.
 
     Cheap in the common case: `course_completion` is one batched read and
     returns False long before any PDF work happens. The expensive path (PDF
@@ -261,6 +262,10 @@ async def award_for_course_completion(
     completion = await course_completion(db, user_id=user_id, course_id=course_id)
     if not (completion["completed"] and completion["modules"]):
         return issued
+
+    # Flat 500 once per completed course (idempotent on user/course).
+    from app.services.lms.points import award_course_completion_points
+    await award_course_completion_points(db, user_id=user_id, course_id=course_id)
 
     certificate = await issue_course_certificate(
         db, user_id=user_id, course_id=course_id, notify=notify,

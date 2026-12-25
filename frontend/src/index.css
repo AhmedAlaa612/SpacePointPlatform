@@ -98,11 +98,11 @@
      tables; kept as their own tokens (not derived from --primary etc.)
      since the spec's alpha values are tuned per state, not a single hue. */
   --board-cleared-ink: #059669;
-  --board-cleared-ring: rgba(5, 150, 105, 0.35);
-  --board-cleared-glow: rgba(5, 150, 105, 0.12);
+  --board-cleared-ring: rgba(5, 150, 105, 0.6);
+  --board-cleared-glow: rgba(5, 150, 105, 0.22);
   --board-live-ink: #643f83;
-  --board-live-ring: rgba(168, 128, 255, 0.65);
-  --board-live-glow: rgba(168, 128, 255, 0.22);
+  --board-live-ring: rgba(168, 128, 255, 0.9);
+  --board-live-glow: rgba(168, 128, 255, 0.34);
   --board-locked-ink: #a79fb8;
   --board-locked-ring: rgba(0, 0, 0, 0.08);
   --board-trace-cleared: #10b981;
@@ -111,9 +111,18 @@
   --board-next-bg: rgba(168, 128, 255, 0.09);
 
   /* Global SpacePoint Wireframe Tokens — change any value here in 1 line */
+  --sp-canvas: #EDEAE6;
+  --sp-surface: #F6F4F0;
+  --sp-surface-high: #EAE6DF;
+  --sp-ink: #231134;
+  --sp-ink-muted: #5B5066;
+  --sp-cta: #653F84;
+  --sp-accent: #A880FF;
+  --sp-control-border: #D7D2CB;
+  --sp-radius: 10px;
   --sp-cta-bg: #653F84;
   --sp-cta-fg: #ffffff;
-  --sp-card-bg: #ffffff;
+  --sp-card-bg: #F6F4F0;
   --sp-card-fg: hsl(260 30% 10%);
   --sp-card-foreground-hsl: 260 30% 10%;
   --sp-card-muted-hsl: 258 12% 42%;
@@ -157,11 +166,11 @@
   /* Roadmap board (2026-09) — dark values from the design spec's "Dark
      surfaces"/"Trace colors" tables. See :root above for the light twin. */
   --board-cleared-ink: #34d399;
-  --board-cleared-ring: rgba(52, 211, 153, 0.55);
-  --board-cleared-glow: rgba(52, 211, 153, 0.22);
+  --board-cleared-ring: rgba(52, 211, 153, 0.8);
+  --board-cleared-glow: rgba(52, 211, 153, 0.34);
   --board-live-ink: #c7aaff;
-  --board-live-ring: rgba(199, 170, 255, 0.85);
-  --board-live-glow: rgba(168, 128, 255, 0.35);
+  --board-live-ring: rgba(199, 170, 255, 1);
+  --board-live-glow: rgba(168, 128, 255, 0.5);
   --board-locked-ink: #8d80a3;
   --board-locked-ring: rgba(255, 255, 255, 0.14);
   --board-trace-cleared: #34d399;
@@ -170,11 +179,88 @@
   --board-next-bg: rgba(168, 128, 255, 0.14);
 
   /* Dark mode card overrides */
+  --sp-canvas: #05030A;
+  --sp-surface: #1A0F26;
+  --sp-surface-high: #231134;
+  --sp-ink: #F2EDF7;
+  --sp-ink-muted: #B8ACC9;
+  --sp-cta: #653F84;
+  --sp-accent: #A880FF;
+  --sp-control-border: #4A3A60;
+  --sp-radius: 10px;
   --sp-card-bg: #231134;
   --sp-card-fg: #ffffff;
   --sp-card-foreground-hsl: 0 0% 100%;
   --sp-card-muted-hsl: 268 20% 78%;
   --sp-card-input-fg: #ffffff;
+}
+
+/* Orbit surface — restores the original Orbit app's warm, borderless,
+   rounded-container feel (reference: surface/container/high hierarchy) while
+   staying on the SpacePoint palette. All values are flat: no glass, no blur. */
+.orbit-ui {
+  --orbit-bg: #f6f4f0;
+  --orbit-card: #edeae6;
+  --orbit-card-high: #e4dfd8;
+  --orbit-ink: #231134;
+  --orbit-muted: #5b5066;
+  --orbit-subtle: #6f647b;
+  --orbit-primary: #653f84;
+  --orbit-primary-deep: #4e2d69;
+  --orbit-hero: #4e2d69;
+  --orbit-secondary: #0a7cc0;
+  --orbit-streak: #e8781a;
+  --orbit-success: #23874c;
+  --orbit-error: #c43a17;
+  --orbit-error-soft: #fbd9cf;
+  --orbit-primary-soft: #e6d8f3;
+  --orbit-secondary-soft: #d9ecf7;
+  --orbit-streak-soft: #fbe4d1;
+  --orbit-success-soft: #d8eee1;
+  --orbit-primary-ring: rgba(101, 63, 132, 0.22);
+  color: var(--orbit-ink);
+}
+
+.dark .orbit-ui {
+  --orbit-bg: #120a1c;
+  --orbit-card: #1e1330;
+  --orbit-card-high: #2a1c40;
+  --orbit-ink: #f2edf7;
+  --orbit-muted: #c2b7cf;
+  --orbit-subtle: #a597b5;
+  --orbit-primary: #8b5fb5;
+  --orbit-primary-deep: #6a4390;
+  --orbit-hero: #6a4390;
+  --orbit-secondary: #4fb3ef;
+  --orbit-streak: #ff9a3d;
+  --orbit-success: #4cc27b;
+  --orbit-error: #ff7a59;
+  --orbit-error-soft: #4a1a10;
+  --orbit-primary-soft: #35254f;
+  --orbit-secondary-soft: #163246;
+  --orbit-streak-soft: #4a2a14;
+  --orbit-success-soft: #16382a;
+  --orbit-primary-ring: rgba(139, 95, 181, 0.28);
+}
+
+body:not(:has(.sp-legacy-lms)) .orbit-ui input.orbit-input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+body:not(:has(.sp-legacy-lms)) .orbit-ui textarea.orbit-input {
+  background-color: var(--orbit-card-high) !important;
+  border: none !important;
+  border-radius: 1rem !important;
+  color: var(--orbit-ink) !important;
+  box-shadow: none !important;
+}
+
+body:not(:has(.sp-legacy-lms)) .orbit-ui input.orbit-input:not([type="range"]):focus,
+body:not(:has(.sp-legacy-lms)) .orbit-ui textarea.orbit-input:focus {
+  background-color: var(--orbit-card-high) !important;
+  border: none !important;
+  box-shadow: 0 0 0 2px var(--orbit-primary) !important;
+}
+
+body:not(:has(.sp-legacy-lms)) .orbit-ui input.orbit-input::placeholder {
+  color: var(--orbit-subtle) !important;
 }
 
 @layer base {
@@ -227,12 +313,37 @@
 
   0%,
   100% {
-    box-shadow: inset 0 0 0 1.5px var(--board-live-ring), 0 0 22px var(--board-live-glow);
+    box-shadow: 0 0 22px var(--board-live-glow), inset 0 0 12px var(--board-live-glow);
   }
 
   50% {
-    box-shadow: inset 0 0 0 1.5px var(--board-live-ring), 0 0 34px var(--board-live-glow);
+    box-shadow: 0 0 34px var(--board-live-glow), inset 0 0 20px var(--board-live-glow);
   }
+}
+
+/* Moving light border for checkpoint gate tiles — same rotating conic beam
+   as the final gate card (FinalGateBar). */
+@keyframes boardBeam {
+  0% {
+    transform: rotate(0deg);
+  }
+
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.board-gate-beam {
+  background: conic-gradient(
+    from 0deg at 50% 50%,
+    transparent 0deg,
+    transparent 270deg,
+    rgba(168, 128, 255, 0.35) 305deg,
+    #a880ff 335deg,
+    #ffffff 352deg,
+    rgba(168, 128, 255, 0.6) 360deg
+  );
+  animation: boardBeam 9s linear infinite;
 }
 
 .dark .animate-board-pulse {
@@ -772,9 +883,9 @@ body:not(:has(.sp-legacy-lms)) a.bg-primary {
   border-radius: var(--sp-control-radius) !important;
 }
 
-body:not(:has(.sp-legacy-lms)) button:has(> svg:only-child):not([class*="px-"]):not([class*="gap-"]):not(.bg-primary):not([class*="bg-[#653F84]"]):not([style*="background"]),
-body:not(:has(.sp-legacy-lms)) div:has(> svg:only-child):not([class*="px-"]):not([class*="gap-"]):not([style*="background"]),
-body:not(:has(.sp-legacy-lms)) span:has(> svg:only-child):not([class*="px-"]):not([class*="gap-"]):not([style*="background"]) {
+body:not(:has(.sp-legacy-lms)) button:has(> svg:only-child):not(.orbit-ui *):not([class*="px-"]):not([class*="gap-"]):not(.bg-primary):not([class*="bg-[#653F84]"]):not([style*="background"]),
+body:not(:has(.sp-legacy-lms)) div:has(> svg:only-child):not(.orbit-ui *):not([class*="px-"]):not([class*="gap-"]):not([style*="background"]),
+body:not(:has(.sp-legacy-lms)) span:has(> svg:only-child):not(.orbit-ui *):not([class*="px-"]):not([class*="gap-"]):not([style*="background"]) {
   background-color: transparent !important;
   border: none !important;
   box-shadow: none !important;

@@ -19,10 +19,10 @@ all server → client broadcasts: `question_started`, `answer_ack` (private
 — see `participant_channel`), `leaderboard_update`, `question_added`,
 `question_deleted`, `game_restarted`, `game_ended`, plus three added for
 the world-class rework's live-lobby/roster updates: `participant_joined`,
-`participant_updated` (a lobby-phase nickname/avatar change),
+`participant_updated` (a lobby-phase avatar change),
 `participant_answered` (ticks the instructor's live answered-count without
 waiting on the 3s poll). All three carry only the same redacted
-nickname/avatar tuple the leaderboard already broadcasts — no new
+name/avatar tuple the leaderboard already broadcasts — no new
 exposure surface.
 
 Uses a dedicated `redis.asyncio.Redis` connection, not `app.state.arq_redis`

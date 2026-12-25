@@ -112,6 +112,7 @@ export function EmojiRating({
               onClick={() => !readOnly && onChange?.(level)}
               onMouseEnter={() => !readOnly && setHovered(level)}
               onMouseLeave={() => !readOnly && setHovered(null)}
+              style={isActive ? { backgroundColor: "#F5B82E", borderColor: "#1F2328", color: "#1F2328" } : undefined}
               className={`${sizeClasses} rounded-full border-2 transition-all duration-200 flex items-center justify-center cursor-pointer ${
                 readOnly ? "cursor-default" : ""
               } ${

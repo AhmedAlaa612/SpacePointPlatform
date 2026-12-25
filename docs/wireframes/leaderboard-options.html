@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Leaderboard — 3 wireframe options</title>
+<style>
+  :root {
+    --canvas: #EDEAE6;
+    --surface: #F6F4F0;
+    --high: #EAE6DF;
+    --ink: #231134;
+    --muted: #5B5066;
+    --cta: #653F84;
+    --accent: #A880FF;
+    --border: #D7D2CB;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 48px 24px 96px;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .page-label { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+  .page-h1 { font-size: 34px; font-weight: 800; letter-spacing: -.8px; margin: 0 0 8px; }
+  .page-sub { color: var(--muted); font-size: 14px; margin: 0 0 44px; max-width: 660px; line-height: 1.5; }
+
+  .option { margin-bottom: 72px; }
+  .option-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+  .option-tag { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 8px; border-radius: var(--radius); background: var(--cta); color: #fff; font-size: 13px; font-weight: 800; }
+  .option-title { font-size: 20px; font-weight: 800; letter-spacing: -.3px; margin: 0; }
+  .option-note { color: var(--muted); font-size: 13px; margin: 0 0 22px 40px; max-width: 780px; line-height: 1.5; }
+
+  .frame { background: var(--canvas); border: 1px dashed #BFB8AD; border-radius: 14px; padding: 32px 36px 36px; }
+  .page { display: flex; flex-direction: column; gap: 22px; }
+
+  .h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.8px; }
+  .topbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  .seg { display: inline-flex; padding: 3px; gap: 3px; border-radius: var(--radius); background: var(--high); }
+  .seg button {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius);
+    background: transparent; color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 700;
+  }
+  .seg button.on { background: var(--cta); color: #fff; }
+  .seg button svg { width: 14px; height: 14px; }
+  .count { font-variant-numeric: tabular-nums; opacity: .78; font-weight: 600; font-size: 11px; }
+  .select {
+    display: inline-flex; align-items: center; justify-content: space-between; gap: 10px;
+    height: 40px; min-width: 170px; padding: 0 12px;
+    border: 2px solid var(--border); border-radius: var(--radius);
+    font-size: 12px; font-weight: 600; background: transparent;
+  }
+  .select svg { width: 12px; height: 12px; }
+
+  .card { background: var(--surface); border-radius: var(--radius); padding: 22px 24px; }
+  .card-high { background: var(--high); }
+  .muted { color: var(--muted); }
+  .tiny { font-size: 11px; }
+  .small { font-size: 12px; }
+  .upper { font-size: 10px; font-weight: 700; uppercase; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .num { font-variant-numeric: tabular-nums; }
+  .mono-rank { font-weight: 800; color: var(--cta); }
+
+  .avatar {
+    width: 38px; height: 38px; flex-shrink: 0; border-radius: var(--radius);
+    background: var(--high); color: var(--cta);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 800; border: 1px solid var(--border);
+  }
+  .avatar.lg { width: 58px; height: 58px; font-size: 17px; }
+  .avatar.xl { width: 74px; height: 74px; font-size: 22px; background: #fff; }
+  .avatar.solid { background: var(--cta); color: #fff; border-color: var(--cta); }
+
+  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: var(--radius); font-size: 10px; font-weight: 700; white-space: nowrap; }
+  .chip-you { background: var(--cta); color: #fff; }
+  .chip-leader { background: var(--cta); color: #fff; }
+  .chip-soft { background: var(--high); color: var(--muted); }
+
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: var(--radius); border: 2px solid var(--border); background: transparent; font-family: inherit; font-size: 11px; font-weight: 700; color: var(--ink); }
+  .btn svg { width: 13px; height: 13px; }
+
+  /* Standing strip */
+  .standing { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; padding: 18px 24px; }
+  .standing-block { display: flex; align-items: center; gap: 14px; }
+  .standing-rank { font-size: 30px; font-weight: 800; letter-spacing: -0.8px; line-height: 1; }
+  .standing-name { font-size: 14px; font-weight: 700; line-height: 1.25; }
+  .standing-points { text-align: right; }
+  .standing-points strong { display: block; font-size: 24px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.1; }
+  .standing-points strong span { font-size: 11px; color: var(--cta); font-weight: 800; }
+  .vdiv { width: 1px; align-self: stretch; background: var(--border); }
+
+  /* Option A layout */
+  .cols { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+  .stack { display: flex; flex-direction: column; gap: 20px; }
+  .podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+  .podium-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 22px 16px; position: relative; }
+  .podium-card.first { background: var(--high); padding-top: 28px; padding-bottom: 28px; }
+  .podium-rank { font-size: 12px; font-weight: 800; color: var(--muted); }
+  .podium-card.first .podium-rank { color: var(--cta); font-size: 14px; }
+  .podium-name { font-size: 14px; font-weight: 700; line-height: 1.25; }
+  .podium-pts { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .podium-pts span { font-size: 10px; font-weight: 600; color: var(--muted); }
+  .leader-flag { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); }
+
+  .table { padding: 0; overflow: hidden; }
+  .thead, .trow { display: grid; grid-template-columns: 70px minmax(0, 1fr) 110px; align-items: center; padding: 0 22px; }
+  .thead { height: 42px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); border-bottom: 1px solid var(--border); }
+  .thead span:last-child, .trow .pts { text-align: right; }
+  .trow { min-height: 58px; position: relative; }
+  .trow + .trow { border-top: 1px solid var(--border); }
+  .trow .rank { font-size: 13px; font-weight: 800; color: var(--muted); }
+  .trow .who { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .trow .name { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .trow .pts { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .trow.you { background: var(--high); }
+  .trow.you::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 10px; background: var(--cta); }
+  .trow.top .rank { color: var(--cta); }
+
+  .rules { display: flex; flex-direction: column; }
+  .rule { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; }
+  .rule + .rule { border-top: 1px solid var(--border); }
+  .rule-left { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; }
+  .rule-left svg { width: 15px; height: 15px; color: var(--cta); flex-shrink: 0; }
+  .rule-val { font-size: 12px; font-weight: 800; color: var(--cta); white-space: nowrap; }
+  .card-title { display: flex; align-items: center; gap: 9px; margin: 0 0 8px; font-size: 16px; font-weight: 800; letter-spacing: -0.2px; }
+  .card-title svg { width: 18px; height: 18px; color: var(--cta); }
+
+  /* Option B layout */
+  .b-cols { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 22px; align-items: start; }
+  .rank-big { display: flex; align-items: center; gap: 12px; }
+  .rank-big strong { font-size: 36px; font-weight: 800; letter-spacing: -1px; line-height: 1; }
+  .rank-big span { font-size: 11px; color: var(--muted); line-height: 1.35; }
+  .points-total { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+  .points-total strong { display: block; font-size: 26px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.1; }
+  .points-total strong span { font-size: 11px; color: var(--cta); }
+  .b-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 100px; align-items: center; padding: 0 22px; min-height: 62px; position: relative; }
+  .b-row + .b-row { border-top: 1px solid var(--border); }
+  .b-row .rank { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .b-row.top .rank { color: var(--cta); }
+  .b-row.first { min-height: 78px; background: var(--high); }
+  .b-row.first .rank { font-size: 26px; }
+  .b-row.you { background: var(--high); }
+  .b-row.you::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 10px; background: var(--cta); }
+  .b-row .who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .b-row .name { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .b-row .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .b-row .pts { text-align: right; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .b-row.first .pts { font-size: 18px; }
+
+  /* Option C layout */
+  .spot { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; align-items: stretch; }
+  .hero { display: flex; align-items: center; gap: 22px; padding: 28px; }
+  .hero-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .hero-name { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.15; }
+  .hero-pts { font-size: 20px; font-weight: 800; letter-spacing: -0.3px; font-variant-numeric: tabular-nums; }
+  .hero-pts span { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .mini-stack { display: flex; flex-direction: column; gap: 14px; }
+  .mini { flex: 1; display: flex; align-items: center; gap: 14px; padding: 16px 20px; }
+  .mini-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .mini-name { font-size: 13px; font-weight: 700; }
+  .mini-rank { font-size: 11px; font-weight: 800; color: var(--muted); }
+  .mini-pts { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .c-bottom { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+  .strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding: 0; overflow: hidden; }
+  .strip-cell { padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
+  .strip-cell + .strip-cell { border-left: 1px solid var(--border); }
+  .strip-cell .lbl { font-size: 11px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .strip-cell .lbl svg { width: 13px; height: 13px; color: var(--cta); flex-shrink: 0; }
+  .strip-cell strong { font-size: 14px; font-weight: 800; color: var(--cta); font-variant-numeric: tabular-nums; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .legend strong { color: var(--ink); }
+
+  @media (max-width: 900px) {
+    .cols, .b-cols, .spot, .c-bottom { grid-template-columns: 1fr; }
+    .podium { grid-template-columns: 1fr; }
+    .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .strip-cell:nth-child(3) { border-left: 0; border-top: 1px solid var(--border); }
+    .strip-cell:nth-child(4) { border-top: 1px solid var(--border); }
+    .frame { padding: 22px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="page-label">SpacePoint Learn — Leaderboard</div>
+  <h1 class="page-h1">Leaderboard — 3 wireframe options</h1>
+  <p class="page-sub">All options fix the broken highlight/tint colors, remove the heavy three-column standing banner, and keep the same data: global / program scope, your standing, top 3, rankings, and how points work.</p>
+
+  <!-- OPTION A -->
+  <section class="option">
+    <div class="option-head"><span class="option-tag">A</span><h2 class="option-title">Slim standing strip + podium + table + points rail</h2></div>
+    <p class="option-note">Closest to your current page, cleaned up: scope toggle moves into the header, “Your standing” becomes one slim strip, podium cards are flat and equal, and the current-user row gets a proper highlight.</p>
+    <div class="frame">
+      <div class="page">
+        <div class="topbar">
+          <h3 class="h1">Leaderboard</h3>
+          <div class="filters">
+            <div class="seg">
+              <button class="on" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>Global <span class="count">128</span></button>
+              <button type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>My Program <span class="count">24</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card standing">
+          <div class="standing-block">
+            <div>
+              <div class="upper" style="margin-bottom:4px">Your rank</div>
+              <div class="rank-big" style="gap:8px"><strong class="num">#5</strong><span>of 128</span></div>
+            </div>
+            <div class="vdiv"></div>
+            <div class="standing-block" style="gap:11px">
+              <div class="avatar solid">SA</div>
+              <div>
+                <div class="standing-name">Sara Ahmed</div>
+                <div class="tiny muted">@saraa</div>
+              </div>
+            </div>
+          </div>
+          <div class="standing-points">
+            <div class="upper" style="margin-bottom:4px">Total points</div>
+            <strong class="num">1,240 <span>PTS</span></strong>
+          </div>
+        </div>
+
+        <div class="cols">
+          <div class="stack">
+            <div class="podium">
+              <div class="card podium-card">
+                <div class="avatar lg">OM</div>
+                <div class="podium-rank num">#2</div>
+                <div class="podium-name">Omar Malik</div>
+                <div class="podium-pts num">2,150 <span>pts</span></div>
+              </div>
+              <div class="card card-high podium-card first">
+                <span class="chip chip-leader leader-flag">Leader</span>
+                <div class="avatar xl">LY</div>
+                <div class="podium-rank num">#1</div>
+                <div class="podium-name">Layla Youssef</div>
+                <div class="podium-pts num">2,480 <span>pts</span></div>
+              </div>
+              <div class="card podium-card">
+                <div class="avatar lg">KH</div>
+                <div class="podium-rank num">#3</div>
+                <div class="podium-name">Khalid Hassan</div>
+                <div class="podium-pts num">1,890 <span>pts</span></div>
+              </div>
+            </div>
+
+            <div class="card table">
+              <div class="thead"><span>Rank</span><span>Learner</span><span>Points</span></div>
+              <div class="trow"><span class="rank num">#4</span><div class="who"><div class="avatar">NF</div><span class="name">Nour Faris</span></div><span class="pts">1,520 pts</span></div>
+              <div class="trow you"><span class="rank num">#5</span><div class="who"><div class="avatar solid">SA</div><span class="name">Sara Ahmed <span class="chip chip-you">You</span></span></div><span class="pts">1,240 pts</span></div>
+              <div class="trow"><span class="rank num">#6</span><div class="who"><div class="avatar">MA</div><span class="name">Mohammed Ali</span></div><span class="pts">1,110 pts</span></div>
+              <div class="trow"><span class="rank num">#7</span><div class="who"><div class="avatar">RD</div><span class="name">Rania Darwish</span></div><span class="pts">980 pts</span></div>
+            </div>
+          </div>
+
+          <aside class="card">
+            <h4 class="card-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>How points work</h4>
+            <div class="rules">
+              <div class="rule"><div class="rule-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>Course quiz (1st try)</div><span class="rule-val">+50</span></div>
+              <div class="rule"><div class="rule-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>Course quiz (with hints)</div><span class="rule-val">+20</span></div>
+              <div class="rule"><div class="rule-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>Space missions</div><span class="rule-val">By variant</span></div>
+              <div class="rule"><div class="rule-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h4"/><path d="M8 10v4"/></svg>Live Quiz &amp; Arcade</div><span class="rule-val">Speed-scored</span></div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- OPTION B -->
+  <section class="option">
+    <div class="option-head"><span class="option-tag">B</span><h2 class="option-title">Table-first with left rail</h2></div>
+    <p class="option-note">No podium cards at all — the top 3 are emphasized rows at the top of a single standings table. Your standing and the points guide live in a left rail. Best when there can be long lists and you want the ranking to be the hero.</p>
+    <div class="frame">
+      <div class="page">
+        <div class="topbar">
+          <h3 class="h1">Leaderboard</h3>
+          <div class="filters">
+            <div class="seg">
+              <button class="on" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>Global <span class="count">128</span></button>
+              <button type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>My Program <span class="count">24</span></button>
+            </div>
+            <div class="select">Satkit Summer Camp <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></div>
+          </div>
+        </div>
+
+        <div class="b-cols">
+          <aside class="stack">
+            <div class="card">
+              <div class="upper" style="margin-bottom:8px">Your standing</div>
+              <div class="rank-big"><strong class="num">#5</strong><span>of 128 ranked<br/>explorers</span></div>
+              <div style="display:flex;align-items:center;gap:10px;margin-top:16px">
+                <div class="avatar solid">SA</div>
+                <div><div class="standing-name">Sara Ahmed</div><div class="tiny muted">@saraa</div></div>
+              </div>
+              <div class="points-total">
+                <div class="upper" style="margin-bottom:4px">Total points</div>
+                <strong class="num">1,240 <span>PTS</span></strong>
+              </div>
+            </div>
+
+            <div class="card">
+              <h4 class="card-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>How points work</h4>
+              <div class="rules">
+                <div class="rule"><div class="rule-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>Course quiz (1st try)</div><span class="rule-val">+50</span></div>
+                <div class="rule"><div class="rule-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>Course quiz (with hints)</div><span class="rule-val">+20</span></div>
+                <div class="rule"><div class="rule-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>Space missions</div><span class="rule-val">By variant</span></div>
+                <div class="rule"><div class="rule-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h4"/><path d="M8 10v4"/></svg>Live Quiz &amp; Arcade</div><span class="rule-val">Speed-scored</span></div>
+              </div>
+            </div>
+          </aside>
+
+          <div class="card table">
+            <div class="thead" style="display:grid;grid-template-columns:64px minmax(0,1fr) 100px;padding:0 22px;height:42px;align-items:center;border-bottom:1px solid var(--border)"><span>Rank</span><span>Learner</span><span style="text-align:right">Points</span></div>
+            <div class="b-row first top">
+              <span class="rank">#1</span>
+              <div class="who"><div class="avatar xl" style="width:46px;height:46px;font-size:15px">LY</div><div><div class="name">Layla Youssef <span class="chip chip-leader">Leader</span></div><div class="sub">Top of the leaderboard</div></div></div>
+              <span class="pts">2,480 pts</span>
+            </div>
+            <div class="b-row top">
+              <span class="rank">#2</span>
+              <div class="who"><div class="avatar">OM</div><div><div class="name">Omar Malik</div></div></div>
+              <span class="pts">2,150 pts</span>
+            </div>
+            <div class="b-row top">
+              <span class="rank">#3</span>
+              <div class="who"><div class="avatar">KH</div><div><div class="name">Khalid Hassan</div></div></div>
+              <span class="pts">1,890 pts</span>
+            </div>
+            <div class="b-row">
+              <span class="rank">#4</span>
+              <div class="who"><div class="avatar">NF</div><div><div class="name">Nour Faris</div></div></div>
+              <span class="pts">1,520 pts</span>
+            </div>
+            <div class="b-row you">
+              <span class="rank">#5</span>
+              <div class="who"><div class="avatar solid">SA</div><div><div class="name">Sara Ahmed <span class="chip chip-you">You</span></div></div></div>
+              <span class="pts">1,240 pts</span>
+            </div>
+            <div class="b-row">
+              <span class="rank">#6</span>
+              <div class="who"><div class="avatar">MA</div><div><div class="name">Mohammed Ali</div></div></div>
+              <span class="pts">1,110 pts</span>
+            </div>
+            <div class="b-row">
+              <span class="rank">#7</span>
+              <div class="who"><div class="avatar">RD</div><div><div class="name">Rania Darwish</div></div></div>
+              <span class="pts">980 pts</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- OPTION C -->
+  <section class="option">
+    <div class="option-head"><span class="option-tag">C</span><h2 class="option-title">Spotlight #1 + mini cards + table + points strip</h2></div>
+    <p class="option-note">The winner gets a hero card, #2 and #3 stack next to them as compact cards, the rest stays a table, and the points guide becomes a 4-column strip below. Most celebratory — good if you want the leaderboard to feel rewarding.</p>
+    <div class="frame">
+      <div class="page">
+        <div class="topbar">
+          <h3 class="h1">Leaderboard</h3>
+          <div class="filters">
+            <div class="seg">
+              <button class="on" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>Global <span class="count">128</span></button>
+              <button type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>My Program <span class="count">24</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="spot">
+          <div class="card card-high hero">
+            <div class="avatar xl" style="width:88px;height:88px;font-size:26px">LY</div>
+            <div class="hero-body">
+              <span class="chip chip-leader" style="align-self:flex-start">#1 Leader</span>
+              <h4 class="hero-name">Layla Youssef</h4>
+              <div class="hero-pts num">2,480 <span>pts</span></div>
+            </div>
+          </div>
+          <div class="mini-stack">
+            <div class="card mini">
+              <div class="avatar lg">OM</div>
+              <div class="mini-body"><div class="mini-rank num">#2</div><div class="mini-name">Omar Malik</div></div>
+              <div class="mini-pts num">2,150 pts</div>
+            </div>
+            <div class="card mini">
+              <div class="avatar lg">KH</div>
+              <div class="mini-body"><div class="mini-rank num">#3</div><div class="mini-name">Khalid Hassan</div></div>
+              <div class="mini-pts num">1,890 pts</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="standing card" style="padding:16px 22px">
+          <div class="standing-block">
+            <div class="avatar solid">SA</div>
+            <div>
+              <div class="standing-name">Sara Ahmed <span class="chip chip-you">You</span></div>
+              <div class="tiny muted">Global standings</div>
+            </div>
+          </div>
+          <div class="standing-block" style="gap:26px">
+            <div style="text-align:right"><div class="upper" style="margin-bottom:2px">Your rank</div><strong class="num" style="font-size:18px">#5 <span class="tiny muted" style="font-weight:500">of 128</span></strong></div>
+            <div style="text-align:right"><div class="upper" style="margin-bottom:2px">Points</div><strong class="num" style="font-size:18px">1,240</strong></div>
+          </div>
+        </div>
+
+        <div class="c-bottom">
+          <div class="card table">
+            <div class="thead"><span>Rank</span><span>Learner</span><span>Points</span></div>
+            <div class="trow"><span class="rank num">#4</span><div class="who"><div class="avatar">NF</div><span class="name">Nour Faris</span></div><span class="pts">1,520 pts</span></div>
+            <div class="trow you"><span class="rank num">#5</span><div class="who"><div class="avatar solid">SA</div><span class="name">Sara Ahmed <span class="chip chip-you">You</span></span></div><span class="pts">1,240 pts</span></div>
+            <div class="trow"><span class="rank num">#6</span><div class="who"><div class="avatar">MA</div><span class="name">Mohammed Ali</span></div><span class="pts">1,110 pts</span></div>
+            <div class="trow"><span class="rank num">#7</span><div class="who"><div class="avatar">RD</div><span class="name">Rania Darwish</span></div><span class="pts">980 pts</span></div>
+          </div>
+
+          <div class="card strip">
+            <div class="strip-cell"><span class="lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>Quiz 1st try</span><strong>+50</strong></div>
+            <div class="strip-cell"><span class="lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>Quiz with hints</span><strong>+20</strong></div>
+            <div class="strip-cell"><span class="lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>Space missions</span><strong>By variant</strong></div>
+            <div class="strip-cell"><span class="lbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h4"/><path d="M8 10v4"/></svg>Live Quiz &amp; Arcade</span><strong>Speed</strong></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="legend">
+    <span><strong>Fixed in all:</strong> valid current-user highlight (no broken opacity colors), no explanatory clutter, 10px radius, solid colors only.</span>
+    <span><strong>Recommended:</strong> A — simple hierarchy, or B if lists can get long.</span>
+  </div>
+</div>
+</body>
+</html>

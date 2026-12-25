@@ -46,8 +46,8 @@ export const getJoinableRunsApi = () => api.get<JoinableRun[]>("/games/play/join
 export const joinRunApi = (runId: string, avatar?: string | null) =>
   api.post<Participant>(`/games/play/runs/${runId}/join`, { avatar: avatar ?? null }).then((r) => r.data);
 
-export const updateMyProfileApi = (runId: string, nickname: string, avatar: string | null) =>
-  api.patch<Participant>(`/games/play/runs/${runId}/me`, { nickname, avatar }).then((r) => r.data);
+export const updateMyProfileApi = (runId: string, avatar: string | null) =>
+  api.patch<Participant>(`/games/play/runs/${runId}/me`, { avatar }).then((r) => r.data);
 
 export const getPlayRosterApi = (runId: string) =>
   api.get<RosterEntry[]>(`/games/play/runs/${runId}/roster`).then((r) => r.data);

@@ -1,0 +1,479 @@
+{
+  "bloomLevels": [
+    {
+      "id": "remember",
+      "name": "Remember",
+      "verb": "recall facts and terms"
+    },
+    {
+      "id": "understand",
+      "name": "Understand",
+      "verb": "explain ideas in your own words"
+    },
+    {
+      "id": "apply",
+      "name": "Apply",
+      "verb": "use a method in a new situation"
+    },
+    {
+      "id": "analyze",
+      "name": "Analyze",
+      "verb": "break a problem into parts and find causes"
+    },
+    {
+      "id": "evaluate",
+      "name": "Evaluate",
+      "verb": "judge options against criteria"
+    },
+    {
+      "id": "create",
+      "name": "Create",
+      "verb": "design something new that works"
+    }
+  ],
+  "guides": {
+    "build": {
+      "title": "Build Sprint: designing a satellite",
+      "idea": "Engineers never pick parts one by one. Every part costs mass, space and power, and the whole satellite must still meet the mission. This balancing act is called systems engineering, and it is judged against budgets: how much the rocket can carry, how much fits inside, and how much energy the solar panels and battery provide.",
+      "concepts": [
+        "Mass and volume budgets (a 1U cube is 10 cm, up to 1.33 kg)",
+        "Power margin: make at least 20% more than you use",
+        "Battery depth of discharge: use at most 30% per eclipse",
+        "Safe integration: ESD strap first, battery last"
+      ],
+      "bloom": {
+        "apply": "Use the power and battery rules to check your build",
+        "analyze": "Find which requirement fails and why",
+        "evaluate": "Judge your build against the brief, like a competition judge",
+        "create": "Design a complete satellite that works"
+      },
+      "example": {
+        "setup": "Your satellite uses 4 W on average. The body-mounted solar cells on a 3U frame give about 3 W.",
+        "question": "Is that enough power?",
+        "options": [
+          "No: add the deployable panels (+5 W)",
+          "Yes: 3 W is close enough",
+          "Yes, if the battery is bigger"
+        ],
+        "correct": 0,
+        "explain": "3 W made against 4 W used is a 25% shortfall, and a bigger battery only stores energy, it doesn't make it. With the panels you make 8 W: a 100% margin."
+      },
+      "activity": [
+        "Read today's mission card",
+        "Pick parts while watching the mass, volume, power and battery meters",
+        "Put the integration steps in a safe order, and leave out the unsafe ones",
+        "Marked: brief 40, safety 25, procedure 20, time 15"
+      ],
+      "book": "SatKit book · Mission Labs 2, 3, 5 and 7"
+    },
+    "ground": {
+      "title": "Ground Control: reading telemetry",
+      "idea": "A satellite can't be seen or touched once it's in orbit. Operators learn about its health only from telemetry: numbers like battery voltage, temperature and spin rate, sent down on every pass. Their skill is telling normal patterns from real problems, finding the subsystem responsible, and choosing a safe response.",
+      "concepts": [
+        "Nominal vs. anomalous: not every dip is a fault",
+        "Eclipses: about 36 of every 95 minutes in Earth's shadow",
+        "Subsystems: power, attitude control, radio, flight computer",
+        "Limits: the red line an operator watches"
+      ],
+      "bloom": {
+        "understand": "Read what a telemetry chart is showing",
+        "analyze": "Link two channels to find the cause",
+        "evaluate": "Choose the safest action from several"
+      },
+      "example": {
+        "setup": "Battery voltage drops for 36 minutes every 95 minutes, then climbs back to the same level. The solar current is zero during each drop.",
+        "question": "What is happening?",
+        "options": [
+          "Normal eclipses",
+          "The battery is failing",
+          "The solar panels are broken"
+        ],
+        "correct": 0,
+        "explain": "Zero solar current at regular intervals means Earth's shadow. The voltage fully recovers each orbit, so nothing is wrong: good operators don't react to normal behavior."
+      },
+      "activity": [
+        "Read the story and the telemetry charts",
+        "Make three calls: what's happening, which subsystem, what to do",
+        "Each call is explained right after you make it"
+      ],
+      "book": "SatKit book · Mission Labs 1, 3, 4 and 6"
+    },
+    "daily": {
+      "title": "Mission of the Day: estimate, test, improve",
+      "idea": "Real engineering problems rarely come with the formula next to them. You make an estimate, test it against physics, and use what you learn to get closer. Each try in this puzzle tells you what your answer would really mean, so every guess teaches you something, even a wrong one.",
+      "concepts": [
+        "Kepler's third law: higher orbits are slower",
+        "Energy = power × time (watt-hours)",
+        "Data = rate × time, with 8 bits in a byte",
+        "Radio travels at the speed of light, about 300,000 km/s"
+      ],
+      "bloom": {
+        "remember": "Recall the right relationship for the problem",
+        "apply": "Calculate an answer with it",
+        "analyze": "Use each clue to see how far off you are, and why"
+      },
+      "example": {
+        "setup": "Mars is 225 million km away. Radio travels about 300,000 km every second.",
+        "question": "How long does a command take to reach Mars?",
+        "options": [
+          "About 12.5 minutes",
+          "About 1.25 minutes",
+          "About 2 hours"
+        ],
+        "correct": 0,
+        "explain": "225,000,000 ÷ 300,000 = 750 seconds, and 750 ÷ 60 = 12.5 minutes. That's why Mars missions are commanded in advance, not driven live."
+      },
+      "activity": [
+        "Every Orbit student gets the same puzzle today",
+        "Six tries: each one shows higher or lower and a physics clue",
+        "Solve it in fewer tries for a higher score, then copy your result to share"
+      ],
+      "book": "SatKit book · Physics units 5 and 10, Mission Labs 1, 3 and 6"
+    },
+    "adaptive": {
+      "title": "Adaptive lessons: just hard enough",
+      "idea": "People learn best when a task is a little beyond what they can already do, but not so far that they give up. Orbit keeps a level for each student in each skill, and a difficulty for each question, then picks questions a student should get right about 3 times in 4. When a student struggles it helps honestly, and the marking never changes.",
+      "concepts": [
+        "Zone of proximal development: just beyond what you can do alone",
+        "A level per skill, rising as you answer correctly",
+        "Honest help: a hint, then an easier question of the same skill",
+        "Teachers see who is behind the expected progress"
+      ],
+      "bloom": {
+        "remember": "Easier questions rebuild the facts first",
+        "understand": "Most questions check you can explain and use an idea",
+        "apply": "Challenge questions ask you to use it in new ways"
+      },
+      "example": {
+        "setup": "A student has answered three questions in a row wrong.",
+        "question": "What does Orbit do next?",
+        "options": [
+          "Gives an easier question of the same skill, labeled “Easier”",
+          "Marks the next answer as right",
+          "Ends the lesson"
+        ],
+        "correct": 0,
+        "explain": "Orbit changes which question comes next, never how answers are marked, and always tells the student what changed."
+      },
+      "activity": [
+        "Pick a lesson and move the student's level",
+        "Watch which questions Orbit picks, and each one's chance of being right",
+        "Start the lesson and answer wrong on purpose to see the hint and the easier question"
+      ],
+      "book": "Used in every lesson and the Daily Mission"
+    },
+    "circuit": {
+      "title": "Circuit Lab: series and parallel",
+      "idea": "Every satellite is full of circuits. Current flows from the battery, through the parts, and back. Resistors control how much flows. In series the current has one path, so resistances add up. In parallel it has several paths, so the total resistance drops below even the smallest resistor, and each branch gets the full battery voltage.",
+      "concepts": [
+        "Ohm's law: I = V ÷ R",
+        "Series: R = R₁ + R₂ (same current everywhere)",
+        "Parallel: R = (R₁ × R₂) ÷ (R₁ + R₂) (same voltage on each branch)",
+        "Colour code: two digits, then the number of zeros"
+      ],
+      "bloom": {
+        "remember": "Read a resistor's value from its colour bands",
+        "understand": "Explain why parallel resistance is smaller",
+        "apply": "Calculate total resistance and current",
+        "analyze": "Work out how current splits between branches"
+      },
+      "example": {
+        "setup": "Two 100 Ω resistors are connected in parallel.",
+        "question": "What is the total resistance?",
+        "options": [
+          "50 Ω",
+          "200 Ω",
+          "100 Ω"
+        ],
+        "correct": 0,
+        "explain": "(100 × 100) ÷ (100 + 100) = 10,000 ÷ 200 = 50 Ω. Two equal paths let twice the current through, so the resistance halves. 200 Ω would be series."
+      },
+      "activity": [
+        "Explore: switch between series and parallel, change the resistors and the battery",
+        "Watch the formula update and the current flow on the breadboard",
+        "Test: five calculations, some from colour bands only"
+      ],
+      "book": "SatKit book · Physics unit 10 (Electric circuits), Mission Lab 3"
+    },
+    "orbit": {
+      "title": "Orbit Lab: why higher means slower",
+      "idea": "A satellite is always falling toward Earth, but moving sideways so fast that it keeps missing. Closer to Earth gravity pulls harder, so the satellite must go faster to stay up. Higher up it moves slower and has farther to go, so each lap takes longer.",
+      "concepts": [
+        "Orbital speed: v = √(μ/r)",
+        "Period (Kepler's third law): T = 2π√(r³/μ)",
+        "r is from Earth's centre: 6371 km + altitude",
+        "Eclipse: the part of each orbit in Earth's shadow"
+      ],
+      "bloom": {
+        "understand": "Explain why low orbits are faster",
+        "apply": "Calculate period, speed and laps per day",
+        "analyze": "Work backwards from a period to an altitude"
+      },
+      "example": {
+        "setup": "The ISS flies at about 420 km and takes about 93 minutes per orbit.",
+        "question": "A satellite at 800 km takes…",
+        "options": [
+          "Longer than 93 minutes",
+          "Shorter than 93 minutes",
+          "Exactly 93 minutes"
+        ],
+        "correct": 0,
+        "explain": "Higher orbit, bigger r, so T = 2π√(r³/μ) grows: about 101 minutes at 800 km."
+      },
+      "activity": [
+        "Explore: move the controls and watch the drawing and the formula change",
+        "Test: five calculations with new numbers every attempt; wrong answers show the working"
+      ],
+      "book": "SatKit book · Physics unit 5, Mission Lab 1"
+    },
+    "power": {
+      "title": "Power Lab: sunlight, shadow and batteries",
+      "idea": "Solar panels make the most power when they face the Sun directly. Tilt them and they catch less light: the power falls with the cosine of the angle. In Earth's shadow they make nothing, so the battery must carry the satellite through every eclipse, using only part of its charge so it lasts for years.",
+      "concepts": [
+        "P = P₀ × cos θ (θ = angle away from the Sun)",
+        "Energy = power × time (Wh)",
+        "Depth of discharge: use only 20–30% per eclipse",
+        "Make more than you use, across the whole orbit"
+      ],
+      "bloom": {
+        "understand": "Explain why tilt and shadow cut the power",
+        "apply": "Calculate panel power and eclipse energy",
+        "evaluate": "Judge whether a battery is big enough"
+      },
+      "example": {
+        "setup": "A panel makes 10 W facing the Sun.",
+        "question": "How much does it make tilted 60° away?",
+        "options": [
+          "5 W",
+          "6 W",
+          "10 W"
+        ],
+        "correct": 0,
+        "explain": "cos 60° = 0.5, so 10 × 0.5 = 5 W."
+      },
+      "activity": [
+        "Explore: move the controls and watch the drawing and the formula change",
+        "Test: five calculations with new numbers every attempt; wrong answers show the working"
+      ],
+      "book": "SatKit book · Mission Lab 3 (Electrical Power System)"
+    },
+    "link": {
+      "title": "Radio Link Lab: decibels and distance",
+      "idea": "A radio signal spreads out as it travels, so its power drops with the square of the distance. Engineers count these huge changes in decibels (dB): every 3 dB is half the power, and doubling the distance costs 6 dB. A link works if the received signal is still above what the radio can hear, with some margin to spare.",
+      "concepts": [
+        "dBm = 10·log₁₀(power in mW); 1 W = 30 dBm",
+        "Path loss: FSPL = 20·log₁₀(d km) + 20·log₁₀(f MHz) + 32.44",
+        "Received = sent + antenna gains − losses",
+        "Margin = received − sensitivity (aim for 3 dB or more)"
+      ],
+      "bloom": {
+        "understand": "Explain why distance weakens a signal",
+        "apply": "Add and subtract decibels in a link budget",
+        "evaluate": "Decide whether a link will work"
+      },
+      "example": {
+        "setup": "A ground station hears the satellite at 1,000 km.",
+        "question": "At 2,000 km the signal is…",
+        "options": [
+          "6 dB weaker (a quarter of the power)",
+          "Half as strong (3 dB)",
+          "The same"
+        ],
+        "correct": 0,
+        "explain": "Twice the distance, a quarter of the power: 20·log₁₀(2) ≈ 6 dB."
+      },
+      "activity": [
+        "Explore: move the controls and watch the drawing and the formula change",
+        "Test: five calculations with new numbers every attempt; wrong answers show the working"
+      ],
+      "book": "SatKit book · Physics unit 12, Mission Lab 6"
+    },
+    "rocket": {
+      "title": "Rocket Lab: the rocket equation",
+      "idea": "A rocket speeds up by throwing mass out of its nozzle. How much speed it can gain (Δv) depends on how fast the exhaust leaves and on how much of the rocket is fuel. Because the gain grows only with the logarithm of the mass ratio, rockets drop empty stages: carrying dead weight wastes fuel.",
+      "concepts": [
+        "Δv = vₑ·ln(m₀/m₁)",
+        "vₑ = Isp × g₀ (g₀ = 9.81 m/s²)",
+        "Low orbit needs about 9.4 km/s of Δv, including losses",
+        "Staging: drop empty tanks to save mass"
+      ],
+      "bloom": {
+        "apply": "Calculate Δv from masses and exhaust speed",
+        "analyze": "Compare one stage with two",
+        "evaluate": "Judge whether a design can reach orbit"
+      },
+      "example": {
+        "setup": "Two rockets are identical, except one drops its empty first-stage tank.",
+        "question": "Which reaches a higher speed?",
+        "options": [
+          "The one that drops the tank",
+          "They are the same",
+          "The one that keeps it"
+        ],
+        "correct": 0,
+        "explain": "After the drop, the remaining fuel pushes less mass, so the mass ratio of the second burn is better."
+      },
+      "activity": [
+        "Explore: move the controls and watch the drawing and the formula change",
+        "Test: five calculations with new numbers every attempt; wrong answers show the working"
+      ],
+      "book": "SatKit book · Physics units 2 and 3"
+    },
+    "eo": {
+      "title": "Earth Observation Lab: seeing plants from space",
+      "idea": "Healthy leaves absorb red light for photosynthesis but reflect near-infrared strongly, which our eyes can't see. Satellite cameras measure both, and the NDVI index compares them: close to +1 for thick healthy vegetation, near 0 for sand and rock, below 0 for water. How small a detail a satellite can see depends on its pixel size on the ground.",
+      "concepts": [
+        "NDVI = (NIR − Red) ÷ (NIR + Red)",
+        "Plants: high NDVI; desert: near 0; water: below 0",
+        "Ground pixel size = altitude × pixel pitch ÷ focal length",
+        "Bands: red, green, blue and near-infrared"
+      ],
+      "bloom": {
+        "understand": "Explain why plants look bright in near-infrared",
+        "apply": "Calculate NDVI and pixel size",
+        "analyze": "Classify the ground from its numbers"
+      },
+      "example": {
+        "setup": "Pixel A: NIR 0.50, red 0.08. Pixel B: NIR 0.30, red 0.28.",
+        "question": "Which is healthy vegetation?",
+        "options": [
+          "Pixel A (NDVI ≈ 0.72)",
+          "Pixel B (NDVI ≈ 0.03)",
+          "Both"
+        ],
+        "correct": 0,
+        "explain": "A: (0.50 − 0.08) ÷ 0.58 ≈ 0.72, strong vegetation. B is almost 0: bare ground."
+      },
+      "activity": [
+        "Explore: switch between true colour, near-infrared and NDVI, then tap pixels",
+        "Change altitude and lens to see what one pixel covers",
+        "Test: five calculations with new numbers every attempt; wrong answers show the working"
+      ],
+      "book": "SatKit book · Physics unit 12; Earth from Space track"
+    },
+    "thermal": {
+      "title": "Thermal Lab: hot side, cold side",
+      "idea": "In space there's no air to carry heat away, so a satellite's temperature is a balance: sunlight absorbed against heat radiated. How much it absorbs depends on its surface (absorptivity α); how well it radiates depends on emissivity ε. That's why satellites are wrapped in white paint, gold foil and silver tape.",
+      "concepts": [
+        "Absorbed = α × 1361 W/m² (sunlight)",
+        "Radiated = ε·σ·T⁴ (Stefan–Boltzmann)",
+        "Flat plate facing the Sun: T = (α·S ÷ 2εσ)^¼",
+        "°C = K − 273.15"
+      ],
+      "bloom": {
+        "understand": "Explain why surface colour changes temperature",
+        "apply": "Calculate an equilibrium temperature",
+        "evaluate": "Choose a coating for a job"
+      },
+      "example": {
+        "setup": "Two plates face the Sun: one black, one white.",
+        "question": "Which stays cooler?",
+        "options": [
+          "White: it absorbs much less sunlight",
+          "Black: it radiates better",
+          "Neither"
+        ],
+        "correct": 0,
+        "explain": "Both radiate about equally (ε ≈ 0.9), but white absorbs only about 20% of sunlight: roughly −46 °C against +62 °C."
+      },
+      "activity": [
+        "Explore: move the controls and watch the drawing and the formula change",
+        "Test: five calculations with new numbers every attempt; wrong answers show the working"
+      ],
+      "book": "SatKit book · Physics unit 9, Mission Lab 2"
+    },
+    "attitude": {
+      "title": "Attitude Lab: turning without pushing",
+      "idea": "A satellite can't push against anything in space, so how does it turn its camera? It spins a small heavy wheel inside. Angular momentum is conserved, so when the wheel spins one way, the satellite turns the other way. A heavier wheel or a faster spin turns the satellite faster.",
+      "concepts": [
+        "Angular momentum L = I·ω is conserved",
+        "I_wheel·ω_wheel = I_sat·ω_sat (opposite directions)",
+        "rpm → rad/s: × 2π ÷ 60",
+        "Time to turn = angle ÷ rate"
+      ],
+      "bloom": {
+        "understand": "Explain why the satellite turns the opposite way",
+        "apply": "Calculate turn rate and time",
+        "analyze": "Predict what changes when the wheel speed changes"
+      },
+      "example": {
+        "setup": "The reaction wheel starts spinning clockwise.",
+        "question": "The satellite turns…",
+        "options": [
+          "Anticlockwise",
+          "Clockwise",
+          "Not at all"
+        ],
+        "correct": 0,
+        "explain": "Total angular momentum stays zero, so the body must turn the opposite way to the wheel."
+      },
+      "activity": [
+        "Explore: move the controls and watch the drawing and the formula change",
+        "Test: five calculations with new numbers every attempt; wrong answers show the working"
+      ],
+      "book": "SatKit book · Physics unit 6, Mission Lab 5"
+    },
+    "data": {
+      "title": "Data Lab: from pixels to downloads",
+      "idea": "Every image is just numbers: each pixel stores a brightness for each colour band, using a fixed number of bits. More pixels, bands or bits make a bigger file, and a satellite can only send so much during a short pass over the ground station. Engineers trade image quality, compression and download time.",
+      "concepts": [
+        "Size = width × height × bits × bands ÷ 8 (bytes)",
+        "Time = size in bits ÷ data rate",
+        "Compression shrinks files: 4:1 means a quarter of the size",
+        "An n-bit sensor splits its range into 2ⁿ steps"
+      ],
+      "bloom": {
+        "remember": "Recall that 1 byte = 8 bits",
+        "apply": "Calculate file sizes and download times",
+        "evaluate": "Decide how many images a pass can bring down"
+      },
+      "example": {
+        "setup": "A 1000 × 1000 image, 8 bits per pixel, one band.",
+        "question": "How big is it?",
+        "options": [
+          "1 MB",
+          "8 MB",
+          "1 GB"
+        ],
+        "correct": 0,
+        "explain": "1,000,000 pixels × 8 bits = 8,000,000 bits ÷ 8 = 1,000,000 bytes = 1 MB."
+      },
+      "activity": [
+        "Explore: move the controls and watch the drawing and the formula change",
+        "Test: five calculations with new numbers every attempt; wrong answers show the working"
+      ],
+      "book": "SatKit book · Mission Lab 4; Programming track"
+    },
+    "circuit2": {
+      "title": "Circuit Lab 2: LEDs and sensors",
+      "idea": "An LED needs a resistor in series, or too much current will burn it out: the resistor takes the leftover voltage. A voltage divider, two resistors in series, gives a smaller voltage in between, which is how a 3.3 V flight computer safely reads a 5 V or 9 V signal. Every resistor also turns power into heat, so it must be rated for it.",
+      "concepts": [
+        "LED resistor: R = (Vs − Vf) ÷ I",
+        "Divider: Vout = Vin × R₂ ÷ (R₁ + R₂)",
+        "Power in a resistor: P = I²R",
+        "A common resistor is rated ¼ W (250 mW)"
+      ],
+      "bloom": {
+        "apply": "Size an LED resistor",
+        "analyze": "Work out a divider's output",
+        "create": "Design a divider for a 3.3 V input"
+      },
+      "example": {
+        "setup": "A 5 V supply, a red LED that drops 2 V, and 20 mA wanted.",
+        "question": "Which resistor?",
+        "options": [
+          "150 Ω",
+          "250 Ω",
+          "100 Ω"
+        ],
+        "correct": 0,
+        "explain": "(5 − 2) ÷ 0.02 = 150 Ω."
+      },
+      "activity": [
+        "Explore: move the controls and watch the drawing and the formula change",
+        "Test: five calculations with new numbers every attempt; wrong answers show the working"
+      ],
+      "book": "SatKit book · Physics unit 10; Circuits for Satellites track"
+    }
+  }
+}

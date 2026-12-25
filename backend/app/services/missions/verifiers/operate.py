@@ -351,6 +351,8 @@ def briefing(variant: MissionVariant, *, mission_title: str, mission_summary: st
     briefing never burns a retry and a student can read the flight rules as
     many times as they like.
     """
+    from app.services.lms.points import MISSION_COMPLETION_POINTS
+
     config = variant.config or {}
     orbit = model_from_config(config)
     params = SpacecraftParams.from_config(config)
@@ -361,7 +363,7 @@ def briefing(variant: MissionVariant, *, mission_title: str, mission_summary: st
         "mission_summary": mission_summary,
         "variant_id": str(variant.id),
         "variant_label": variant.label,
-        "points": variant.points,
+        "points": MISSION_COMPLETION_POINTS,
         "pass_threshold": float(config.get("pass_threshold", DEFAULT_PASS_THRESHOLD)),
         "orbit": orbit_summary(orbit),
         "spacecraft": {

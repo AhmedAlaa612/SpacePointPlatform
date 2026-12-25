@@ -1,10 +1,8 @@
-"""Live Games Phase 2C, 8-1 — nickname assignment at signup and the
-POST /auth/me/nickname/reroll endpoint. Redis-free (uses the `client`
-fixture).
-"""
+"""Nicknames were retired in 2026-12: accounts never receive generated
+nicknames, `/auth/me` omits `nickname`, and `POST /auth/me/nickname/reroll`
+returns 404."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import status as http_status
@@ -12,13 +10,12 @@ from fastapi import status as http_status
 from app.core.security import create_access_token
 from app.models.instructors.invitation_code import InvitationCode
 from app.models.user import User
-from app.services.nicknames import assign_nickname
 
 
-async def _user(db, *, roles=None) -> User:
+async def _user(db, *, roles=None, nickname=None) -> User:
     user = User(
-        id=uuid.uuid4(), full_name="Nickname Router User", email=f"nickr-{uuid.uuid4().hex[:8]}@example.com",
-        password_hash="x", roles=list(roles) if roles else ["student"], status="active",
+        id=uuid.uuid4(), full_name="Real Name User", email=f"nickr-{uuid.uuid4().hex[:8]}@example.com",
+        password_hash="x", roles=list(roles) if roles else ["student"], status="active", nickname=nickname,
     )
     db.add(user)
     await db.flush()
@@ -30,8 +27,7 @@ def _headers(user: User) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_student_signup_gets_a_nickname_immediately(db, client):
-    # Signup is invite-only as of 2026-08-13.
+async def test_student_signup_does_not_assign_a_nickname(db, client):
     db.add(InvitationCode(
         id=uuid.uuid4(), code="NICKBATCH", kind="student", is_active=True, max_uses=100, used_count=0,
     ))
@@ -43,49 +39,25 @@ async def test_student_signup_gets_a_nickname_immediately(db, client):
     })
     assert resp.status_code == 201, resp.text
     body = resp.json()
-    assert body["user"]["nickname"]
+    assert "nickname" not in body["user"]
 
 
 @pytest.mark.asyncio
-async def test_me_returns_the_students_nickname(db, client):
-    student = await _user(db)
-    await assign_nickname(db, student)
+async def test_me_omits_legacy_nickname(db, client):
+    student = await _user(db, nickname="LegacyNick99")
     await db.commit()
 
     resp = await client.get("/auth/me", headers=_headers(student))
     assert resp.status_code == 200
-    assert resp.json()["nickname"] == student.nickname
+    assert "nickname" not in resp.json()
 
 
 @pytest.mark.asyncio
-async def test_reroll_requires_a_student_account(db, client):
+async def test_reroll_endpoint_is_retired(db, client):
+    student = await _user(db)
     ops = await _user(db, roles=["operations"])
     await db.commit()
-    resp = await client.post("/auth/me/nickname/reroll", headers=_headers(ops))
-    assert resp.status_code == http_status.HTTP_400_BAD_REQUEST
 
-
-@pytest.mark.asyncio
-async def test_reroll_changes_it_then_rate_limits_a_second_call(db, client):
-    student = await _user(db)
-    await assign_nickname(db, student)
-    original = student.nickname
-    await db.commit()
-
-    first = await client.post("/auth/me/nickname/reroll", headers=_headers(student))
-    assert first.status_code == 200, first.text
-    assert first.json()["nickname"] != original
-
-    second = await client.post("/auth/me/nickname/reroll", headers=_headers(student))
-    assert second.status_code == http_status.HTTP_429_TOO_MANY_REQUESTS
-
-
-@pytest.mark.asyncio
-async def test_reroll_works_again_after_the_cooldown(db, client):
-    student = await _user(db)
-    await assign_nickname(db, student)
-    student.nickname_rerolled_at = datetime.now(timezone.utc) - timedelta(days=8)
-    await db.commit()
-
-    resp = await client.post("/auth/me/nickname/reroll", headers=_headers(student))
-    assert resp.status_code == 200, resp.text
+    for caller in (student, ops):
+        resp = await client.post("/auth/me/nickname/reroll", headers=_headers(caller))
+        assert resp.status_code == http_status.HTTP_404_NOT_FOUND

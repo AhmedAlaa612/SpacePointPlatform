@@ -16,7 +16,7 @@ import { CountdownLeadIn } from "@/components/games/CountdownLeadIn"
 import { resolveQuizImageUrl } from "@/api/lms"
 
 /** Student play screen (Live Games Phase 2C, 8-8; world-class rework).
- * Phases: join → lobby (named roster + avatar/nickname picker, D18) →
+ * Phases: join → lobby (named roster + avatar picker, D18) →
  * countdown (shared 3-2-1 lead-in, synced off `question_started`) →
  * question (one persistent question+options view — unanswered,
  * locked-in-waiting, then revealed — replacing the old separate
@@ -86,8 +86,7 @@ export default function GamePlay() {
   const { currentUser } = useAuth()
 
   const [avatar] = useState<string | null>(null)
-  // My own in-game identity (nickname/avatar) — distinct from the profile
-  // nickname once the picker's been used, D18. Seeded by the join
+  // My own in-game identity (real name + avatar), D18. Seeded by the join
   // response and re-synced by an idempotent join call on page load (see
   // the effect below), since a mid-lobby refresh never re-fires the
   // "Join game" button's own click handler.
@@ -239,7 +238,7 @@ export default function GamePlay() {
 
   const locked = !!question && answeredPosition === question.position
   const answeredCount = roster.filter((r) => r.has_answered_current).length
-  const myNickname = me?.nickname ?? currentUser?.nickname ?? currentUser?.full_name ?? "You"
+  const myName = me?.nickname ?? currentUser?.full_name ?? "You"
 
   return (
     <div className="mx-auto max-w-3xl lg:max-w-4xl px-5 py-6 sm:py-10 flex flex-col gap-6 min-h-[70vh]">
@@ -249,7 +248,7 @@ export default function GamePlay() {
           <div>
             <h1 className="font-display text-2xl font-extrabold">Ready to play?</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              You'll play as <span className="font-semibold text-foreground">{myNickname}</span>
+              You'll play as <span className="font-semibold text-foreground">{myName}</span>
             </p>
           </div>
           <button
@@ -273,7 +272,7 @@ export default function GamePlay() {
 
           <AvatarNicknamePicker
             runId={runId}
-            nickname={myNickname}
+            name={myName}
             avatar={me?.avatar ?? null}
             onUpdated={setMe}
           />

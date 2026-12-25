@@ -158,7 +158,6 @@ class StudentSummaryOut(BaseModel):
     """
     id: UUID
     full_name: str
-    nickname: str | None = None
     email: str
     # The code this account signed up with, and its batch label if it was an
     # ops-issued one (2026-08-13). None for students who predate the gate.
@@ -240,7 +239,6 @@ class StudentCohortEnrollIn(BaseModel):
 class StudentProfileOut(BaseModel):
     id: UUID
     full_name: str
-    nickname: str | None = None
     # The account's default game avatar (an AVATAR_PRESETS key) — editable
     # here because a student could previously only change it from inside a
     # game lobby, which left staff no way to correct one.

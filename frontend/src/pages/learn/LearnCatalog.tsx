@@ -1,46 +1,52 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, CheckCircle2, Lock, Search, X } from "lucide-react";
-import { Card } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/primitives";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ArrowRight, BookOpen, CheckCircle2, Lock, Search, X } from "lucide-react";
 import {
   fetchCatalog,
   fetchLearningPaths,
   fetchMyCourses,
   fetchPublicCatalog,
   fetchPublicPaths,
-  fetchUpcomingPrograms,
+  // fetchUpcomingPrograms,
 } from "@/api/lms";
 import { useAuth } from "@/context/AuthContext";
-import { UpcomingProgramRow } from "./UpcomingProgramRow";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/primitives";
+import { cn } from "@/lib/utils";
+// import { UpcomingProgramRow } from "./UpcomingProgramRow";
 import { LearningPathCard } from "./LearnPaths";
 
 function formatPrice(cents: number, currency: string): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() }).format(cents / 100);
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: currency.toUpperCase(),
+  }).format(cents / 100);
 }
 
-/** /learn/catalog (design 1d/1e) — three tabs behind one route, so the API
- * contract and the URL both stay single. "Upcoming programs" is /public/catalog
- * (public cohorts, both `planned` and `registration_open` as of 2026-08-07 —
- * the dual "Notify me" / "Register now" CTA), no LMS-specific backend needed. */
+type CatalogTab = "courses" | "programs" | "paths";
+type StatusFilter = "all" | "in_progress" | "available" | "completed";
+
 export default function LearnCatalog() {
   const navigate = useNavigate();
-  // Default to the Courses tab for both logged-out visitors (/public/catalog)
-  // and signed-in learners; honor ?tab=paths or ?tab=programs.
   const { user } = useAuth();
   const isAuthed = !!user;
-  const [tab, setTab] = useState<"courses" | "paths" | "programs">(() => {
+
+  const [tab, setTab] = useState<CatalogTab>(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
+    // Programs tab hidden for now.
+    // if (t === "programs") return "programs";
     if (t === "paths") return "paths";
-    if (t === "programs") return "programs";
     return "courses";
   });
-  const [searchInput, setSearchInput] = useState(() => new URLSearchParams(window.location.search).get("q") ?? "");
-  const [search, setSearch] = useState(searchInput);
 
-  // Debounced so a search-as-you-type doesn't fire a request per keystroke.
+  const [searchInput, setSearchInput] = useState(
+    () => new URLSearchParams(window.location.search).get("q") ?? "",
+  );
+  const [search, setSearch] = useState(searchInput);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+
   useEffect(() => {
     const id = setTimeout(() => setSearch(searchInput), 300);
     return () => clearTimeout(id);
@@ -48,130 +54,294 @@ export default function LearnCatalog() {
 
   const { data: catalog, isLoading: catalogLoading } = useQuery({
     queryKey: [isAuthed ? "lms-catalog" : "public-catalog", search],
-    queryFn: () => (isAuthed ? fetchCatalog(search || undefined) : fetchPublicCatalog(search || undefined)),
+    queryFn: () =>
+      isAuthed ? fetchCatalog(search || undefined) : fetchPublicCatalog(search || undefined),
   });
+
+  /* Programs hidden for now.
+  const { data: programs, isLoading: programsLoading } = useQuery({
+    queryKey: ["lms-upcoming-programs"],
+    queryFn: fetchUpcomingPrograms,
+  });
+  */
+
   const { data: paths, isLoading: pathsLoading } = useQuery({
     queryKey: [isAuthed ? "lms-learning-paths" : "public-learning-paths"],
     queryFn: () => (isAuthed ? fetchLearningPaths() : fetchPublicPaths()),
   });
-  const { data: programs, isLoading: programsLoading } = useQuery({ queryKey: ["lms-upcoming-programs"], queryFn: fetchUpcomingPrograms });
-  const { data: dashboard } = useQuery({ queryKey: ["lms-my-courses"], queryFn: fetchMyCourses, enabled: isAuthed });
 
-  const enrolledIds = useMemo(() => new Set((dashboard?.courses ?? []).map((c) => c.course_id)), [dashboard]);
+  const { data: dashboard } = useQuery({
+    queryKey: ["lms-my-courses"],
+    queryFn: fetchMyCourses,
+    enabled: isAuthed,
+  });
+
+  const enrolledMap = useMemo(() => {
+    const map = new Map<
+      string,
+      { status: string; pct: number; modules_done: number; modules_total: number }
+    >();
+    for (const c of dashboard?.courses ?? []) {
+      map.set(c.course_id, c);
+    }
+    return map;
+  }, [dashboard]);
+
+  const handleTabChange = (nextTab: CatalogTab) => {
+    setTab(nextTab);
+    const sp = new URLSearchParams(window.location.search);
+    sp.set("tab", nextTab);
+    window.history.replaceState(null, "", `?${sp.toString()}`);
+  };
+
+  const filteredCourses = useMemo(() => {
+    if (!catalog) return [];
+    return catalog.filter((course) => {
+      const enrolledInfo = enrolledMap.get(course.id);
+      const isEnrolled = course.enrolled || !!enrolledInfo;
+      const isCompleted = enrolledInfo?.status === "completed" || enrolledInfo?.pct === 100;
+
+      if (statusFilter === "in_progress") return isEnrolled && !isCompleted;
+      if (statusFilter === "available") return !isEnrolled;
+      if (statusFilter === "completed") return isEnrolled && isCompleted;
+      return true;
+    });
+  }, [catalog, enrolledMap, statusFilter]);
 
   return (
-    <div className="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-14 py-8 sm:py-10 flex flex-col gap-6">
+    <div className="mx-auto max-w-[1240px] px-6 sm:px-10 lg:px-12 py-10 sm:py-14 flex flex-col gap-8">
       <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">Course catalog</h1>
-        <p className="text-sm text-muted-foreground mt-1.5">Enrol any time — modules unlock as you go.</p>
+        <h1 className="font-display text-3xl sm:text-4xl lg:text-[44px] font-extrabold tracking-tight text-foreground">
+          {tab === "courses" && "Build skills for space."}
+          {/* {tab === "programs" && "Live programs, real momentum."} */}
+          {tab === "paths" && "Structured learning paths."}
+        </h1>
       </div>
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-        <TabsList>
-          <TabsTrigger value="courses">Courses {catalog && <span className="text-muted-foreground font-normal ml-1">{catalog.length}</span>}</TabsTrigger>
-          <TabsTrigger value="paths">Learning paths {paths && <span className="text-muted-foreground font-normal ml-1">{paths.length}</span>}</TabsTrigger>
-          <TabsTrigger value="programs">Upcoming programs {programs && <span className="text-muted-foreground font-normal ml-1">{programs.length}</span>}</TabsTrigger>
-        </TabsList>
+      {/* Switcher Tabs */}
+      <div className="flex items-center gap-2.5 flex-wrap">
+        {(
+          [
+            { key: "courses", label: "Courses", count: catalog?.length },
+            // { key: "programs", label: "Upcoming programs", count: programs?.length },
+            { key: "paths", label: "Learning paths", count: paths?.length },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => handleTabChange(item.key)}
+            className={cn(
+              "h-10 px-5 rounded-[10px] text-xs sm:text-sm font-bold transition-colors cursor-pointer inline-flex items-center gap-2 select-none",
+              tab === item.key
+                ? "bg-sp-cta text-white"
+                : "bg-transparent text-muted-foreground border-2 border-sp-control hover:text-foreground hover:border-sp-accent",
+            )}
+          >
+            <span>{item.label}</span>
+            {item.count !== undefined && (
+              <span className="tabular-nums text-xs opacity-80">{item.count}</span>
+            )}
+          </button>
+        ))}
+      </div>
 
-        <TabsContent value="courses">
+      {tab === "courses" && (
+        <div className="flex flex-col gap-6">
           {!isAuthed && (
-            <Card className="p-5 sm:p-6 mb-4 flex flex-col sm:flex-row sm:items-center gap-4">
+            <Card className="p-5 sm:p-6 rounded-[10px] flex flex-col sm:flex-row sm:items-center gap-4">
               <div className="flex-1">
-                <div className="font-display text-base font-semibold">Log in to browse the full course catalog</div>
-                <p className="text-sm text-muted-foreground mt-1">Courses unlock after sign-up — programs below are open to everyone.</p>
+                <div className="font-display text-base font-semibold">
+                  Log in to browse the full course catalog
+                </div>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Courses unlock after sign-up.
+                </p>
               </div>
               <div className="flex gap-2 shrink-0">
-                <button
+                <Button
+                  variant="outline"
                   onClick={() => void navigate({ to: "/learn/login" })}
-                  className="px-4 py-2 rounded-xl text-sm font-medium border border-border hover:bg-foreground/5 transition-colors cursor-pointer"
+                  className="rounded-[10px]"
                 >
                   Log in
-                </button>
-                <button
+                </Button>
+                <Button
                   onClick={() => void navigate({ to: "/learn/signup" })}
-                  className="px-4 py-2 rounded-xl text-sm font-semibold bg-primary text-primary-foreground hover:opacity-90 transition-opacity cursor-pointer"
+                  className="rounded-[10px]"
                 >
                   Sign up
-                </button>
+                </Button>
               </div>
             </Card>
           )}
-          <div className="relative max-w-sm mb-4">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
-            <input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search courses..."
-              className="w-full h-10 pl-9 pr-9 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors"
-            />
-            {searchInput && (
-              <button
-                onClick={() => setSearchInput("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-              >
-                <X className="size-4" />
-              </button>
+
+          {/* Search & Status Filter */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="relative max-w-sm w-full">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+              <input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search courses..."
+                className="w-full h-10 pl-9 pr-9 rounded-[10px] text-sm"
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  onClick={() => setSearchInput("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <X className="size-4" />
+                </button>
+              )}
+            </div>
+
+            {isAuthed && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {(
+                  [
+                    { key: "all", label: "All" },
+                    { key: "in_progress", label: "In progress" },
+                    { key: "available", label: "Available" },
+                    { key: "completed", label: "Completed" },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setStatusFilter(f.key)}
+                    className={cn(
+                      "h-8 px-3 rounded-[10px] text-xs font-semibold transition-colors cursor-pointer",
+                      statusFilter === f.key
+                        ? "bg-sp-cta text-white"
+                        : "border-2 border-sp-control text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
+
           {catalogLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
-          {catalog && catalog.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              {search ? `No courses match "${search}".` : "No courses are published yet."}
-            </p>
+          {!catalogLoading && filteredCourses.length === 0 && (
+            <EmptyState
+              title={search ? `No courses match "${search}"` : "No courses available"}
+              hint="Try a different search or filter."
+            />
           )}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {catalog?.map((course) => {
-              const enrolled = enrolledIds.has(course.id);
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredCourses.map((course) => {
+              const enrolledInfo = enrolledMap.get(course.id);
+              const enrolled = course.enrolled || !!enrolledInfo;
               return (
                 <Card
                   key={course.id}
-                  className="cursor-pointer hover:ring-primary/30 transition-shadow p-0"
+                  className="cursor-pointer rounded-[10px] overflow-hidden flex flex-col justify-between group p-0"
                   onClick={() => void navigate({ to: `/learn/courses/${course.id}` })}
                 >
                   <div
-                    className="h-[180px] rounded-t-2xl bg-[repeating-linear-gradient(135deg,hsl(var(--primary)/0.11)_0px,hsl(var(--primary)/0.11)_8px,hsl(var(--primary)/0.03)_8px,hsl(var(--primary)/0.03)_16px)] flex items-start justify-end p-3 overflow-hidden"
-                    style={course.image_url ? { backgroundImage: `url(${course.image_url})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+                    className="h-44 bg-sp-high flex items-start justify-end p-3 overflow-hidden border-b border-border"
+                    style={
+                      course.image_url
+                        ? {
+                            backgroundImage: `url(${course.image_url})`,
+                            backgroundSize: "cover",
+                            backgroundPosition: "center",
+                          }
+                        : undefined
+                    }
                   >
                     {enrolled ? (
-                      <span className="flex items-center gap-1 text-[10px] font-semibold text-emerald-500 bg-background/80 backdrop-blur px-2 py-1 rounded-md">
-                        <CheckCircle2 className="size-3" /> ENROLLED
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white bg-emerald-600 px-2.5 py-1 rounded-[10px]">
+                        <CheckCircle2 className="size-3" /> Enrolled
                       </span>
                     ) : course.access_mode !== "open" ? (
-                      <span className="flex items-center gap-1 text-[10px] font-semibold text-muted-foreground bg-background/80 backdrop-blur px-2 py-1 rounded-md">
-                        <Lock className="size-3" /> {course.access_mode === "paid" ? (course.price_cents != null ? formatPrice(course.price_cents, course.currency) : "PAID") : "INVITE ONLY"}
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-foreground bg-background/90 px-2.5 py-1 rounded-[10px]">
+                        <Lock className="size-3" />
+                        {course.access_mode === "paid"
+                          ? course.price_cents != null
+                            ? formatPrice(course.price_cents, course.currency)
+                            : "Paid"
+                          : "Invite only"}
                       </span>
                     ) : null}
                   </div>
-                  <div className="p-4 flex flex-col gap-2">
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
-                      <BookOpen className="size-3.5" />
-                      {course.kind === "mission" ? "Mission" : "Course"}
-                      {course.level && <span className="capitalize">· {course.level}</span>}
-                      {course.average_rating !== undefined && course.average_rating !== null && (
-                        <span className="flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400 ml-auto">
-                          ★ {course.average_rating.toFixed(1)}
+
+                  <div className="p-5 flex flex-col flex-1 justify-between gap-4">
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
+                        <span className="inline-flex items-center gap-1.5">
+                          <BookOpen className="size-3.5 text-sp-cta dark:text-sp-accent" />
+                          <span>{course.kind === "mission" ? "Mission" : "Course"}</span>
                         </span>
+                        {course.level && <span className="capitalize">{course.level}</span>}
+                        {course.average_rating !== undefined && course.average_rating !== null && (
+                          <span className="ml-auto font-medium text-sp-cta dark:text-sp-accent tabular-nums">
+                            {course.average_rating.toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="font-display text-lg font-extrabold leading-snug group-hover:text-sp-cta dark:group-hover:text-sp-accent transition-colors">
+                        {course.title}
+                      </h3>
+
+                      {course.description && (
+                        <p className="text-xs text-muted-foreground leading-relaxed">
+                          {course.description}
+                        </p>
                       )}
                     </div>
 
-                    <div className="font-display text-base font-semibold leading-snug">{course.title}</div>
-                    {course.description && <div className="text-sm text-muted-foreground line-clamp-2">{course.description}</div>}
+                    <div className="flex items-center justify-between pt-3 border-t border-border text-xs font-bold text-sp-cta dark:text-sp-accent">
+                      <span>{enrolled ? "Continue" : "View details"}</span>
+                      <ArrowRight className="size-4" />
+                    </div>
                   </div>
                 </Card>
               );
             })}
           </div>
-        </TabsContent>
+        </div>
+      )}
 
-        <TabsContent value="paths">
-          {pathsLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
-          {paths && paths.length === 0 && (
+      {/* Programs hidden for now.
+      {tab === "programs" && (
+        <div className="flex flex-col gap-4">
+          {programsLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
+          {!programsLoading && programs && programs.length === 0 && (
             <EmptyState
-              title="No learning paths yet"
-              hint="Check back soon — this is where curated course sequences will show up."
+              title="No public programs open right now"
+              hint="Check back soon for upcoming SpacePoint cohorts."
             />
           )}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {programs && programs.length > 0 && (
+            <Card className="p-2 sm:p-3 rounded-[10px]">
+              {programs.map((p) => (
+                <div key={p.cohort_id} className="px-3">
+                  <UpcomingProgramRow program={p} />
+                </div>
+              ))}
+            </Card>
+          )}
+        </div>
+      )}
+      */}
+
+      {tab === "paths" && (
+        <div className="flex flex-col gap-4">
+          {pathsLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
+          {!pathsLoading && paths && paths.length === 0 && (
+            <EmptyState
+              title="No learning paths yet"
+              hint="Curated course sequences will appear here."
+            />
+          )}
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {paths?.map((path) => (
               <LearningPathCard
                 key={path.id}
@@ -180,18 +350,8 @@ export default function LearnCatalog() {
               />
             ))}
           </div>
-        </TabsContent>
-
-        <TabsContent value="programs">
-          {programsLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
-          {programs && programs.length === 0 && (
-            <p className="text-sm text-muted-foreground">No public programs open right now.</p>
-          )}
-          <Card className="p-2 sm:p-3">
-            {programs?.map((p) => <div key={p.cohort_id} className="px-3"><UpcomingProgramRow program={p} /></div>)}
-          </Card>
-        </TabsContent>
-      </Tabs>
+        </div>
+      )}
     </div>
   );
 }

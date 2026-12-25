@@ -2,9 +2,9 @@ import { useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
-import { Award, Briefcase, CheckCircle2, Download, GraduationCap, LogOut, Pencil, Plus, RefreshCw, Upload, Users } from "lucide-react";
+import { Award, Briefcase, CheckCircle2, Download, GraduationCap, LogOut, Pencil, Plus, Upload, Users } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { changePassword, fetchMe, rerollNicknameApi, updateMeApi, updatePhotoApi } from "@/api/auth";
+import { changePassword, fetchMe, updateMeApi, updatePhotoApi } from "@/api/auth";
 import { fetchMyActivity, fetchMyCertificates, fetchMyCourses } from "@/api/lms";
 import { fetchMyTeams } from "@/api/missions";
 import { getIntakeEligibilityApi } from "@/api/instructors/applicant";
@@ -25,6 +25,8 @@ import { CourseProgress } from "./CourseProgress";
 import { RedeemInviteModal } from "./components/RedeemInviteModal";
 import { ApplyAsInstructorModal } from "./components/ApplyAsInstructorModal";
 import { ApplyAsInternModal } from "./components/ApplyAsInternModal";
+import { MascotAvatar } from "@/components/MascotAvatar";
+import { MascotPickerModal } from "@/components/MascotPickerModal";
 
 function errorDetail(err: unknown, fallback: string): string {
   if (isAxiosError(err) && typeof err.response?.data?.detail === "string") return err.response.data.detail;
@@ -56,7 +58,8 @@ export default function LearnProfile() {
   const [redeemOpen, setRedeemOpen] = useState(false);
   const [applyModalOpen, setApplyModalOpen] = useState(false);
   const [internModalOpen, setInternModalOpen] = useState(false);
-  const [rerollError, setRerollError] = useState<string | null>(null);
+  const [mascotModalOpen, setMascotModalOpen] = useState(false);
+  const [profileTab, setProfileTab] = useState<"record" | "certificates" | "teams">("record");
 
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe, initialData: currentUser ?? undefined });
   const canApplyAsStudent = isStudentOnlyAccount(me?.roles);
@@ -75,14 +78,14 @@ export default function LearnProfile() {
   const { data: certificates } = useQuery({ queryKey: ["lms-my-certificates"], queryFn: fetchMyCertificates });
   const { data: teams } = useQuery({ queryKey: ["my-teams"], queryFn: fetchMyTeams });
 
-  const reroll = useMutation({
-    mutationFn: rerollNicknameApi,
+  const saveMascot = useMutation({
+    mutationFn: (mascotId: string) => updateMeApi({ mascot_id: mascotId }),
     onSuccess: (updated) => {
-      setRerollError(null);
       setCurrentUser(updated);
       void queryClient.invalidateQueries({ queryKey: ["me"] });
+      void queryClient.invalidateQueries({ queryKey: ["lms-leaderboard"] });
+      setMascotModalOpen(false);
     },
-    onError: (err: unknown) => setRerollError(errorDetail(err, "Couldn't reroll your nickname")),
   });
 
   if (!me) return null;
@@ -101,38 +104,28 @@ export default function LearnProfile() {
     <div className="mx-auto max-w-[1180px] px-5 sm:px-8 lg:px-10 py-6 sm:py-8 flex flex-col gap-6">
       <Card className="flex-col sm:flex-row items-start sm:items-center justify-between gap-5 sm:gap-6 p-5 sm:p-6">
         <div className="flex items-center gap-4 sm:gap-6 min-w-0 w-full sm:w-auto flex-1">
-          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-primary/10 border-2 border-primary/30 flex items-center justify-center text-xl sm:text-2xl font-display font-bold text-primary overflow-hidden shrink-0">
-            {me.photo_url ? <img src={me.photo_url} alt="" className="w-full h-full object-cover" /> : initials}
-          </div>
+          {me.mascot_id ? (
+            <MascotAvatar mascotId={me.mascot_id} size={88} alt={me.full_name} />
+          ) : (
+            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-primary/10 border-2 border-primary/30 flex items-center justify-center text-xl sm:text-2xl font-display font-bold text-primary overflow-hidden shrink-0">
+              {me.photo_url ? <img src={me.photo_url} alt="" className="w-full h-full object-cover" /> : initials}
+            </div>
+          )}
           <div className="flex-1 min-w-0 flex flex-col gap-1.5">
             <div className="flex items-center gap-2.5 flex-wrap">
               <div className="font-display text-xl sm:text-2xl font-bold tracking-tight">{me.full_name}</div>
               <span
                 className={cn(
-                  "text-[11px] font-semibold px-2.5 py-1 rounded-full",
+                  "text-[11px] font-semibold px-2.5 py-1 rounded-[10px]",
                   me.roles?.includes("observer")
-                    ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20"
-                    : "bg-primary/10 text-primary",
+                    ? "bg-sp-cta/10 text-sp-cta dark:text-sp-accent border border-sp-accent/30"
+                    : "bg-sp-cta/10 text-sp-cta dark:text-sp-accent",
                 )}
               >
                 {me.roles?.includes("observer") ? "Observer" : "Student"}
               </span>
             </div>
-            <div className="text-sm text-muted-foreground truncate">{me.email}</div>
-            {me.nickname && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground" title="What other students see on leaderboards and in live games — never your real name.">
-                <span>Nickname: <span className="font-medium text-foreground">{me.nickname}</span></span>
-                <button
-                  onClick={() => { setRerollError(null); reroll.mutate(); }}
-                  disabled={reroll.isPending}
-                  className="inline-flex items-center gap-1 text-primary hover:opacity-80 cursor-pointer font-medium disabled:opacity-50"
-                >
-                  <RefreshCw className={`size-3 ${reroll.isPending ? "animate-spin" : ""}`} />
-                  {reroll.isPending ? "Rerolling..." : "Reroll"}
-                </button>
-              </div>
-            )}
-            {rerollError && <div className="text-xs text-destructive">{rerollError}</div>}
+            <div className="text-sm text-muted-foreground">{me.email}</div>
             {memberSince && <div className="text-xs text-muted-foreground">Student since {memberSince}</div>}
           </div>
         </div>
@@ -159,7 +152,10 @@ export default function LearnProfile() {
               <Briefcase className="size-3.5 text-muted-foreground" /> Internship pending review
             </span>
           )}
-          <Button variant="outline" onClick={() => setEditOpen(true)} className="shrink-0 flex-1 sm:flex-initial">
+          <Button variant="outline" onClick={() => setMascotModalOpen(true)} className="shrink-0 flex-1 sm:flex-initial rounded-[10px]">
+            Choose mascot
+          </Button>
+          <Button variant="outline" onClick={() => setEditOpen(true)} className="shrink-0 flex-1 sm:flex-initial rounded-[10px]">
             <Pencil className="size-3.5" /> Edit profile
           </Button>
         </div>
@@ -167,16 +163,45 @@ export default function LearnProfile() {
 
       <div className="grid lg:grid-cols-[1fr_340px] gap-5 items-start">
         <div className="flex flex-col gap-5 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            {(
+              [
+                { key: "record", label: "Learning record" },
+                { key: "certificates", label: "Certificates", count: certificates?.length ?? 0 },
+                { key: "teams", label: "Teams", count: teams?.length ?? 0 },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setProfileTab(item.key)}
+                className={cn(
+                  "h-9 px-4 rounded-[10px] text-xs sm:text-sm font-bold transition-colors cursor-pointer inline-flex items-center gap-2 select-none",
+                  profileTab === item.key
+                    ? "bg-sp-cta text-white"
+                    : "bg-transparent text-muted-foreground border-2 border-sp-control hover:text-foreground hover:border-sp-accent",
+                )}
+              >
+                <span>{item.label}</span>
+                {"count" in item && (
+                  <span className="tabular-nums text-xs opacity-80">{item.count}</span>
+                )}
+              </button>
+            ))}
+          </div>
+
+          {profileTab === "record" && (
+            <>
           <div className="flex flex-col gap-3">
             <h2 className="font-display text-lg font-bold tracking-tight">Learning record</h2>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-3 gap-3 tabular-nums">
               <StatTile label="Enrolled" value={dashboard?.stats.total_enrolled ?? 0} />
               <StatTile label="In progress" value={dashboard?.stats.in_progress ?? 0} />
               <StatTile label="Modules done" value={dashboard?.stats.modules_done ?? 0} />
             </div>
           </div>
 
-          <Card className="p-5 gap-4">
+          <Card className="p-5 gap-4 rounded-[10px]">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-base font-bold tracking-tight">Courses</h2>
               <button
@@ -193,8 +218,8 @@ export default function LearnProfile() {
                 {dashboard.courses.map((c) => (
                   <div key={c.course_id} className="flex items-center gap-4 py-3 first:pt-0 last:pb-0">
                     <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium truncate">{c.title}</div>
-                      <div className="text-xs text-muted-foreground mt-0.5">
+                      <div className="text-sm font-medium">{c.title}</div>
+                      <div className="text-xs text-muted-foreground mt-0.5 tabular-nums">
                         {c.status === "completed" ? "Completed" : `${c.modules_done} of ${c.modules_total} modules`}
                       </div>
                     </div>
@@ -205,7 +230,7 @@ export default function LearnProfile() {
             )}
           </Card>
 
-          <Card className="p-5 gap-4">
+          <Card className="p-5 gap-4 rounded-[10px]">
             <h2 className="font-display text-base font-bold tracking-tight">Recent activity</h2>
             {!activity || activity.length === 0 ? (
               <EmptyState title="Nothing here yet" hint="Completed lessons, quizzes and flashcards will show up here." />
@@ -229,8 +254,11 @@ export default function LearnProfile() {
               </div>
             )}
           </Card>
+            </>
+          )}
 
-          <Card className="p-5 gap-4">
+          {profileTab === "certificates" && (
+          <Card className="p-5 gap-4 rounded-[10px]">
             <h2 className="font-display text-base font-bold tracking-tight">Certificates</h2>
             {!certificates || certificates.length === 0 ? (
               <EmptyState
@@ -284,8 +312,10 @@ export default function LearnProfile() {
               </div>
             )}
           </Card>
+          )}
 
-          <Card className="p-5 gap-4">
+          {profileTab === "teams" && (
+          <Card className="p-5 gap-4 rounded-[10px]">
             <h2 className="font-display text-base font-bold tracking-tight">Teams</h2>
             {!teams || teams.length === 0 ? (
               <EmptyState title="No teams yet" hint="Join or create a team from a team-policy mission to see it here." />
@@ -294,16 +324,14 @@ export default function LearnProfile() {
                 {teams.map((t) => (
                   <div
                     key={t.id}
-                    className="flex items-center gap-3 rounded-xl border border-border p-3"
+                    className="flex items-center gap-3 rounded-[10px] border border-border p-3"
                   >
-                    <div className="flex size-10 shrink-0 items-center justify-center rounded-full ring-1 ring-primary/35 text-primary">
-                      <Users className="size-5" />
-                    </div>
+                    <Users className="size-5 text-primary shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium text-foreground truncate">{t.name}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {t.cohort_id ? "Cohort team" : "Self-formed"}
-                        {t.member_names.length > 0 && ` · ${t.member_names.join(", ")}`}
+                      <div className="text-sm font-medium text-foreground">{t.name}</div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span>{t.cohort_id ? "Cohort team" : "Self-formed"}</span>
+                        {t.member_names.length > 0 && <span>{t.member_names.join(", ")}</span>}
                       </div>
                     </div>
                   </div>
@@ -311,6 +339,7 @@ export default function LearnProfile() {
               </div>
             )}
           </Card>
+          )}
         </div>
 
         <div className="flex flex-col gap-5">
@@ -382,6 +411,13 @@ export default function LearnProfile() {
       </div>
 
       <EditProfileDialog open={editOpen} onOpenChange={setEditOpen} />
+      <MascotPickerModal
+        open={mascotModalOpen}
+        onOpenChange={setMascotModalOpen}
+        selectedId={me.mascot_id}
+        saving={saveMascot.isPending}
+        onSelect={(mascotId) => saveMascot.mutate(mascotId)}
+      />
       <ChangePasswordDialog open={pwOpen} onOpenChange={setPwOpen} />
       {canApplyAsStudent && !me.roles?.includes("applicant") && (
         <ApplyAsInstructorModal open={applyModalOpen} onOpenChange={setApplyModalOpen} />

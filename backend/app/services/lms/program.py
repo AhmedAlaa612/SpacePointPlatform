@@ -60,6 +60,7 @@ from app.services.lms.books import (
     validate_chapter_keys_for_book,
 )
 from app.services.lms.enrollment import enroll
+from app.services.lms.points import award_program_item_points, award_program_item_target
 from app.services.lms.progress import course_completion
 from app.services.missions import assign_mission_run
 from app.services.missions.design import service as design_service
@@ -1788,6 +1789,7 @@ async def refresh_item_progress(
     if done and progress.status != "done":
         progress.status = "done"
         progress.completed_at = datetime.now(timezone.utc)
+        await award_program_item_target(db, item=item, target=progress, assignment_user_id=user_id)
     elif not done and progress.status == "done":
         # A course/attempt can un-complete (e.g. a mission gets reset) —
         # reflect that rather than leaving a stale "done".
@@ -2336,6 +2338,27 @@ async def team_frozen_step_keys_for_attempt(db: AsyncSession, *, attempt_id: uui
     return frozen
 
 
+async def _award_ops_team_setup_points(
+    db: AsyncSession,
+    *,
+    item: LmsProgramItem,
+    team: Team,
+    team_progress: LmsProgramTeamItemProgress | None,
+) -> None:
+    """Award a derived-done `team_setup` step for ops-created teams that
+    never wrote a `LmsProgramTeamItemProgress` row."""
+    if team_progress is not None:
+        await award_program_item_target(db, item=item, target=team_progress)
+        return
+    member_ids = list((await db.execute(
+        select(TeamMember.user_id).where(TeamMember.team_id == team.id)
+    )).scalars().all())
+    if member_ids:
+        await award_program_item_points(
+            db, item_id=item.id, user_ids=member_ids, ref={"team_id": str(team.id)},
+        )
+
+
 async def get_student_checklist(db: AsyncSession, *, assignment_id: uuid.UUID, user_id: uuid.UUID) -> dict | None:
     """None means either the assignment doesn't exist or belongs to a
     different student — the router turns both into a plain 404, never
@@ -2540,6 +2563,7 @@ async def get_student_checklist(db: AsyncSession, *, assignment_id: uuid.UUID, u
         # wins when done/awaiting, but mere membership completes the step.
         if item.item_type == "team_setup" and team is not None and status == "pending":
             status = "done"
+            await _award_ops_team_setup_points(db, item=item, team=team, team_progress=team_progress)
         statuses[item.id] = status
         submitted_url = team_progress.submitted_url if team_progress is not None else progress.submitted_url
         submitted_text = team_progress.submitted_text if team_progress is not None else progress.submitted_text
@@ -2700,6 +2724,10 @@ async def _mark_team_setup_done(
             row.completed_at = now if row.status == "done" else row.completed_at
             row.updated_by_user_id = user_id
             row.updated_at = now
+        if row.status == "done":
+            # Idempotent per user/item — a teammate who joins an already-formed
+            # team still receives this step's points once.
+            await award_program_item_target(db, item=item, target=row)
     await db.flush()
 
 
@@ -2876,6 +2904,7 @@ async def _assignment_summary(
             )
             if has_team is not None:
                 status = "done"
+                await _award_ops_team_setup_points(db, item=item, team=has_team, team_progress=team_progress)
 
         is_done = (status == "done")
         if item.optional:
@@ -3335,4 +3364,5 @@ async def confirm_program_item(
     target.completed_at = datetime.now(timezone.utc)
     target.confirmed_by_user_id = confirmed_by_user_id
     await db.flush()
+    await award_program_item_target(db, item=item, target=target, assignment_user_id=assignment.user_id)
     return target

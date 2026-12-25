@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { CheckCircle2 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { CourseRatingWidget } from "@/components/ui/CourseRatingWidget";
+import { Mascot } from "@/components/Mascot";
 import { useCourseRating } from "@/api/course_ratings";
+import { useAuth } from "@/context/AuthContext";
+import { getMascotSheets } from "@/lib/mascots";
 
 /** The "you're done, here's the way back" popup (2026-09) — fires from
  * Madar (confirming a phase, in `MadarPhaseDrawer`) and a finished course.
@@ -29,6 +31,8 @@ export function CompletionCelebration({
   courseId?: string;
 }) {
   const navigate = useNavigate();
+  const { currentUser } = useAuth();
+  const mascotSheets = getMascotSheets(currentUser?.mascot_id, "full");
   const [existingRating] = useCourseRating(courseId);
   const [ratingSubmitted, setRatingSubmitted] = useState(false);
   const isRatingSubmitted = !courseId || ratingSubmitted || existingRating !== null;
@@ -37,9 +41,11 @@ export function CompletionCelebration({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[420px] max-h-[92vh] overflow-y-auto">
         <div className="flex flex-col items-center gap-4 py-3 text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500 animate-check-pop">
-            <CheckCircle2 className="size-9" />
-          </div>
+          <Mascot
+            directions={mascotSheets.directions}
+            reactions={mascotSheets.reactions}
+            size={112}
+          />
           <div className="flex flex-col gap-1">
             <DialogTitle className="font-['Outfit'] text-2xl font-bold text-foreground">{title}</DialogTitle>
             <DialogDescription className="text-sm text-muted-foreground">{subtitle}</DialogDescription>

@@ -23,9 +23,9 @@ from app.services.games.scoring import score_answer
 from app.services.lms.leaderboard import leaderboard as platform_leaderboard
 
 
-async def _user(db, *, nickname="NebulaFalcon482") -> User:
+async def _user(db, *, nickname="NebulaFalcon482", full_name="Run Test User") -> User:
     user = User(
-        id=uuid.uuid4(), full_name="Run Test User", email=f"run-{uuid.uuid4().hex[:8]}@example.com",
+        id=uuid.uuid4(), full_name=full_name, email=f"run-{uuid.uuid4().hex[:8]}@example.com",
         password_hash="x", roles=["student"], status="active", nickname=nickname,
     )
     db.add(user)
@@ -93,7 +93,9 @@ def test_score_answer_clamps_elapsed_past_the_time_limit_to_the_floor():
 
 
 @pytest.mark.asyncio
-async def test_a_correct_answer_awards_exactly_one_point_events_row(db):
+async def test_a_correct_answer_scores_in_game_and_podium_awards_ledger_on_end(db):
+    from app.services.games.runs import end_run
+    from app.services.lms.points import LIVE_QUIZ_PODIUM_POINTS
     assignment = await _assignment_with_questions(db, count=1)
     student = await _user(db)
     await db.flush()
@@ -107,12 +109,16 @@ async def test_a_correct_answer_awards_exactly_one_point_events_row(db):
 
     answer = await submit_answer(db, run=run, participant=participant, question=question, selected_option_index=0, elapsed_seconds=0)
     assert answer.is_correct is True
-    assert answer.points_awarded == 200  # double, instant answer
+    assert answer.points_awarded == 200  # double, instant answer (in-game ranking only)
 
+    events_mid = (await db.execute(select(PointEvent).where(PointEvent.user_id == student.id))).scalars().all()
+    assert events_mid == []
+
+    await end_run(db, run=run)
     events = (await db.execute(select(PointEvent).where(PointEvent.user_id == student.id))).scalars().all()
     assert len(events) == 1
     assert events[0].source == "game"
-    assert events[0].points == 200
+    assert events[0].points == LIVE_QUIZ_PODIUM_POINTS[1]
 
 
 @pytest.mark.asyncio
@@ -149,15 +155,16 @@ async def test_answering_the_same_question_twice_is_idempotent(db):
     second = await submit_answer(db, run=run, participant=participant, question=question, selected_option_index=1, elapsed_seconds=5)
     assert first.id == second.id  # second call is a no-op, returns the original
 
+    from app.services.games.runs import end_run
+    await end_run(db, run=run)
+    await end_run(db, run=run)  # idempotent
     events = (await db.execute(select(PointEvent).where(PointEvent.user_id == student.id))).scalars().all()
     assert len(events) == 1
 
 
 @pytest.mark.asyncio
-async def test_restarting_lets_the_same_question_earn_points_again_in_the_new_run(db):
-    """D15's whole point: a restart is a fresh run, so the same question,
-    answered again under the new run_id, must be able to earn points again
-    — the idempotency key is scoped by run, not just by question."""
+async def test_new_run_can_earn_podium_points_again(db):
+    from app.services.games.runs import end_run
     assignment = await _assignment_with_questions(db, count=1)
     student = await _user(db)
     await db.flush()
@@ -167,6 +174,7 @@ async def test_restarting_lets_the_same_question_earn_points_again_in_the_new_ru
     await start_run(db, run=run1)
     q1 = await get_current_question(db, run1)
     await submit_answer(db, run=run1, participant=p1, question=q1, selected_option_index=0, elapsed_seconds=0)
+    await end_run(db, run=run1)
 
     run2 = await create_run(db, assignment=assignment, actor_id=student.id)
     assert run2.run_no == run1.run_no + 1
@@ -176,9 +184,10 @@ async def test_restarting_lets_the_same_question_earn_points_again_in_the_new_ru
     assert q2.id == q1.id  # same underlying question row
     answer2 = await submit_answer(db, run=run2, participant=p2, question=q2, selected_option_index=0, elapsed_seconds=0)
     assert answer2.points_awarded == 200
+    await end_run(db, run=run2)
 
     events = (await db.execute(select(PointEvent).where(PointEvent.user_id == student.id))).scalars().all()
-    assert len(events) == 2  # one per run, not silently deduped across runs
+    assert len(events) == 2  # one podium award per run
 
 
 @pytest.mark.asyncio
@@ -201,10 +210,10 @@ async def test_advance_run_moves_through_questions_then_ends(db):
 
 
 @pytest.mark.asyncio
-async def test_run_leaderboard_shows_nickname_and_avatar_never_real_name(db):
+async def test_run_leaderboard_shows_real_name_and_avatar(db):
     assignment = await _assignment_with_questions(db, count=1)
-    alice = await _user(db, nickname="NebulaFalcon482")
-    bob = await _user(db, nickname="CometOtter113")
+    alice = await _user(db, nickname="NebulaFalcon482", full_name="Alice Real")
+    bob = await _user(db, nickname="CometOtter113", full_name="Bob Real")
     await db.flush()
 
     run = await create_run(db, assignment=assignment, actor_id=alice.id)
@@ -218,19 +227,18 @@ async def test_run_leaderboard_shows_nickname_and_avatar_never_real_name(db):
 
     board = await run_leaderboard(db, run.id)
     assert len(board) == 2
-    assert board[0]["nickname"] == "NebulaFalcon482"
+    assert board[0]["nickname"] == "Alice Real"
     assert board[0]["avatar"] == "fox"
     assert board[0]["score"] == 200
-    assert board[1]["nickname"] == "CometOtter113"
+    assert board[1]["nickname"] == "Bob Real"
     assert board[1]["score"] == 0
-    assert all("full_name" not in row and "email" not in row for row in board)
 
 
 @pytest.mark.asyncio
 async def test_late_join_has_no_retroactive_catchup(db):
     assignment = await _assignment_with_questions(db, count=2)
-    early = await _user(db, nickname="EarlyBird1")
-    late = await _user(db, nickname="LateOwl2")
+    early = await _user(db, nickname="EarlyBird1", full_name="Early Student")
+    late = await _user(db, nickname="LateOwl2", full_name="Late Student")
     await db.flush()
 
     run = await create_run(db, assignment=assignment, actor_id=early.id)
@@ -245,19 +253,16 @@ async def test_late_join_has_no_retroactive_catchup(db):
     await submit_answer(db, run=run, participant=p_late, question=q2, selected_option_index=0, elapsed_seconds=0)
 
     board = {row["nickname"]: row["score"] for row in await run_leaderboard(db, run.id)}
-    assert board["EarlyBird1"] == 200  # Q1 (double)
-    assert board["LateOwl2"] == 100    # only Q2 (normal), no points for the missed Q1
+    assert board["Early Student"] == 200  # Q1 (double)
+    assert board["Late Student"] == 100   # only Q2 (normal), no points for the missed Q1
 
 
 @pytest.mark.asyncio
-async def test_game_points_flow_into_the_platform_leaderboard_with_no_extra_plumbing(db):
-    """D14: a completed game's score feeds the platform's persistent points
-    ledger. Proves the whole path, not just that a PointEvent row exists —
-    services/lms/leaderboard.py sums point_events with no games-specific
-    join, so this should Just Work the moment award_points(source="game")
-    is called."""
+async def test_game_podium_points_flow_into_the_platform_leaderboard(db):
+    from app.services.games.runs import end_run
+    from app.services.lms.points import LIVE_QUIZ_PODIUM_POINTS
     assignment = await _assignment_with_questions(db, count=1)
-    student = await _user(db, nickname="LedgerCheck99")
+    student = await _user(db, nickname="LedgerCheck99", full_name="Ledger Student")
     await db.flush()
 
     run = await create_run(db, assignment=assignment, actor_id=student.id)
@@ -265,11 +270,12 @@ async def test_game_points_flow_into_the_platform_leaderboard_with_no_extra_plum
     await start_run(db, run=run)
     question = await get_current_question(db, run)
     await submit_answer(db, run=run, participant=participant, question=question, selected_option_index=0, elapsed_seconds=0)
+    await end_run(db, run=run)
 
     board = await platform_leaderboard(db)
     entry = next(row for row in board if row["user_id"] == student.id)
-    assert entry["display_name"] == "LedgerCheck99"
-    assert entry["points"] == 200
+    assert entry["display_name"] == "Ledger Student"
+    assert entry["points"] == LIVE_QUIZ_PODIUM_POINTS[1]
 
 
 @pytest.mark.asyncio

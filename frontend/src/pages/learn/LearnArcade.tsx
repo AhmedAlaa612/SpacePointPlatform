@@ -97,16 +97,16 @@ export default function LearnArcade() {
             Experience the role of a satellite engineer. Solve problems across all 8 subsystems.
           </p>
 
-          {/* Mode / Track Switcher */}
-          <div className="flex items-center gap-2 pt-2">
+          {/* Mode / Track Switcher + compact search */}
+          <div className="flex flex-wrap items-center gap-2 pt-2">
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mr-1">
               Active Track:
             </span>
-            <div className="inline-flex rounded-xl bg-card border border-border p-1">
+            <div className="inline-flex rounded-[10px] bg-card border border-border p-1">
               <button
                 type="button"
                 onClick={() => setMode("explorer")}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                   mode === "explorer"
                     ? "bg-primary text-primary-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
@@ -117,7 +117,7 @@ export default function LearnArcade() {
               <button
                 type="button"
                 onClick={() => setMode("engineer")}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                   mode === "engineer"
                     ? "bg-primary text-primary-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
@@ -125,6 +125,25 @@ export default function LearnArcade() {
               >
                 <Wrench className="size-3.5" /> Engineer
               </button>
+            </div>
+
+            <div className="relative w-44 sm:w-52">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search missions..."
+                className="w-full h-9 pl-8 pr-7 bg-card border border-border text-foreground rounded-[10px] text-xs placeholder:text-muted-foreground/70 focus:outline-none focus:border-primary transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -185,27 +204,6 @@ export default function LearnArcade() {
           })}
         </div>
 
-        {/* Search Bar */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search missions, topics, or satellite systems..."
-              className="w-full h-11 pl-10 pr-9 bg-card border border-border text-foreground rounded-xl text-sm placeholder:text-muted-foreground/70 focus:outline-none focus:border-primary transition-colors"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-4" />
-              </button>
-            )}
-          </div>
-        </div>
       </div>
 
       {/* ── Games Count & Result Bar ── */}
@@ -253,36 +251,29 @@ export default function LearnArcade() {
                 className="group relative flex flex-col justify-between rounded-2xl border border-border bg-card p-5 hover:border-primary/50 transition-all hover:shadow-lg flex flex-col justify-between"
               >
                 <div>
-                  {/* Top Badges */}
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-primary/10 text-primary border border-primary/20">
-                        M{game.module_no} · {game.module_name}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-muted text-muted-foreground border border-border">
-                        {game.kind}
-                      </span>
+                  {/* Top metadata (plain text, no chips) */}
+                  <div className="flex items-start justify-between gap-3 mb-3">
+                    <span className="min-w-0 text-[10px] font-bold uppercase tracking-wider text-sp-cta dark:text-sp-accent">
+                      Module {game.module_no} — {game.module_name}
+                    </span>
+
+                    {/* Right side: 3D marker and/or completion status */}
+                    <div className="flex shrink-0 items-center gap-2">
                       {game.is_3d && (
-                        <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold text-primary bg-primary/10 border border-primary/25">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-sp-cta dark:text-sp-accent">
                           <Box className="size-2.5" /> 3D
                         </span>
                       )}
+                      {isPassed ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                          <CheckCircle2 className="size-3" /> {bestScore}/100
+                        </span>
+                      ) : attemptsCount > 0 ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                          <Clock className="size-3" /> Retry ({bestScore})
+                        </span>
+                      ) : null}
                     </div>
-
-                    {/* Completion Status Pill */}
-                    {isPassed ? (
-                      <span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 shrink-0">
-                        <CheckCircle2 className="size-3" /> {bestScore}/100
-                      </span>
-                    ) : attemptsCount > 0 ? (
-                      <span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/25 shrink-0">
-                        <Clock className="size-3" /> Retry ({bestScore})
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-medium text-muted-foreground/70 border border-border/50 shrink-0">
-                        Unplayed
-                      </span>
-                    )}
                   </div>
 
                   {/* Title & Description */}
@@ -316,7 +307,7 @@ export default function LearnArcade() {
                     <span className="tabular-nums font-medium text-muted-foreground flex items-center gap-1">
                       <Clock className="size-3" /> {timeLimit}s
                     </span>
-                    <span className="tabular-nums font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded text-[11px]">
+                    <span className="tabular-nums font-bold text-[11px] text-sp-cta dark:text-sp-accent">
                       +{points} pts
                     </span>
                   </div>

@@ -108,7 +108,7 @@ async def test_join_then_answer_awards_points_matching_the_formula(db, client):
 
     joined = await client.post(f"/games/play/runs/{run.id}/join", headers=_headers(student), json={})
     assert joined.status_code == 201, joined.text
-    assert joined.json()["nickname"] == "PlayerOne1"
+    assert joined.json()["nickname"] == student.full_name
 
     q = await client.get(f"/games/play/runs/{run.id}/question", headers=_headers(student))
     assert q.status_code == 200, q.text
@@ -163,7 +163,7 @@ async def test_leaderboard_is_redacted_to_own_score_only_during_blackout(db, cli
     rows = board.json()
     assert len(rows) == 1
     assert rows[0]["is_me"] is True
-    assert rows[0]["nickname"] == "Alice1"
+    assert rows[0]["nickname"] == alice.full_name
 
 
 @pytest.mark.asyncio
@@ -189,7 +189,7 @@ async def test_leaderboard_unlocks_fully_once_the_run_ends_even_after_a_blackout
     board = await client.get(f"/games/play/runs/{run.id}/leaderboard", headers=_headers(alice))
     assert board.status_code == 200, board.text
     nicknames = {row["nickname"] for row in board.json()}
-    assert nicknames == {"Alice1", "Bob2"}
+    assert nicknames == {alice.full_name, bob.full_name}
 
 
 @pytest.mark.asyncio
@@ -268,12 +268,12 @@ async def test_join_broadcasts_participant_joined_on_the_run_channel(db, realtim
     assert msg is not None
     body = json.loads(msg["data"])
     assert body["type"] == "participant_joined"
-    assert body["payload"]["nickname"] == "Joiner1"
+    assert body["payload"]["nickname"] == student.full_name
     await pubsub.aclose()
 
 
 @pytest.mark.asyncio
-async def test_update_my_profile_changes_nickname_and_avatar_in_lobby(db, client):
+async def test_update_my_profile_changes_avatar_and_keeps_real_name_in_lobby(db, client):
     assignment, cohort = await _assignment_with_questions(db, count=1)
     student = await _student_with_registration(db, cohort_id=cohort.id, nickname="Default1")
     await db.commit()
@@ -286,12 +286,12 @@ async def test_update_my_profile_changes_nickname_and_avatar_in_lobby(db, client
         json={"nickname": "CustomCallsign", "avatar": "rocket"},
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json()["nickname"] == "CustomCallsign"
+    assert resp.json()["nickname"] == student.full_name
     assert resp.json()["avatar"] == "rocket"
 
     roster = await client.get(f"/games/play/runs/{run.id}/roster", headers=_headers(student))
     assert roster.status_code == 200, roster.text
-    assert roster.json()[0]["nickname"] == "CustomCallsign"
+    assert roster.json()[0]["nickname"] == student.full_name
 
 
 @pytest.mark.asyncio
@@ -354,5 +354,5 @@ async def test_student_roster_lists_everyone_redacted(db, client):
     resp = await client.get(f"/games/play/runs/{run.id}/roster", headers=_headers(alice))
     assert resp.status_code == 200, resp.text
     nicknames = {row["nickname"] for row in resp.json()}
-    assert nicknames == {"Alice1", "Bob2"}
+    assert nicknames == {alice.full_name, bob.full_name}
     assert all("real_name" not in row for row in resp.json())

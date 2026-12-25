@@ -102,7 +102,7 @@ async def _summarize_users(db: AsyncSession, users: list[User]) -> list[StudentS
             ]
         newest = badges[0] if badges else None
         out.append(StudentSummaryOut(
-            id=u.id, full_name=u.full_name, nickname=u.nickname, email=u.email,
+            id=u.id, full_name=u.full_name, email=u.email,
             invite_code=newest.code if newest else u.invitation_code_used,
             invite_label=newest.label if newest else (labels.get(u.invitation_code_used) if u.invitation_code_used else None),
             invite_codes=badges,

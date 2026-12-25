@@ -78,7 +78,8 @@ async def test_arcade_catalog_and_submit_attempt(db: AsyncSession, client: Async
     attempt_data = submit_res.json()
     assert attempt_data["passed"] is True
     assert attempt_data["score"] == 85
-    assert attempt_data["points_awarded"] == game.points_explorer
+    from app.services.lms.points import ARCADE_EXPLORER_POINTS
+    assert attempt_data["points_awarded"] == ARCADE_EXPLORER_POINTS
 
     # Re-fetch catalog to verify best score is updated
     res2 = await client.get("/lms/arcade/games", headers=_headers(student))

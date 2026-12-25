@@ -1,4 +1,4 @@
-"""Live games — avatar presets (world-class rework, avatar/nickname picker).
+"""Live games — avatar presets (world-class rework, avatar picker).
 
 Supports SpacePoint's Emirati space mascot sprite sheets
 (`frontend/public/mascots/<slug>-directions.webp`), both half-body (bust) and

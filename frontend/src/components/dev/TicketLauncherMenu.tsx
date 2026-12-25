@@ -72,11 +72,16 @@ export function TicketLauncherMenu({
         aria-label="Support and tickets"
         title="Support & tickets"
         className={cn(
-          "relative inline-flex items-center gap-1.5 rounded-[10px] text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground",
-          compact ? "p-2.5" : "border border-border/60 bg-background/40 px-3 py-2",
+          "relative inline-flex items-center gap-1.5 rounded-[10px] text-xs font-medium transition-colors",
+          compact
+            ? "px-2.5 py-2.5 text-sp-muted hover:bg-sp-high hover:text-sp-ink"
+            : "border border-border/60 bg-background/40 px-3 py-2 text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
         )}
       >
-        <LifeBuoy size={compact ? 19 : 15} className="text-primary" />
+        <LifeBuoy
+          size={compact ? 19 : 15}
+          className={compact ? "text-sp-cta dark:text-sp-accent" : "text-primary"}
+        />
         {!compact && <span>Support</span>}
         {unreadTotal > 0 && (
           <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-bold tabular-nums text-primary-foreground">

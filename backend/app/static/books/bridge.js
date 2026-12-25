@@ -696,7 +696,7 @@
           if (turnTimer) clearTimeout(turnTimer);
           turnTimer = setTimeout(function () {
             bookEl.classList.remove("sp-turning");
-          }, 720);
+          }, 850);
         }
         var curElBefore = getCurrentSpreadEl();
         var prevName = (curElBefore && curElBefore.getAttribute("data-name")) || "";
@@ -719,8 +719,82 @@
         setTimeout(function () {
           postToParent("SP_BOOK_NAVIGATED", getBookStatusSnapshot());
           scheduleSync(false);
-        }, 820);
+        }, 950);
       };
+    }
+
+    // Soft page-flip on desktop wheel / trackpad scroll: scroll the current page
+    // normally; once it reaches its edge the next wheel gesture softly turns the page.
+    var wheelAccum = 0;
+    var wheelIdleTimer = null;
+    var wheelCooldownUntil = 0;
+
+    function isScrollableInDirection(el, dy) {
+      if (!el) return false;
+      if (el.scrollHeight <= el.clientHeight + 2) return false;
+      var style = window.getComputedStyle(el);
+      if (style.overflowY === "hidden" || style.overflowY === "clip") return false;
+      return dy > 0
+        ? el.scrollTop + el.clientHeight < el.scrollHeight - 2
+        : el.scrollTop > 2;
+    }
+
+    function canScrollPage(target, dy) {
+      var node = target && target.nodeType === 1 ? target : null;
+      while (node && node !== document.body && node !== document.documentElement) {
+        if (node.classList && node.classList.contains("page")) break;
+        if (isScrollableInDirection(node, dy)) return true;
+        node = node.parentElement;
+      }
+      var page = document.querySelector(".page.show") || node;
+      return isScrollableInDirection(page, dy);
+    }
+
+    function flipSpreadBy(dir) {
+      var btn = document.getElementById(dir > 0 ? "next" : "prev");
+      if (btn && !btn.disabled) {
+        btn.click();
+        return true;
+      }
+      if (typeof window.go === "function") {
+        var pn = document.getElementById("pn");
+        var m = pn && pn.textContent ? pn.textContent.match(/(\d+)\s*\/\s*(\d+)/) : null;
+        if (m) {
+          var total = Number(m[2]) || 1;
+          var cur = Math.max(1, Math.min(total, Number(m[1]) || 1)) - 1;
+          var nextIdx = cur + dir;
+          if (nextIdx < 0 || nextIdx >= total) return false;
+          window.go(nextIdx);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (window.innerWidth > 900 && html.dataset.spEmbedded === "1") {
+      window.addEventListener("wheel", function (ev) {
+        if (ev.ctrlKey || ev.defaultPrevented) return;
+        if (Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return;
+        var t = ev.target;
+        if (t && t.closest && t.closest('dialog, .toc, .drawer, .scrim, input, textarea, select, [contenteditable="true"], [data-sp-scroll-ok], .sp-page-jump')) return;
+        var dy = ev.deltaY;
+        if (canScrollPage(t, dy)) {
+          wheelAccum = 0;
+          return;
+        }
+        ev.preventDefault();
+        var now = Date.now();
+        if (now < wheelCooldownUntil) return;
+        if (wheelIdleTimer) clearTimeout(wheelIdleTimer);
+        wheelIdleTimer = setTimeout(function () { wheelAccum = 0; }, 140);
+        var delta = ev.deltaMode === 1 ? dy * 16 : (ev.deltaMode === 2 ? dy * window.innerHeight : dy);
+        wheelAccum += delta;
+        if (Math.abs(wheelAccum) >= 60) {
+          var dir = wheelAccum > 0 ? 1 : -1;
+          wheelAccum = 0;
+          if (flipSpreadBy(dir)) wheelCooldownUntil = now + 900;
+        }
+      }, { passive: false, capture: true });
     }
 
     // If initial landing landed on 'key', advance past it

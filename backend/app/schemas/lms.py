@@ -462,6 +462,7 @@ class LeaderboardEntryOut(BaseModel):
     user_id: UUID
     display_name: str
     points: int
+    mascot_id: str | None = None
 
 
 # ── my-programs (P4-3) — the cohort view a student cannot currently see ────

@@ -102,7 +102,7 @@ async def cohort_program_progress_paged(
     current: User = Depends(get_current_active_user),
 ):
     await require_cohort_access(db, cohort_id=cohort_id, user=current)
-    return await cohort_program_roster_paged(
+    res = await cohort_program_roster_paged(
         db,
         cohort_id=cohort_id,
         mode=mode,
@@ -111,6 +111,8 @@ async def cohort_program_progress_paged(
         page=page,
         page_size=page_size,
     )
+    await db.commit()
+    return res
 
 
 @router.get("/cohorts/{cohort_id}/program-progress", response_model=list[LmsProgramRosterRowOut])
@@ -123,7 +125,9 @@ async def cohort_program_progress(
     lists real students only, "observer" lists tester assignments only,
     "all" lists everyone."""
     await require_cohort_access(db, cohort_id=cohort_id, user=current)
-    return await cohort_program_roster(db, cohort_id=cohort_id, mode=mode)
+    res = await cohort_program_roster(db, cohort_id=cohort_id, mode=mode)
+    await db.commit()
+    return res
 
 
 @router.get("/cohorts/{cohort_id}/team-analytics", response_model=CompetitionAnalyticsOut)
@@ -192,7 +196,7 @@ async def program_progress_paged(
     current: User = Depends(get_current_active_user),
 ):
     restrict = await instructor_cohort_ids(db, user=current)
-    return await program_roster_paged(
+    res = await program_roster_paged(
         db,
         lms_program_id=lms_program_id,
         restrict_to_cohort_ids=restrict,
@@ -202,6 +206,8 @@ async def program_progress_paged(
         page=page,
         page_size=page_size,
     )
+    await db.commit()
+    return res
 
 
 @router.get("/programs/{lms_program_id}/progress", response_model=list[LmsProgramRosterRowOut])
@@ -213,7 +219,9 @@ async def program_progress(
     once, restricted to the instructor's own cohorts when they aren't staff
     (`instructor_cohort_ids()` returns `None`, unrestricted, for staff)."""
     restrict = await instructor_cohort_ids(db, user=current)
-    return await program_roster(db, lms_program_id=lms_program_id, restrict_to_cohort_ids=restrict, mode=mode)
+    res = await program_roster(db, lms_program_id=lms_program_id, restrict_to_cohort_ids=restrict, mode=mode)
+    await db.commit()
+    return res
 
 
 @router.get(
@@ -230,6 +238,7 @@ async def assignment_items(
     items = await assignment_item_detail(db, assignment_id=assignment_id)
     if items is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Assignment not found")
+    await db.commit()
     return items
 
 
@@ -299,10 +308,10 @@ async def instructor_reset_quiz(
         db, cohort_id=cohort_id, assignment_id=assignment_id, item_id=item_id,
     )
     await cohort_quiz_service.reset_attempt(db, program_item_id=item_id, user_id=assignment.user_id)
-    await db.commit()
     items = await assignment_item_detail(db, assignment_id=assignment_id)
     if items is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Assignment not found")
+    await db.commit()
     return items
 
 
@@ -578,7 +587,7 @@ async def student_profile(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Student not found")
     programs = await my_programs(db, user=user)
     return StudentProfileOut(
-        id=user.id, full_name=user.full_name, nickname=user.nickname, avatar=user.avatar,
+        id=user.id, full_name=user.full_name, avatar=user.avatar,
         email=user.email, programs=[StudentProgramOut(**p) for p in programs],
     )
 

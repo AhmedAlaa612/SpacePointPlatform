@@ -11,8 +11,6 @@ import {
   kickParticipantApi,
   nextQuestionApi,
   restartRunApi,
-  revealAllNamesApi,
-  revealParticipantNameApi,
   revealRunApi,
   startRunApi,
   type LeaderboardEntry,
@@ -119,49 +117,6 @@ function Countdown({
   );
 }
 
-function RevealNamePopover({
-  runId,
-  participantId,
-  nickname,
-  isFirst,
-}: {
-  runId: string;
-  participantId: string;
-  nickname: string;
-  isFirst?: boolean;
-}) {
-  const [name, setName] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  const reveal = async () => {
-    if (name) {
-      setName(null);
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await revealParticipantNameApi(runId, participantId);
-      setName(res.real_name);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={reveal}
-      className={`text-sm font-bold hover:underline text-left flex-1 ${
-        isFirst ? "text-[#140D21]" : "text-white"
-      }`}
-      title="Click to reveal real name (staff only)"
-    >
-      {name ?? nickname}
-      {loading && "…"}
-    </button>
-  );
-}
-
 export function EmbeddedLiveGameSlide({
   slide,
   onRunUpdated,
@@ -176,16 +131,12 @@ export function EmbeddedLiveGameSlide({
   const [results, setResults] = useState<QuestionResult[] | null>(null);
   const [showAnswersOnBoard, setShowAnswersOnBoard] = useState(false);
   const [leadIn, setLeadIn] = useState(false);
-  const [namesRevealed, setNamesRevealed] = useState(false);
-  const [names, setNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
     setRevealed(false);
     setResults(null);
     setShowAnswersOnBoard(false);
     setLeadIn(false);
-    setNamesRevealed(false);
-    setNames({});
   }, [runId]);
 
   const runKey = ["nebula-live-game-run", runId];
@@ -312,7 +263,6 @@ export function EmbeddedLiveGameSlide({
       setResults(null);
       setShowAnswersOnBoard(false);
       setLeadIn(true);
-      setNamesRevealed(false);
       toast.success("Restarted — everyone is back in the lobby");
       qc.invalidateQueries({ queryKey: runKey });
       if (newRun?.id) onRunUpdated?.(newRun.id);
@@ -321,13 +271,6 @@ export function EmbeddedLiveGameSlide({
   const endMut = useMutation({
     mutationFn: () => endRunApi(runId!),
     onSuccess: () => qc.invalidateQueries({ queryKey: runKey }),
-  });
-  const revealNamesMut = useMutation({
-    mutationFn: () => revealAllNamesApi(runId!),
-    onSuccess: (rows) => {
-      setNames(Object.fromEntries(rows.map((r) => [r.participant_id, r.real_name])));
-      setNamesRevealed(true);
-    },
   });
 
   if (!runId) {
@@ -640,12 +583,13 @@ export function EmbeddedLiveGameSlide({
                 >
                   <span className="w-5 text-xs">{i + 1}</span>
                   <AvatarBadge avatar={row.avatar} nickname={row.nickname} size={32} />
-                  <RevealNamePopover
-                    runId={runId}
-                    participantId={row.participant_id}
-                    nickname={row.nickname}
-                    isFirst={isFirst}
-                  />
+                  <span
+                    className={`text-sm font-bold text-left flex-1 ${
+                      isFirst ? "text-[#140D21]" : "text-white"
+                    }`}
+                  >
+                    {row.nickname}
+                  </span>
                   <span className="text-sm">{row.score}</span>
                 </div>
               );
@@ -660,18 +604,8 @@ export function EmbeddedLiveGameSlide({
       {/* 4. FINAL PODIUM */}
       {phase === "ended" && (
         <div className="my-auto space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-2xl font-extrabold">Final Winners</h2>
-            <button
-              type="button"
-              onClick={() => (namesRevealed ? setNamesRevealed(false) : revealNamesMut.mutate())}
-              className="h-9 px-3 rounded-[10px] bg-[#261934] text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#2D203C]"
-            >
-              {namesRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              {namesRevealed ? "Hide Names" : "Reveal Names"}
-            </button>
-          </div>
-          <PodiumBoard entries={board} revealedNames={namesRevealed ? names : undefined} />
+          <h2 className="text-2xl font-extrabold">Final Winners</h2>
+          <PodiumBoard entries={board} />
         </div>
       )}
     </div>

@@ -32,7 +32,6 @@ from app.models.user import User
 from app.services.documents.id_card import ensure_card_number
 from app.services.email import try_send_email
 from app.services.lms.program import assign_lms_program
-from app.services.nicknames import assign_nickname
 from app.services.spine.identity import normalize_user_email, user_email_matches
 
 logger = logging.getLogger("services.lms.ops_integration")
@@ -83,7 +82,6 @@ async def get_or_create_student_account(db: AsyncSession, contact_id: uuid.UUID)
             existing.roles = [*existing.roles, "student"]
             await db.flush()
             await ensure_card_number(db, existing)
-            await assign_nickname(db, existing)
         return existing, False
 
     contact = await db.get(Contact, contact_id)
@@ -110,7 +108,6 @@ async def get_or_create_student_account(db: AsyncSession, contact_id: uuid.UUID)
                 dup.contact_id = contact_id
             await db.flush()
             await ensure_card_number(db, dup)
-            await assign_nickname(db, dup)
         else:
             if dup.contact_id is None:
                 dup.contact_id = contact_id
@@ -130,7 +127,6 @@ async def get_or_create_student_account(db: AsyncSession, contact_id: uuid.UUID)
     )
     db.add(user)
     await db.flush()
-    await assign_nickname(db, user)
     await ensure_card_number(db, user)
     return user, True
 

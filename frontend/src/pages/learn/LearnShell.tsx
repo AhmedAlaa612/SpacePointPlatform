@@ -25,10 +25,9 @@ import type { LearnNavActive } from "./nav/navItems";
  * own docblock for why it can't be).
  *
  * Desktop (2026-09, Roadmap board redesign): a fixed `LearnSidebar` replaces
- * the old horizontal navbar — sized to match the portal's own sidebar
- * exactly (w-64, same spacing — client's own ask) rather than the design
- * wireframe's narrower 196px. The content column is offset by that same
- * width. Mobile is unchanged: still the bottom tab bar, full-bleed content
+ * the old horizontal navbar — expanded at w-64 and collapsing to a w-16 icon
+ * rail. The content column is offset by the matching width (md:ml-64 /
+ * md:ml-16). Mobile is unchanged: still the bottom tab bar, full-bleed content
  * (desktop frames run to 1440px per the design).
  */
 export function LearnShell() {
@@ -79,6 +78,7 @@ export function LearnShell() {
     : pathname.startsWith("/learn/paths") ? "paths"
     : pathname.startsWith("/learn/checklists") ? "checklists"
     : pathname.startsWith("/learn/my-courses") ? "my-courses"
+    : pathname.startsWith("/learn/orbit") ? "orbit"
     : pathname.startsWith("/learn/games") ? "games"
     : pathname.startsWith("/learn/drone-soccer") ? "drone-soccer"
     : pathname.startsWith("/learn/arcade") ? "arcade"
@@ -92,7 +92,7 @@ export function LearnShell() {
   if (isFullscreenBookReader) {
     return (
       <TourProvider surface="learn">
-        <div className="min-h-screen bg-background text-foreground sp-legacy-lms">
+        <div className="min-h-screen bg-background text-foreground">
           <Outlet />
           <CompleteProfileModal />
         </div>
@@ -102,13 +102,14 @@ export function LearnShell() {
 
   return (
     <TourProvider surface="learn">
-      <div className="min-h-screen bg-background text-foreground flex flex-col md:flex-row sp-legacy-lms">
+      <div className="min-h-screen bg-background text-foreground flex flex-col md:flex-row">
         <LearnSidebar active={active} sidebarOpen={sidebarOpen} onToggleSidebar={toggleSidebar} />
         <LearnMobileHeader />
         <LearnMobileTabBar active={active} />
         {/* pb-20 on mobile clears the single-row 64px LearnMobileTabBar.
-            md:ml-64 matches LearnSidebar's own width, offsetting for the fixed
-            desktop sidebar instead of a static top navbar. min-w-0 is required
+            md:ml-64 / md:ml-16 matches LearnSidebar's expanded width or its
+            collapsed icon rail, offsetting for the fixed desktop sidebar
+            instead of a static top navbar. min-w-0 is required
             alongside flex-1: a flex item's default min-width is `auto` (its
             content's intrinsic width), not 0 — without this, any wide-ish
             content a page renders (a hero image, a horizontally-scrolling row)
@@ -122,7 +123,7 @@ export function LearnShell() {
           data-tour="page-workspace"
           className={cn(
             "flex-1 min-w-0 overflow-x-clip pb-20 md:pb-0 transition-[margin] duration-200 print:ml-0 print:pb-0",
-            sidebarOpen ? "md:ml-64" : "md:ml-0",
+            sidebarOpen ? "md:ml-64" : "md:ml-16",
           )}
         >
           <Outlet />

@@ -32,6 +32,7 @@ import {
   Mail,
   Menu,
   Newspaper,
+  Orbit,
   PanelLeftClose,
   PanelLeftOpen,
   PlayCircle,
@@ -207,6 +208,7 @@ const ICONS: Record<string, LucideIcon> = {
   "Quiz Bank": ListChecks,
   Missions: Target,
   Progress: Activity,
+  Orbit: Orbit,
   "Component library": Boxes,
   "Student Navigation": SettingsIcon,
   Organizations: Building2,
@@ -228,6 +230,7 @@ const LMS_GROUP = mkGroup("LMS", undefined, [
   mk("Live Quiz", "/lms-authoring/games"),
   mk("Quiz Bank", "/lms-authoring/quiz-bank"),
   mk("Missions", "/lms-authoring/missions"),
+  mk("Orbit", "/lms-authoring/orbit"),
   mk("Students", "/lms-authoring/students"),
   mk("Invite Codes", "/lms-authoring/invite-codes"),
   mk("Progress", "/lms-authoring/progress"),
@@ -427,6 +430,7 @@ function getNavItems(
     if (orgRole === "instructor") {
       return [
         mk("My Sessions", "/organization/my-sessions"),
+        mk("Orbit", "/lms-authoring/orbit"),
         mk("Nebula", "/organization/nebula"),
         mk("Learn", "/learn"),
       ];
@@ -450,6 +454,7 @@ function getNavItems(
       mk("Invite Codes", "/lms-authoring/invite-codes"),
       mk("Courses", "/lms-authoring/courses"),
       mk("Books", "/lms-authoring/books"),
+      mk("Orbit", "/lms-authoring/orbit"),
       mk("Nebula", "/organization/nebula"),
       mk("Quiz Bank", "/lms-authoring/quiz-bank"),
       mk("Learn", "/learn"),

@@ -5,7 +5,7 @@ import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { TicketLauncherMenu } from "@/components/dev/TicketLauncherMenu";
 import { useAuth } from "@/context/AuthContext";
 import { roleHomePath } from "@/lib/roleHome";
-import { LearnNotificationsBell, LearnProfileMenu } from "./LearnNavShared";
+import { LearnMobileProfileLink, LearnNotificationsBell, LearnProfileMenu } from "./LearnNavShared";
 
 /** Slim sticky top header for /learn on mobile (`< md`), holding brand and
  * rare/utility controls so the single-row bottom tab bar stays focused on
@@ -13,7 +13,10 @@ import { LearnNotificationsBell, LearnProfileMenu } from "./LearnNavShared";
 export function LearnMobileHeader() {
   const { currentUser, roles, activeOrgRole, setActiveRole } = useAuth();
   const staffTargetRole =
-    currentUser?.role && currentUser.role !== "student"
+    currentUser?.role &&
+    currentUser.role !== "student" &&
+    currentUser.role !== "observer" &&
+    currentUser.role !== "applicant"
       ? currentUser.role
       : roles.find((r) => r !== "student" && r !== "observer" && r !== "applicant") ?? null;
 
@@ -21,18 +24,21 @@ export function LearnMobileHeader() {
     <header className="sticky top-0 z-30 grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-1 border-b border-border bg-background/95 px-3 backdrop-blur-xl md:hidden print:hidden">
       <div className="flex items-center justify-self-start gap-1">
         {currentUser ? (
-          staffTargetRole && (
-            <Link
-              to={roleHomePath(staffTargetRole, activeOrgRole)}
-              onClick={() => setActiveRole(staffTargetRole)}
-              data-tour="learn-back-to-portal"
-              aria-label="Back to portal"
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-[10px] border border-border px-2 text-xs font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
-              <span>Portal</span>
-            </Link>
-          )
+          <>
+            <LearnProfileMenu surface="mobile" />
+            {staffTargetRole && (
+              <Link
+                to={roleHomePath(staffTargetRole, activeOrgRole)}
+                onClick={() => setActiveRole(staffTargetRole)}
+                data-tour="learn-back-to-portal"
+                aria-label="Back to portal"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-[10px] border border-border px-2 text-xs font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+                <span>Portal</span>
+              </Link>
+            )}
+          </>
         ) : (
           <ThemeToggle className="rounded-xl p-1.5 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground" />
         )}
@@ -52,7 +58,7 @@ export function LearnMobileHeader() {
           <>
             <TicketLauncherMenu compact align="right" side="bottom" />
             <LearnNotificationsBell align="right" side="bottom" />
-            <LearnProfileMenu surface="mobile" />
+            <LearnMobileProfileLink />
           </>
         ) : (
           <>

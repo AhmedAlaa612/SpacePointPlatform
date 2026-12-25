@@ -1,10 +1,8 @@
 """Live games — student play routes (Live Games Phase 2C, 8-8):
 `/games/play/*`. Any authenticated active user may join a run they can
 see (no dedicated role gate — mirrors how quizzes/missions are reachable
-by anyone signed in, not just accounts tagged "student"); nickname/avatar
-just falls back to the account's real name for a non-student the same
-way the platform leaderboard already does (`services/lms/leaderboard.py
-::_display_name`).
+by anyone signed in, not just accounts tagged "student"); display names
+are the account's real full name.
 
 Every response here is the redacted/public shape — no `is_correct` on a
 question, no other participant's real name, and the leaderboard is
@@ -120,11 +118,11 @@ async def join(
     participant = await join_run(db, run=run, user=current, avatar=body.avatar)
     await db.commit()
     await safe_publish_to_run(rt, str(run_id), "participant_joined", {
-        "participant_id": str(participant.id), "nickname": participant.nickname_snapshot,
+        "participant_id": str(participant.id), "nickname": current.full_name,
         "avatar": participant.avatar, "joined_at": participant.joined_at.isoformat() if participant.joined_at else None,
     })
     return ParticipantOut(
-        id=participant.id, run_id=participant.run_id, nickname=participant.nickname_snapshot,
+        id=participant.id, run_id=participant.run_id, nickname=current.full_name,
         avatar=participant.avatar, joined_at=participant.joined_at,
     )
 
@@ -134,27 +132,27 @@ async def update_my_profile(
     run_id: uuid.UUID, body: UpdateParticipantProfileIn, db: AsyncSession = Depends(get_db),
     current: User = Depends(get_current_active_user), rt=Depends(get_realtime_redis_dep),
 ):
-    """Lobby-only per-game nickname/avatar override (D18) — locked once the
-    run leaves 'lobby' so identity never shifts mid-leaderboard."""
+    """Lobby-only avatar change (D18) — locked once the run leaves 'lobby'
+    so identity never shifts mid-leaderboard."""
     run = await _run_or_404(db, run_id)
     if run.status != "lobby":
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Can't change your profile once the game has started")
     participant = await _my_participant(db, run_id, current.id)
-    participant = await update_participant_profile(db, participant=participant, nickname=body.nickname, avatar=body.avatar)
+    participant = await update_participant_profile(db, participant=participant, avatar=body.avatar)
     await db.commit()
     await safe_publish_to_run(rt, str(run_id), "participant_updated", {
-        "participant_id": str(participant.id), "nickname": participant.nickname_snapshot, "avatar": participant.avatar,
+        "participant_id": str(participant.id), "nickname": current.full_name, "avatar": participant.avatar,
     })
     return ParticipantOut(
-        id=participant.id, run_id=participant.run_id, nickname=participant.nickname_snapshot,
+        id=participant.id, run_id=participant.run_id, nickname=current.full_name,
         avatar=participant.avatar, joined_at=participant.joined_at,
     )
 
 
 @router.get("/runs/{run_id}/roster", response_model=list[RosterEntryOut])
 async def student_roster(run_id: uuid.UUID, db: AsyncSession = Depends(get_db), current: User = Depends(get_current_active_user)):
-    """Same redacted shape the staff console uses — nickname/avatar only,
-    never a real name. Powers the student's own lobby "who's here" view."""
+    """Same shape the staff console uses — real name/avatar. Powers the
+    student's own lobby "who's here" view."""
     run = await _run_or_404(db, run_id)
     await _my_participant(db, run_id, current.id)
     roster = await run_roster(db, run=run)
@@ -258,7 +256,7 @@ async def student_leaderboard(run_id: uuid.UUID, db: AsyncSession = Depends(get_
     if blackout:
         score = await participant_score(db, participant_id=participant.id)
         return [StudentLeaderboardEntryOut(
-            participant_id=participant.id, nickname=participant.nickname_snapshot,
+            participant_id=participant.id, nickname=current.full_name,
             avatar=participant.avatar, score=score, is_me=True,
         )]
     board = await run_leaderboard(db, run_id)

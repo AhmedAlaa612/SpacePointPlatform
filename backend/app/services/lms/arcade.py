@@ -13,7 +13,11 @@ from app.schemas.lms_arcade import (
     ArcadeAttemptOut, ArcadeAttemptSubmitIn, ArcadeGameCatalogOut, ArcadeModeBestOut,
 )
 from app.services.lms.arcade_data import ARCADE_GAMES
-from app.services.lms.points import award_points
+from app.services.lms.points import (
+    ARCADE_ENGINEER_POINTS,
+    ARCADE_EXPLORER_POINTS,
+    award_points,
+)
 
 ARCADE_POINTS_SOURCE = "arcade"
 
@@ -26,12 +30,17 @@ async def ensure_arcade_games_seeded(db: AsyncSession, *, force: bool = False) -
 
     seeded = 0
     for spec in ARCADE_GAMES:
+        values = {
+            **spec,
+            "points_explorer": ARCADE_EXPLORER_POINTS,
+            "points_engineer": ARCADE_ENGINEER_POINTS,
+        }
         existing = await db.scalar(select(ArcadeGame).where(ArcadeGame.game_key == spec["game_key"]))
         if existing is None:
-            db.add(ArcadeGame(id=uuid.uuid4(), is_active=True, **spec))
+            db.add(ArcadeGame(id=uuid.uuid4(), is_active=True, **values))
             seeded += 1
         elif force:
-            for k, v in spec.items():
+            for k, v in values.items():
                 setattr(existing, k, v)
             seeded += 1
 
@@ -76,6 +85,8 @@ async def list_games_for_user(db: AsyncSession, *, user_id: uuid.UUID) -> list[A
     out: list[ArcadeGameCatalogOut] = []
     for g in games:
         item = ArcadeGameCatalogOut.model_validate(g)
+        item.points_explorer = ARCADE_EXPLORER_POINTS
+        item.points_engineer = ARCADE_ENGINEER_POINTS
         item.explorer = stats_map.get((g.id, "explorer"), ArcadeModeBestOut())
         item.engineer = stats_map.get((g.id, "engineer"), ArcadeModeBestOut())
         out.append(item)
@@ -136,7 +147,7 @@ async def record_arcade_attempt(
 
     points_awarded = 0
     if passed:
-        pts = game.points_engineer if body.mode == "engineer" else game.points_explorer
+        pts = ARCADE_ENGINEER_POINTS if body.mode == "engineer" else ARCADE_EXPLORER_POINTS
         event = await award_points(
             db,
             user_id=user_id,

@@ -206,7 +206,7 @@ export default function LearnCourse() {
           </div>
         </div>
 
-        <div className="flex flex-col gap-4 lg:sticky lg:top-24">
+        <div className="order-first flex flex-col gap-4 lg:order-none lg:sticky lg:top-24">
           <Card className="p-0">
             <div className="h-[200px] rounded-t-2xl overflow-hidden bg-muted flex items-center justify-center">
               {course.image_url ? (

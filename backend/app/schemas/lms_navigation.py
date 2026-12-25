@@ -10,6 +10,7 @@ StudentNavigationItem = Literal[
     "paths",
     "checklists",
     "my-courses",
+    "orbit",
     "games",
     "arcade",
     "rocket-lab",
@@ -22,6 +23,7 @@ StudentNavigationItem = Literal[
 DEFAULT_VISIBLE_STUDENT_NAVIGATION: tuple[StudentNavigationItem, ...] = (
     "home",
     "my-courses",
+    "orbit",
     "books",
     "checklists",
     "games",

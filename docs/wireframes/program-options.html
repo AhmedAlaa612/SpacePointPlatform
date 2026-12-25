@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Program page — 3 wireframe options</title>
+<style>
+  :root {
+    --canvas: #EDEAE6;
+    --surface: #F6F4F0;
+    --high: #EAE6DF;
+    --ink: #231134;
+    --muted: #5B5066;
+    --cta: #653F84;
+    --accent: #A880FF;
+    --border: #D7D2CB;
+    --radius: 10px;
+    --green: #047857;
+    --dark: #231134;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 48px 24px 96px;
+  }
+  .wrap { max-width: 1220px; margin: 0 auto; }
+  svg { flex-shrink: 0; display: block; }
+  .ico { width: 15px; height: 15px; }
+  .ico-sm { width: 13px; height: 13px; }
+
+  .page-label { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+  .page-h1 { font-size: 34px; font-weight: 800; letter-spacing: -.8px; margin: 0 0 8px; }
+  .page-sub { color: var(--muted); font-size: 14px; margin: 0 0 44px; max-width: 720px; line-height: 1.5; }
+
+  .option { margin-bottom: 86px; }
+  .option-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+  .option-tag { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 8px; border-radius: var(--radius); background: var(--cta); color: #fff; font-size: 13px; font-weight: 800; }
+  .option-title { font-size: 20px; font-weight: 800; letter-spacing: -.3px; margin: 0; }
+  .option-note { color: var(--muted); font-size: 13px; margin: 0 0 22px 40px; max-width: 860px; line-height: 1.55; }
+
+  .frame { background: var(--canvas); border: 1px dashed #BFB8AD; border-radius: 14px; padding: 0; overflow: hidden; }
+
+  .upper { font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+  .muted { color: var(--muted); }
+  .num { font-variant-numeric: tabular-nums; }
+  .purple { color: var(--cta); }
+  .green { color: var(--green); }
+
+  /* buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    height: 38px; padding: 0 14px; border-radius: var(--radius);
+    border: 2px solid var(--border); background: transparent; color: var(--ink);
+    font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .btn-primary { background: var(--cta); border-color: var(--cta); color: #fff; }
+  .btn-dark { background: var(--dark); border-color: var(--dark); color: #fff; }
+  .btn-ghost-dark { background: transparent; border-color: rgba(255,255,255,.22); color: #fff; }
+  .btn-light { background: #fff; border-color: #fff; color: var(--ink); }
+  .btn-sm { height: 32px; padding: 0 11px; font-size: 11px; }
+
+  /* ---------- Shared program header pieces ---------- */
+  .hero {
+    background: var(--dark); color: #fff;
+    padding: 26px 34px 28px;
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; flex-wrap: wrap;
+  }
+  .hero-eyebrow { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.55); margin: 0 0 10px; }
+  .hero-title { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.8px; line-height: 1.05; }
+  .hero-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 12px; font-size: 12px; color: rgba(255,255,255,.68); }
+  .hero-meta strong { color: #fff; font-weight: 700; }
+  .hero-meta .mono { font-family: "SFMono-Regular", Consolas, monospace; letter-spacing: .08em; font-weight: 700; color: #fff; }
+  .hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .progress-band { display: flex; align-items: center; gap: 18px 28px; flex-wrap: wrap; padding: 18px 34px; border-bottom: 1px solid var(--border); }
+  .progress-count { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+  .progress-count strong { font-size: 26px; font-weight: 800; letter-spacing: -.6px; line-height: 1; }
+  .progress-count span { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .bar { height: 6px; flex: 1; min-width: 120px; background: var(--high); border-radius: var(--radius); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--cta); border-radius: var(--radius); }
+  .progress-extra { display: flex; align-items: center; gap: 18px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .progress-extra strong { color: var(--ink); font-weight: 700; }
+
+  /* up next */
+  .next {
+    display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;
+    padding: 18px 22px; border-radius: var(--radius);
+  }
+  .next-dark { background: var(--dark); color: #fff; position: relative; overflow: hidden; }
+  .next-dark::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; background: var(--accent); border-radius: var(--radius); }
+  .next-high { background: var(--high); position: relative; }
+  .next-high::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; background: var(--cta); border-radius: var(--radius); }
+  .next-left { display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 1; }
+  .next-kicker { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px; }
+  .next-title { font-size: 19px; font-weight: 800; letter-spacing: -.3px; line-height: 1.15; }
+  .next-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 7px; font-size: 12px; }
+  .next-dark .next-meta { color: rgba(255,255,255,.65); }
+  .next-dark .next-kicker { color: var(--accent); }
+  .next-high .next-kicker { color: var(--cta); }
+  .next-high .next-meta { color: var(--muted); }
+
+  /* tiles */
+  .tile {
+    position: relative; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 15px; min-height: 132px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .tile-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .tile-who { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700; color: var(--muted); }
+  .tile-num { font-size: 11px; font-weight: 800; color: var(--muted); }
+  .tile-title { font-size: 13.5px; font-weight: 800; line-height: 1.25; letter-spacing: -.1px; }
+  .tile-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10.5px; font-weight: 700; }
+
+  .tile.cleared { border-color: rgba(4,120,87,.28); }
+  .tile.cleared .tile-who, .tile.cleared .tile-foot { color: var(--green); }
+  .tile.live { border: 2px solid var(--cta); background: #fff; }
+  .tile.live::before { content: ""; position: absolute; left: -2px; top: 16px; bottom: 16px; width: 3px; background: var(--cta); border-radius: var(--radius); }
+  .tile.live .tile-who, .tile.live .tile-foot { color: var(--cta); }
+  .tile.locked { background: transparent; border-color: var(--border); }
+  .tile.locked .tile-title { color: var(--muted); }
+  .tile.locked .tile-who, .tile.locked .tile-foot, .tile.locked .tile-num { color: #9A90A8; }
+  .tile-gate { border-color: var(--cta); background: var(--high); }
+
+  .optional { font-size: 10px; font-weight: 700; color: var(--muted); }
+  .pts { color: var(--cta); font-weight: 800; }
+
+  /* final gate */
+  .gate {
+    background: var(--dark); color: #fff; border-radius: var(--radius);
+    padding: 20px 24px; display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;
+    position: relative; overflow: hidden;
+  }
+  .gate::before { content: ""; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; background: var(--accent); border-radius: var(--radius); }
+  .gate-kicker { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-bottom: 5px; }
+  .gate-title { font-size: 17px; font-weight: 800; letter-spacing: -.2px; }
+  .gate-sub { font-size: 12px; color: rgba(255,255,255,.62); margin-top: 4px; }
+  .gate-right { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .gate-pct { text-align: right; }
+  .gate-pct strong { display: block; font-size: 12px; font-weight: 800; margin-bottom: 5px; }
+  .gate-pct .bar { width: 120px; min-width: 120px; background: rgba(255,255,255,.14); }
+  .gate-pct .bar i { background: var(--accent); }
+  .gate-locked { background: var(--high); color: var(--ink); }
+  .gate-locked::before { background: var(--green); }
+  .gate-locked .gate-kicker { color: var(--green); }
+  .gate-locked .gate-sub { color: var(--muted); }
+
+  /* ---------- Option A: Board refined ---------- */
+  .a-body { padding: 26px 34px 34px; display: flex; flex-direction: column; gap: 24px; }
+  .a-board { position: relative; display: flex; flex-direction: column; gap: 42px; padding: 8px 4px; }
+  .a-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; position: relative; z-index: 1; }
+  .a-row .tile:nth-child(even) { transform: translateY(16px); }
+  .a-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+  .a-board .tile { z-index: 1; }
+  .a-section-label { display: flex; align-items: center; gap: 14px; margin-bottom: -22px; position: relative; z-index: 2; }
+  .a-section-label span { font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+  .a-section-label i { height: 1px; flex: 1; background: var(--border); display: block; }
+
+  /* ---------- Option B: Side rail ---------- */
+  .b-shell { display: grid; grid-template-columns: 320px minmax(0, 1fr); min-height: 700px; }
+  .b-rail { background: var(--dark); color: #fff; padding: 28px 26px; display: flex; flex-direction: column; gap: 24px; }
+  .b-rail .hero-eyebrow { margin-bottom: 8px; }
+  .b-rail h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -.6px; line-height: 1.08; }
+  .b-rail .sub { font-size: 12px; color: rgba(255,255,255,.62); margin-top: 8px; }
+  .b-block { border-top: 1px solid rgba(255,255,255,.14); padding-top: 18px; display: flex; flex-direction: column; gap: 10px; }
+  .b-label { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.48); }
+  .b-progress-big { display: flex; align-items: baseline; gap: 7px; }
+  .b-progress-big strong { font-size: 36px; font-weight: 800; letter-spacing: -.9px; line-height: 1; }
+  .b-progress-big span { font-size: 12px; color: rgba(255,255,255,.62); }
+  .b-rail .bar { background: rgba(255,255,255,.14); height: 6px; }
+  .b-rail .bar i { background: var(--accent); }
+  .b-rail-extra { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 11px; color: rgba(255,255,255,.62); }
+  .b-rail-extra strong { color: #fff; }
+  .b-team { font-size: 13px; font-weight: 700; }
+  .b-team-code { font-family: Consolas, monospace; font-size: 12px; letter-spacing: .1em; color: var(--accent); font-weight: 700; }
+  .b-rail-actions { display: flex; flex-direction: column; gap: 8px; }
+  .b-rail-actions .btn { width: 100%; justify-content: flex-start; }
+  .b-next { background: rgba(255,255,255,.07); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: 14px 15px; display: flex; flex-direction: column; gap: 6px; }
+  .b-next .k { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  .b-next .t { font-size: 15px; font-weight: 800; line-height: 1.2; }
+  .b-next .m { font-size: 11px; color: rgba(255,255,255,.62); }
+  .b-next .btn { margin-top: 6px; align-self: flex-start; }
+  .b-main { padding: 28px 30px 34px; display: flex; flex-direction: column; gap: 24px; background: var(--canvas); }
+  .b-main-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+  .b-main-head h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -.3px; }
+  .b-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .b-board .tile { min-height: 126px; }
+  .b-board .tile.live { grid-column: span 1; }
+
+  /* ---------- Option C: Phases ---------- */
+  .c-body { padding: 26px 34px 34px; display: flex; flex-direction: column; gap: 26px; }
+  .c-section { display: flex; flex-direction: column; gap: 12px; }
+  .c-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
+  .c-section-head h3 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -.1px; }
+  .c-section-head .meta { font-size: 11px; font-weight: 700; color: var(--muted); }
+  .c-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .c-row {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    position: relative; min-height: 82px;
+  }
+  .c-row .left { display: flex; align-items: flex-start; gap: 11px; min-width: 0; }
+  .c-row .num { font-size: 11px; font-weight: 800; color: var(--muted); padding-top: 2px; width: 18px; }
+  .c-row .title { font-size: 13px; font-weight: 800; line-height: 1.3; }
+  .c-row .meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .c-row .status { font-size: 10.5px; font-weight: 800; white-space: nowrap; padding-top: 2px; }
+  .c-row.cleared { border-color: rgba(4,120,87,.28); }
+  .c-row.cleared .status, .c-row.cleared .num { color: var(--green); }
+  .c-row.live { border: 2px solid var(--cta); background: #fff; }
+  .c-row.live::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; background: var(--cta); border-radius: var(--radius); }
+  .c-row.live .status, .c-row.live .num { color: var(--cta); }
+  .c-row.locked { background: transparent; }
+  .c-row.locked .title { color: var(--muted); }
+  .c-row.locked .status, .c-row.locked .num { color: #9A90A8; }
+  .c-row.gate { border-color: var(--cta); background: var(--high); }
+  .c-row.gate .title { display: flex; align-items: center; gap: 7px; }
+
+  .c-legend { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; font-size: 11px; font-weight: 600; color: var(--muted); }
+  .c-legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .dot { width: 8px; height: 8px; border-radius: 10px; display: inline-block; }
+  .dot.g { background: var(--green); } .dot.p { background: var(--cta); } .dot.m { background: #B8AFC4; }
+
+  @media (max-width: 880px) {
+    .a-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .a-row .tile:nth-child(even) { transform: none; }
+    .b-shell { grid-template-columns: 1fr; }
+    .b-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .c-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 560px) {
+    .hero, .a-body, .c-body, .progress-band { padding-left: 20px; padding-right: 20px; }
+    .a-row, .b-board, .c-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h12l-2.2 4.5L17 13H5"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M2.8 19.5a6.2 6.2 0 0 1 12.4 0"/><circle cx="17.2" cy="9.2" r="2.5"/><path d="M16 14.6a5 5 0 0 1 5.2 5"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M8.5 13h7M8.5 17h5"/></symbol>
+  <symbol id="i-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.7.5 1 1.3 1 2.1h5c0-.8.3-1.6 1-2.1A6 6 0 0 0 12 3z"/></symbol>
+  <symbol id="i-rocket" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15c4.5-2.2 7-6 7-11-5 0-8.8 2.5-11 7"/><path d="M12 15l-3-3"/><path d="M8 19c-1.5 1-4 1-4 1s0-2.5 1-4c.8-1.2 2.3-2 3.5-2"/><path d="M5 15l4 4"/><circle cx="15" cy="9" r="1.6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13.5a4.2 4.2 0 0 0 6 0l3-3a4.2 4.2 0 0 0-6-6l-1.2 1.2"/><path d="M14 10.5a4.2 4.2 0 0 0-6 0l-3 3a4.2 4.2 0 0 0 6 6l1.2-1.2"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"/></symbol>
+</svg>
+
+<div class="wrap">
+  <p class="page-label">LMS · Program page</p>
+  <h1 class="page-h1">Program page — 3 wireframe options</h1>
+  <p class="page-sub">Same content in all three: program header, required progress, the next task, all task tiles with their states (cleared, live, locked, gate), and the final submission gate. Pick a direction and I'll build it.</p>
+
+  <!-- ============ OPTION A ============ -->
+  <section class="option">
+    <div class="option-head">
+      <span class="option-tag">A</span>
+      <h2 class="option-title">Board, refined</h2>
+    </div>
+    <p class="option-note">Keeps the current roadmap board and its serpentine wires, restyled to the SpacePoint wireframe look. Dark purple header band holds the program identity and actions; flat tiles with a 3px purple bar for the live task, plain text for optional and points, and a dark final gate card.</p>
+
+    <div class="frame">
+      <div class="hero">
+        <div>
+          <p class="hero-eyebrow">SpacePoint Academy 2026</p>
+          <h1 class="hero-title">CanSat Design Challenge</h1>
+          <div class="hero-meta">
+            <span>Team <strong>Vega</strong></span>
+            <span>Team code <span class="mono">VEGA-7K</span></span>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <button class="btn btn-ghost-dark btn-sm"><svg class="ico-sm"><use href="#i-file"/></svg>Invitation letter</button>
+          <button class="btn btn-light btn-sm"><svg class="ico-sm"><use href="#i-light"/></svg>Hint station</button>
+        </div>
+      </div>
+
+      <div class="progress-band">
+        <div class="progress-count"><strong class="num">5</strong><span class="num">/ 9 required done</span></div>
+        <div class="bar"><i style="width:56%"></i></div>
+        <div class="progress-extra">
+          <span><strong class="num">5/9</strong> required</span>
+          <span><strong class="num">1/2</strong> optional</span>
+          <span><strong class="num">6/11</strong> total</span>
+        </div>
+      </div>
+
+      <div class="a-body">
+        <div class="next next-dark">
+          <div class="next-left">
+            <svg class="ico" style="margin-top:2px;color:var(--accent)"><use href="#i-target"/></svg>
+            <div>
+              <div class="next-kicker">Your next task</div>
+              <div class="next-title">Mass budget</div>
+              <div class="next-meta">
+                <span>Design &amp; budget</span>
+                <span>Due Sat 6:00 PM</span>
+              </div>
+            </div>
+          </div>
+          <button class="btn btn-primary">Start task <svg class="ico-sm"><use href="#i-arrow"/></svg></button>
+        </div>
+
+        <div class="a-board">
+          <svg class="a-wires" viewBox="0 0 1120 380" preserveAspectRatio="none" aria-hidden="true">
+            <g fill="none" stroke-width="2" stroke-linecap="square">
+              <path d="M256 70 H282 L296 84 H310" stroke="#9A90A8"/>
+              <path d="M540 84 H560 L574 70 H610" stroke="#9A90A8"/>
+              <path d="M870 70 H896 L910 84 H924" stroke="#9A90A8"/>
+              <path d="M960 170 V186 L946 200 V216 L960 230 V244" stroke="#9A90A8"/>
+              <path d="M690 250 H664 L650 236 H628" stroke="#9A90A8"/>
+              <path d="M378 236 H354 L340 222 H308" stroke="#653F84"/>
+              <path d="M210 236 H186 L172 222 V206" stroke="#653F84"/>
+              <path d="M60 170 V190 L74 204 V220" stroke="#9A90A8"/>
+            </g>
+            <g fill="#653F84"><circle cx="140" cy="238" r="3"/><circle cx="310" cy="84" r="3"/><circle cx="610" cy="70" r="3"/></g>
+          </svg>
+
+          <div class="a-section-label"><span>Mission setup</span><i></i></div>
+          <div class="a-row">
+            <div class="tile cleared">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-check"/></svg> Cleared</span><span class="tile-num">01</span></div>
+              <div class="tile-title">Team formation</div>
+              <div class="tile-foot"><span>Done</span></div>
+            </div>
+            <div class="tile cleared">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-check"/></svg> Cleared</span><span class="tile-num">02</span></div>
+              <div class="tile-title">Name the mission</div>
+              <div class="tile-foot"><span>Done</span></div>
+            </div>
+            <div class="tile cleared">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-check"/></svg> Cleared</span><span class="tile-num">03</span></div>
+              <div class="tile-title">Components</div>
+              <div class="tile-foot"><span>Done</span></div>
+            </div>
+            <div class="tile cleared">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-check"/></svg> Cleared</span><span class="tile-num">04</span></div>
+              <div class="tile-title">Power budget</div>
+              <div class="tile-foot"><span>Done</span></div>
+            </div>
+          </div>
+
+          <div class="a-section-label"><span>Design &amp; budget</span><i></i></div>
+          <div class="a-row">
+            <div class="tile live">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-target"/></svg> Start now</span><span class="tile-num">05</span></div>
+              <div class="tile-title">Mass budget</div>
+              <div class="tile-foot"><span>Due Sat 6:00 PM</span><span class="pts num">+20 pts</span></div>
+            </div>
+            <div class="tile live">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-target"/></svg> Start now</span><span class="tile-num">06</span></div>
+              <div class="tile-title">Data budget</div>
+              <div class="tile-foot"><span>Optional</span></div>
+            </div>
+            <div class="tile locked">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-lock"/></svg> Locked</span><span class="tile-num">07</span></div>
+              <div class="tile-title">Link budget</div>
+              <div class="tile-foot"><span>Finish earlier tasks</span></div>
+            </div>
+            <div class="tile gate">
+              <div class="tile-top"><span class="tile-who" style="color:var(--cta)"><svg class="ico-sm"><use href="#i-flag"/></svg> Gate</span><span class="tile-num">08</span></div>
+              <div class="tile-title">Preliminary design review</div>
+              <div class="tile-foot" style="color:var(--cta)"><span>Review gate</span><span class="num">02:14:08</span></div>
+            </div>
+          </div>
+
+          <div class="a-section-label"><span>Build &amp; test</span><i></i></div>
+          <div class="a-row">
+            <div class="tile locked">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-lock"/></svg> Locked</span><span class="tile-num">09</span></div>
+              <div class="tile-title">Propulsion lab</div>
+              <div class="tile-foot"><span>Locked</span></div>
+            </div>
+            <div class="tile locked">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-lock"/></svg> Locked</span><span class="tile-num">10</span></div>
+              <div class="tile-title">Flight campaign</div>
+              <div class="tile-foot"><span>Locked</span></div>
+            </div>
+            <div class="tile locked">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-lock"/></svg> Locked</span><span class="tile-num">11</span></div>
+              <div class="tile-title">Mission poster</div>
+              <div class="tile-foot"><span>Locked</span></div>
+            </div>
+            <div class="tile locked">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-lock"/></svg> Locked</span><span class="tile-num">12</span></div>
+              <div class="tile-title">Team mission summary</div>
+              <div class="tile-foot"><span>Optional</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="gate">
+          <div>
+            <div class="gate-kicker">Final gate · Build &amp; test</div>
+            <div class="gate-title">Complete remaining tasks to submit</div>
+            <div class="gate-sub">2 team deliverables still open</div>
+          </div>
+          <div class="gate-right">
+            <div class="gate-pct">
+              <strong class="num">56% complete</strong>
+              <div class="bar"><i style="width:56%"></i></div>
+            </div>
+            <button class="btn btn-light" disabled style="opacity:.55">Lock final submission</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ OPTION B ============ -->
+  <section class="option">
+    <div class="option-head">
+      <span class="option-tag">B</span>
+      <h2 class="option-title">Sticky rail + board</h2>
+    </div>
+    <p class="option-note">Everything about the program lives in a dark sticky left rail — title, team, progress, actions, and the next task. The main column becomes a calmer board with even tiles and the final gate at the bottom, giving the roadmap more width on desktop.</p>
+
+    <div class="frame">
+      <div class="b-shell">
+        <aside class="b-rail">
+          <div>
+            <p class="hero-eyebrow">SpacePoint Academy 2026</p>
+            <h1>CanSat Design Challenge</h1>
+            <p class="sub">Team Vega</p>
+          </div>
+
+          <div class="b-block">
+            <span class="b-label">Required progress</span>
+            <div class="b-progress-big"><strong class="num">5</strong><span class="num">/ 9 done</span></div>
+            <div class="bar"><i style="width:56%"></i></div>
+            <div class="b-rail-extra">
+              <span><strong class="num">1/2</strong> optional</span>
+              <span><strong class="num">6/11</strong> total</span>
+            </div>
+          </div>
+
+          <div class="b-block">
+            <span class="b-label">Your team</span>
+            <div class="b-team">Team Vega</div>
+            <div class="b-team-code">VEGA-7K</div>
+          </div>
+
+          <div class="b-block">
+            <span class="b-label">Next task</span>
+            <div class="b-next">
+              <span class="k">Design &amp; budget</span>
+              <span class="t">Mass budget</span>
+              <span class="m">Due Sat 6:00 PM</span>
+              <button class="btn btn-primary btn-sm">Start task <svg class="ico-sm"><use href="#i-arrow"/></svg></button>
+            </div>
+          </div>
+
+          <div class="b-block">
+            <div class="b-rail-actions">
+              <button class="btn btn-ghost-dark btn-sm"><svg class="ico-sm"><use href="#i-file"/></svg>Invitation letter</button>
+              <button class="btn btn-ghost-dark btn-sm"><svg class="ico-sm"><use href="#i-light"/></svg>Hint station</button>
+            </div>
+          </div>
+        </aside>
+
+        <main class="b-main">
+          <div class="b-main-head">
+            <h2>Program board</h2>
+            <span class="muted small num" style="font-size:12px">11 tasks · 3 checkpoints</span>
+          </div>
+
+          <div class="b-board">
+            <div class="tile cleared">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-check"/></svg> Cleared</span><span class="tile-num">01</span></div>
+              <div class="tile-title">Team formation</div>
+              <div class="tile-foot"><span>Mission setup</span></div>
+            </div>
+            <div class="tile cleared">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-check"/></svg> Cleared</span><span class="tile-num">02</span></div>
+              <div class="tile-title">Name the mission</div>
+              <div class="tile-foot"><span>Mission setup</span></div>
+            </div>
+            <div class="tile cleared">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-check"/></svg> Cleared</span><span class="tile-num">03</span></div>
+              <div class="tile-title">Components</div>
+              <div class="tile-foot"><span>Mission setup</span></div>
+            </div>
+            <div class="tile cleared">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-check"/></svg> Cleared</span><span class="tile-num">04</span></div>
+              <div class="tile-title">Power budget</div>
+              <div class="tile-foot"><span>Design &amp; budget</span></div>
+            </div>
+            <div class="tile live">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-target"/></svg> Start now</span><span class="tile-num">05</span></div>
+              <div class="tile-title">Mass budget</div>
+              <div class="tile-foot"><span>Design &amp; budget</span><span class="pts num">+20 pts</span></div>
+            </div>
+            <div class="tile live">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-target"/></svg> Start now</span><span class="tile-num">06</span></div>
+              <div class="tile-title">Data budget</div>
+              <div class="tile-foot"><span>Optional</span></div>
+            </div>
+            <div class="tile locked">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-lock"/></svg> Locked</span><span class="tile-num">07</span></div>
+              <div class="tile-title">Link budget</div>
+              <div class="tile-foot"><span>Finish earlier tasks</span></div>
+            </div>
+            <div class="tile gate">
+              <div class="tile-top"><span class="tile-who" style="color:var(--cta)"><svg class="ico-sm"><use href="#i-flag"/></svg> Gate</span><span class="tile-num">08</span></div>
+              <div class="tile-title">Preliminary design review</div>
+              <div class="tile-foot" style="color:var(--cta)"><span>Review gate</span><span class="num">02:14:08</span></div>
+            </div>
+            <div class="tile locked">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-lock"/></svg> Locked</span><span class="tile-num">09</span></div>
+              <div class="tile-title">Propulsion lab</div>
+              <div class="tile-foot"><span>Locked</span></div>
+            </div>
+            <div class="tile locked">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-lock"/></svg> Locked</span><span class="tile-num">10</span></div>
+              <div class="tile-title">Flight campaign</div>
+              <div class="tile-foot"><span>Locked</span></div>
+            </div>
+            <div class="tile locked">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-lock"/></svg> Locked</span><span class="tile-num">11</span></div>
+              <div class="tile-title">Mission poster</div>
+              <div class="tile-foot"><span>Locked</span></div>
+            </div>
+            <div class="tile locked">
+              <div class="tile-top"><span class="tile-who"><svg class="ico-sm"><use href="#i-lock"/></svg> Locked</span><span class="tile-num">12</span></div>
+              <div class="tile-title">Team mission summary</div>
+              <div class="tile-foot"><span>Optional</span></div>
+            </div>
+          </div>
+
+          <div class="gate">
+            <div>
+              <div class="gate-kicker">Final gate · Build &amp; test</div>
+              <div class="gate-title">Complete remaining tasks to submit</div>
+              <div class="gate-sub">2 team deliverables still open</div>
+            </div>
+            <div class="gate-right">
+              <div class="gate-pct">
+                <strong class="num">56% complete</strong>
+                <div class="bar"><i style="width:56%"></i></div>
+              </div>
+              <button class="btn btn-light" disabled style="opacity:.55">Lock final submission</button>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ OPTION C ============ -->
+  <section class="option">
+    <div class="option-head">
+      <span class="option-tag">C</span>
+      <h2 class="option-title">Phases</h2>
+    </div>
+    <p class="option-note">Drops the circuit wires for checkpoint sections stacked vertically. Each section groups its tasks in a clean three-column grid with one gate row at the end. Best when a program has many tasks or several checkpoints.</p>
+
+    <div class="frame">
+      <div class="hero">
+        <div>
+          <p class="hero-eyebrow">SpacePoint Academy 2026</p>
+          <h1 class="hero-title">CanSat Design Challenge</h1>
+          <div class="hero-meta">
+            <span>Team <strong>Vega</strong></span>
+            <span>Team code <span class="mono">VEGA-7K</span></span>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <button class="btn btn-ghost-dark btn-sm"><svg class="ico-sm"><use href="#i-file"/></svg>Invitation letter</button>
+          <button class="btn btn-light btn-sm"><svg class="ico-sm"><use href="#i-light"/></svg>Hint station</button>
+        </div>
+      </div>
+
+      <div class="progress-band">
+        <div class="progress-count"><strong class="num">5</strong><span class="num">/ 9 required done</span></div>
+        <div class="bar"><i style="width:56%"></i></div>
+        <div class="progress-extra">
+          <span><strong class="num">5/9</strong> required</span>
+          <span><strong class="num">1/2</strong> optional</span>
+          <span><strong class="num">6/11</strong> total</span>
+        </div>
+      </div>
+
+      <div class="c-body">
+        <div class="next next-high">
+          <div class="next-left">
+            <svg class="ico" style="margin-top:2px;color:var(--cta)"><use href="#i-target"/></svg>
+            <div>
+              <div class="next-kicker">Your next task</div>
+              <div class="next-title">Mass budget</div>
+              <div class="next-meta">
+                <span>Design &amp; budget</span>
+                <span>Due Sat 6:00 PM</span>
+                <span class="num">+20 pts</span>
+              </div>
+            </div>
+          </div>
+          <button class="btn btn-primary">Start task <svg class="ico-sm"><use href="#i-arrow"/></svg></button>
+        </div>
+
+        <div class="c-section">
+          <div class="c-section-head">
+            <h3>Mission setup</h3>
+            <span class="meta num">3 of 3 done</span>
+          </div>
+          <div class="c-grid">
+            <div class="c-row cleared">
+              <div class="left"><span class="num">01</span><div><div class="title">Team formation</div><div class="meta">Team task</div></div></div>
+              <span class="status">Cleared</span>
+            </div>
+            <div class="c-row cleared">
+              <div class="left"><span class="num">02</span><div><div class="title">Name the mission</div><div class="meta">Team task</div></div></div>
+              <span class="status">Cleared</span>
+            </div>
+            <div class="c-row cleared">
+              <div class="left"><span class="num">03</span><div><div class="title">Components</div><div class="meta">Team task</div></div></div>
+              <span class="status">Cleared</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="c-section">
+          <div class="c-section-head">
+            <h3>Design &amp; budget</h3>
+            <span class="meta num">1 of 3 done</span>
+          </div>
+          <div class="c-grid">
+            <div class="c-row cleared">
+              <div class="left"><span class="num">04</span><div><div class="title">Power budget</div><div class="meta">Due Fri 8:00 PM</div></div></div>
+              <span class="status">Cleared</span>
+            </div>
+            <div class="c-row live">
+              <div class="left"><span class="num">05</span><div><div class="title">Mass budget</div><div class="meta">Due Sat 6:00 PM</div></div></div>
+              <span class="status">Start now →</span>
+            </div>
+            <div class="c-row live">
+              <div class="left"><span class="num">06</span><div><div class="title">Data budget</div><div class="meta">Optional</div></div></div>
+              <span class="status">Start now →</span>
+            </div>
+            <div class="c-row locked">
+              <div class="left"><span class="num">07</span><div><div class="title">Link budget</div><div class="meta">Finish earlier tasks to unlock</div></div></div>
+              <span class="status">Locked</span>
+            </div>
+            <div class="c-row gate" style="grid-column: span 2">
+              <div class="left"><span class="num">08</span><div><div class="title"><svg class="ico-sm" style="color:var(--cta)"><use href="#i-flag"/></svg> Preliminary design review</div><div class="meta">Checkpoint gate · section 1 of 3 complete</div></div></div>
+              <span class="status" style="color:var(--cta)">Review gate →</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="c-section">
+          <div class="c-section-head">
+            <h3>Build &amp; test</h3>
+            <span class="meta num">4 tasks locked</span>
+          </div>
+          <div class="c-grid">
+            <div class="c-row locked">
+              <div class="left"><span class="num">09</span><div><div class="title">Propulsion lab</div><div class="meta">Locked until the previous gate</div></div></div>
+              <span class="status">Locked</span>
+            </div>
+            <div class="c-row locked">
+              <div class="left"><span class="num">10</span><div><div class="title">Flight campaign</div><div class="meta">Locked until the previous gate</div></div></div>
+              <span class="status">Locked</span>
+            </div>
+            <div class="c-row locked">
+              <div class="left"><span class="num">11</span><div><div class="title">Mission poster</div><div class="meta">Team task</div></div></div>
+              <span class="status">Locked</span>
+            </div>
+            <div class="c-row locked">
+              <div class="left"><span class="num">12</span><div><div class="title">Team mission summary</div><div class="meta">Optional</div></div></div>
+              <span class="status">Locked</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="gate">
+          <div>
+            <div class="gate-kicker">Final gate · Build &amp; test</div>
+            <div class="gate-title">Complete remaining tasks to submit</div>
+            <div class="gate-sub">2 team deliverables still open</div>
+          </div>
+          <div class="gate-right">
+            <div class="gate-pct">
+              <strong class="num">56% complete</strong>
+              <div class="bar"><i style="width:56%"></i></div>
+            </div>
+            <button class="btn btn-light" disabled style="opacity:.55">Lock final submission</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

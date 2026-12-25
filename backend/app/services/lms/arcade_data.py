@@ -16,8 +16,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Introduction › 4 Orbits · Launch & Operations › 3 Preliminary orbit selection",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 2,
@@ -33,8 +33,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Introduction › 4 Orbits · Launch & Operations › 3 Preliminary orbit selection",
         "time_explorer_seconds": 120,
         "time_engineer_seconds": 180,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 3,
@@ -50,8 +50,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Introduction › 3 Types of satellites · 9 Challenges and future",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 4,
@@ -67,8 +67,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Introduction › 7 Process of building a satellite · 8 Environmental testing",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 5,
@@ -84,8 +84,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Introduction › 1 Intro · 6 Satellite stories",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 6,
@@ -101,8 +101,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "CDHS › 6.2 UART · 6.3 I2C · 6.4 SPI · CDHS Software › 7 Addresses",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 7,
@@ -118,8 +118,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "CDHS › 3 Types of memory · 4 CDHS in SatKit",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 8,
@@ -135,8 +135,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "CDHS › 5 MCU-MPU-FPGA-GPU · 7 CDHS in small and large sats · 11 Real-world examples",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 9,
@@ -152,8 +152,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "CDHS › 6.1 CAN bus · 8 Redundancy in CDHS · 13 Challenges of CDHS",
         "time_explorer_seconds": 52,
         "time_engineer_seconds": 85,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 10,
@@ -169,8 +169,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "CDHS › 9 CDHS and subsystems · 10 How CDHS works · 12 Types of data",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 11,
@@ -186,8 +186,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "CDHS Software › 2 Binary to hex · 3 Binary to decimal · 7 Addresses",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 12,
@@ -203,8 +203,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "CDHS Software › 5 Loops · 6 Float and print · 7 Addresses · 9 IF statements · 10 Baud rate · 11 Calc delays",
         "time_explorer_seconds": 50,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 13,
@@ -220,8 +220,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "CDHS Software › 6 Float and print · 7 Addresses · 11 Calc delays · 12 Read and write",
         "time_explorer_seconds": 52,
         "time_engineer_seconds": 85,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 14,
@@ -237,8 +237,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "CDHS Software › 8 Functions · 12 Read and write",
         "time_explorer_seconds": 41,
         "time_engineer_seconds": 70,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 15,
@@ -254,8 +254,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "EPS › 3 Power on CubeSat & MPPT · 4 Types of batteries · 5 How lithium-ion batteries work · ADCS › 3 Subsystems overview",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 16,
@@ -271,8 +271,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "EPS › 3 Power on CubeSat · 5 Li-ion batteries · ADCS › 3 Subsystems overview · 4 Operational modes",
         "time_explorer_seconds": 60,
         "time_engineer_seconds": 75,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 17,
@@ -288,8 +288,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "EPS › 6 Converters and boost",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 75,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 18,
@@ -305,8 +305,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "EPS › 3 Power on CubeSat & MPPT",
         "time_explorer_seconds": 60,
         "time_engineer_seconds": 75,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 19,
@@ -322,8 +322,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "EPS › 4 Types of batteries · 5 How lithium-ion batteries work",
         "time_explorer_seconds": 52,
         "time_engineer_seconds": 85,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 20,
@@ -339,8 +339,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "EPS › 2 AC-DC",
         "time_explorer_seconds": 35,
         "time_engineer_seconds": 45,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 21,
@@ -356,8 +356,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "ADCS › 4 Operational modes · 5.1 Types of data by ADCS sensors · 6.1 Examples of actuators · 8 The control process",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 22,
@@ -373,8 +373,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "ADCS › 5.1 Types of sensor data · 6.1 Actuators · 8 Control process · 9 Types of attitude control",
         "time_explorer_seconds": 75,
         "time_engineer_seconds": 100,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 23,
@@ -390,8 +390,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "ADCS › 5 ADCS sensors · 5.1 Types of data by ADCS sensors",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 24,
@@ -407,8 +407,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "ADCS › 5 ADCS sensors · 5.1 Types of data · 9 Types of attitude control",
         "time_explorer_seconds": 90,
         "time_engineer_seconds": 120,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 25,
@@ -424,8 +424,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "ADCS › 4 Operational modes · 9 Types of attitude control · 10 TLE",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 26,
@@ -441,8 +441,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "ADCS › 6.1 Examples of actuators · 7 Satellite motion · 8 The control process",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 27,
@@ -458,8 +458,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "ADCS › 2 Types of control · 3 Subsystems overview · 6 ADCS actuators",
         "time_explorer_seconds": 40,
         "time_engineer_seconds": 50,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 28,
@@ -475,8 +475,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "ADCS › 10 TLE · Launch & Operations › 23 Orbit determination",
         "time_explorer_seconds": 41,
         "time_engineer_seconds": 85,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 29,
@@ -492,8 +492,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "ADCS › 10 TLE · Launch & Operations › 23 Orbit determination",
         "time_explorer_seconds": 90,
         "time_engineer_seconds": 120,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 30,
@@ -509,8 +509,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Communication System › 9 TX-RX · 10 Important considerations · 11 Communication challenges · ADCS › 10 TLE",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 55,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 31,
@@ -526,8 +526,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Communication System › 8 Antenna characteristics · 10 Considerations · 11 Challenges · ADCS › 10 TLE",
         "time_explorer_seconds": 60,
         "time_engineer_seconds": 70,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 32,
@@ -543,8 +543,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Communication System › 4 Communication bands",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 33,
@@ -560,8 +560,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Communication System › 7 Types of antennas · 8 Major characteristics of antennas",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 34,
@@ -577,8 +577,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Communication System › 7 Types of antennas · 8 Major characteristics · 10 Important considerations",
         "time_explorer_seconds": 90,
         "time_engineer_seconds": 120,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 35,
@@ -594,8 +594,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Communication System › 10 Important considerations · 11 Communication challenges · 12 Signal processing",
         "time_explorer_seconds": 60,
         "time_engineer_seconds": 75,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 36,
@@ -611,8 +611,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Mechanical › 3 Mass budget · 4 CubeSat configuration · 5 Center of gravity",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 37,
@@ -628,8 +628,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Mechanical › 3 Mass budget · 4 CubeSat configuration · 5 Center of gravity · 6 CAD tools",
         "time_explorer_seconds": 75,
         "time_engineer_seconds": 100,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 38,
@@ -645,8 +645,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Mechanical › 3 Mass budget · Communication System › 10 Important considerations · EPS › 4 Types of batteries",
         "time_explorer_seconds": 60,
         "time_engineer_seconds": 75,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 39,
@@ -662,8 +662,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Mechanical › 10 Internal heat · 11 External heat · 13 Passive · 14 Active thermal control",
         "time_explorer_seconds": 60,
         "time_engineer_seconds": 75,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 40,
@@ -679,8 +679,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Mechanical › 10 Internal heat · 11 External heat · 13 Passive · 14 Active thermal control",
         "time_explorer_seconds": 100,
         "time_engineer_seconds": 130,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 41,
@@ -696,8 +696,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Mechanical › 7 Deployment mechanism · Launch & Operations › 10 Satellite deployment · 13 Separation system",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 42,
@@ -713,8 +713,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Launch & Operations › 9 Do-no-harm rules · 11 Rail-type dispensers · 13 Separation system · 17 LEOP",
         "time_explorer_seconds": 75,
         "time_engineer_seconds": 95,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 43,
@@ -730,8 +730,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Environmental Testing › 2 Testing requirements · 6.1 TVT in detail · 7 Types of thermal testing",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 75,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 44,
@@ -747,8 +747,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Environmental Testing › 3 Vibration testing · 3.1 Examples · Mechanical › 2 Structural analysis",
         "time_explorer_seconds": 60,
         "time_engineer_seconds": 75,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 45,
@@ -764,8 +764,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Environmental Testing › 2 Requirements · 3 Vibration testing · Mechanical › 2 Structural analysis",
         "time_explorer_seconds": 100,
         "time_engineer_seconds": 130,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 46,
@@ -781,8 +781,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Environmental Testing › 2 Testing and analysis requirements · 4 Acoustic · 5 Shock · 9 Radiation · 10 EMC",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 47,
@@ -798,8 +798,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Launch & Operations › 17 LEOP · 18 Commissioning · 19 End of life · 20–26 Checkout process",
         "time_explorer_seconds": 45,
         "time_engineer_seconds": 60,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 48,
@@ -815,8 +815,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Launch & Operations › 7.1 Booking a ride · 11–12 Dispensers · 14 Rideshare · 15 OTV / OMV",
         "time_explorer_seconds": 41,
         "time_engineer_seconds": 85,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 49,
@@ -832,8 +832,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Launch & Operations › 7.1 Booking a ride · 11–12 Dispensers · 14.1 Mounting on rockets",
         "time_explorer_seconds": 90,
         "time_engineer_seconds": 120,
-        "points_explorer": 100,
-        "points_engineer": 150
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 50,
@@ -849,8 +849,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Launch & Operations › 3 Preliminary orbit selection · 4 Orbit decision matrix · 5 ConOps",
         "time_explorer_seconds": 41,
         "time_engineer_seconds": 55,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     },
     {
         "position": 51,
@@ -866,8 +866,8 @@ ARCADE_GAMES = [
         "lesson_engineer": "Launch & Operations › 8 Licensing and regulations · 9 Do-no-harm rules",
         "time_explorer_seconds": 52,
         "time_engineer_seconds": 85,
-        "points_explorer": 50,
-        "points_engineer": 75
+        "points_explorer": 10,
+        "points_engineer": 5
     }
 ]
 

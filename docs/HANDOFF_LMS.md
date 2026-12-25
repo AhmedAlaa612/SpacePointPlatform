@@ -1215,3 +1215,27 @@ SpacePoint RocketLab 3D is an interactive, browser-native rocket design and 3D f
   3. **Game View**: Full-width 3D simulator with centered scoreboard + clock (`db-scoreboard`), win/loss/draw end-of-match summary, and one-click return to lobby. Launching without `?cohort=` opens standalone Solo mode (`Design -> Game View`) without any cohort switcher.
 - **LMS Program Checklist Step** (`LmsChecklistAuthoring.tsx`, `TaskDrawer.tsx`): Quick-add **Drone Soccer** item (`item_type="external_link"`, `external_url="/learn/drone-soccer"`) automatically attaches the learner's active checklist `cohort_id` (`?cohort=...&program=...&itemId=...`) when opened from `RoadmapBoard` -> `TaskDrawer`.
 - **Staff / Instructor Live Match & Standings Panel** (`frontend/src/pages/lms-authoring/components/CohortDroneMatchPanel.tsx`, mounted inside `LmsProgressAndMissions.tsx`): Allows cohort instructors/ops to open `1v1..3v3` rooms, monitor all active Red vs Blue matches with countdowns, start/end matches, inspect rosters, and view live cohort standings.
+
+---
+
+## 29. SpacePoint Orbit (`/learn/orbit`), Database Curriculum & Portal Analytics (December 2026)
+
+### Points, Energy & Streak Rules
+- **Day Reset & Timezone**: Global daily rollover for streak dates and the `5`-unit energy tank (`orbit_daily_fuel`) uses midnight `Asia/Dubai` (`services/lms/orbit.py`). Email reminders (`workers/tasks/orbit_reminders.py`) deliver in each student's configured IANA timezone (`orbit_reminder_prefs.timezone`, disabled by default).
+- **Track Lessons (`/lms/orbit/lessons/{lesson_id}/complete`)**:
+  - Passing (`>= 60%` accuracy) records completion in `orbit_lesson_completions`, awards **`+10` LMS points once per unique lesson** (`idempotency_key="lesson:<lesson_id>"`), secures today (`orbit_daily_completions`) for streak progression, and evaluates `+100` (7 consecutive days) and `+1000` (30 consecutive days) streak bonuses.
+  - Wrong answers in lessons spend `1` energy (`POST /lms/orbit/fuel/spend`) and enqueue/reset items in the Leitner spaced-repetition queue (`orbit_review_items`, boxes 1–4 at `1, 3, 7, 14` days).
+- **Daily Mission (`/lms/orbit/daily-mission/complete`)**:
+  - Refill-only (`0` LMS points, does not advance streaks), runnable once per Dubai day (`orbit_daily_fuel.daily_mission_used`). Scoring `>= 60%` restores `+2` energy (capped at `5`). Draws due `orbit_review_items` first, then `in_daily_pool` active DB questions.
+- **Per-Answer Telemetry**: Both lessons and Daily Missions log individual question outcomes into `orbit_question_attempts`.
+
+### Database Curriculum, Ops Excel Import & Portal Views
+- **Tables & Migrations**: `orbit_tracks`, `orbit_lessons`, `orbit_questions`, `orbit_question_attempts`, `orbit_daily_completions`, `orbit_daily_fuel`, `orbit_lesson_completions`, `orbit_review_items`, `orbit_reminder_prefs` (`b1c2d3e4f5a6`, `c2d3e4f5a6b7`, `d3e4f5a6b7c8`). Seeded idempotently from `backend/app/data/orbit_catalog.json` via `services/lms/orbit_catalog_seed.py` (25 tracks, 142 lessons, 604 questions).
+- **Student Endpoints** (`backend/app/routers/lms/orbit.py`): `GET /lms/orbit/catalog`, `GET /lms/orbit/state`, `POST /lms/orbit/fuel/spend`, `POST /lms/orbit/lessons/{lesson_id}/complete`, `POST /lms/orbit/reviews`, `POST /lms/orbit/daily-mission/complete`, `PUT /lms/orbit/reminder`.
+- **Ops & Instructor Endpoints** (`backend/app/routers/lms/orbit_admin.py`, services `orbit_admin.py` & `orbit_importer.py`):
+  - Ops (`/lms/admin/orbit/*`): `cohorts`, `overview`, `students/paged`, `students/{user_id}`, `lessons/paged`, `lessons/lookup`, `questions/paged`, `questions/quality`, `questions/quality.csv`, `questions/template.xlsx`, `questions/import-xlsx` (10 MB max, supports `?dry_run=true` preview + de-duplication by prompt/lesson), `POST /questions`, `PATCH /questions/{question_id}`.
+  - Instructors / Org coordinators (`/lms/instructor/orbit/*`): `cohorts`, `overview`, `students/paged`, `lessons/paged`, and `students/{user_id}` strictly scoped via `_resolve_orbit_caller_scope` (`X-Active-Role`-aware) and `_require_instructor_student`.
+- **Frontend Portal Surfaces**:
+  - `frontend/src/pages/learn/orbit/*` (`LearnOrbit.tsx`, `OrbitQuestionCard.tsx`, `OrbitHotspotSvg.tsx`, `OrbitSims.tsx`, `OrbitGamesLab.tsx`, `OrbitGamesLabGuide.tsx`, `OrbitGamesLabCircuit.tsx`, `OrbitGamesLabNineLabs.tsx`).
+  - `frontend/src/pages/lms-authoring/LmsOrbitAdmin.tsx` & `components/OrbitPortalPanel.tsx` (`/lms-authoring/orbit`, with `Today` / `This Week` / `This Month` period analysis, nested under the `LMS` sidebar group for Operations and in the `Organizations` sidebar; omitted from standalone SpacePoint Instructors sidebar).
+  - Per-student Orbit progress card inside `frontend/src/pages/lms-authoring/LmsStudentDetail.tsx`.

@@ -11,12 +11,9 @@ allowed to leave the server (§2 — the leak test governs `student_view`,
 the pre-submit path).
 
 P2-3 (Phase 2 Stage 2, audit §9.2): `first_score`/`first_scored_at` are
-written once, on the first-ever submission, and drive the points award —
-never `best_score`, because the review sheet above is itself an answer
-oracle on unlimited retries (see services/lms/points.py::award_quiz_points
-for the full reasoning). `hints_used` (incremented by `check_quiz_answer`)
-never affects grading or completion, only how many points that first
-submission is worth.
+still written once, on the first-ever submission, but course quizzes no
+longer award LMS leaderboard points (2026-12 pointing rules). `hints_used`
+(incremented by `check_quiz_answer`) never affects grading or completion.
 """
 
 from __future__ import annotations
@@ -33,7 +30,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.lms.course import ModuleItem
 from app.models.lms.enrollment import ItemProgress
-from app.services.lms.points import award_quiz_points
 
 # Sentinel distinguishing "caller has no prefetched row, look it up" (the
 # default) from "caller already looked it up and it's None" — get_quiz_
@@ -284,11 +280,7 @@ async def submit_quiz(
         row.status = "in_progress"
     await db.flush()
 
-    if is_first_submission:
-        await award_quiz_points(
-            db, user_id=user_id, item_id=item_id, first_score=row.first_score,
-            hints_used_at_first_submit=row.hints_used, pass_threshold=pass_threshold,
-        )
+    # Course quizzes award 0 LMS leaderboard points (operator call, 2026-12).
 
     return {
         "score": score,

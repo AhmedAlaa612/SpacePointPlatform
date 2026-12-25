@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Upcoming programs — 3 wireframe options</title>
+<style>
+  :root {
+    --canvas: #EDEAE6;
+    --surface: #F6F4F0;
+    --high: #EAE6DF;
+    --ink: #231134;
+    --muted: #5B5066;
+    --cta: #653F84;
+    --accent: #A880FF;
+    --border: #D7D2CB;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 48px 24px 96px;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+
+  .page-title {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 8px;
+  }
+  .page-h1 {
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: -0.8px;
+    margin: 0 0 8px;
+  }
+  .page-sub { color: var(--muted); font-size: 14px; margin: 0 0 44px; max-width: 640px; line-height: 1.5; }
+
+  .option { margin-bottom: 72px; }
+  .option-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+  .option-tag {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 28px; height: 28px; padding: 0 8px;
+    border-radius: var(--radius);
+    background: var(--cta); color: #fff;
+    font-size: 13px; font-weight: 800;
+  }
+  .option-title { font-size: 20px; font-weight: 800; letter-spacing: -0.3px; margin: 0; }
+  .option-note { color: var(--muted); font-size: 13px; margin: 0 0 22px 40px; line-height: 1.5; max-width: 760px; }
+
+  .frame {
+    background: #E7E3DD;
+    border: 1px dashed #BFB8AD;
+    border-radius: 14px;
+    padding: 36px 40px 40px;
+  }
+
+  .sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+  .sec-title { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.8px; }
+  .sec-link {
+    display: inline-flex; align-items: center; gap: 6px;
+    color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: none;
+  }
+  .sec-link svg { width: 14px; height: 14px; }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 600;
+    padding: 4px 8px; border-radius: var(--radius);
+  }
+  .chip svg { width: 12px; height: 12px; flex-shrink: 0; }
+  .chip-planned { background: var(--high); color: var(--muted); }
+  .chip-open { background: var(--cta); color: #fff; }
+  .chip-meta { padding: 0; color: var(--muted); font-weight: 500; font-size: 12px; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    height: 40px; padding: 0 16px;
+    border-radius: var(--radius);
+    font-size: 13px; font-weight: 600;
+    border: 2px solid var(--border);
+    background: transparent; color: var(--ink);
+    cursor: pointer; white-space: nowrap;
+    font-family: inherit;
+  }
+  .btn svg { width: 15px; height: 15px; }
+  .btn-primary { background: var(--cta); border-color: var(--cta); color: #fff; }
+  .btn-outline { background: var(--surface); }
+  .btn-block { width: 100%; }
+
+  .date-badge {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    width: 56px; height: 62px; flex-shrink: 0;
+    border-radius: var(--radius);
+    background: var(--high);
+    border: 1px solid var(--border);
+  }
+  .date-badge .mon { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cta); }
+  .date-badge .day { font-size: 22px; font-weight: 800; line-height: 1.05; letter-spacing: -0.5px; }
+  .date-badge.tbd .day { color: var(--muted); }
+
+  .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .meta-row .with {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; color: var(--muted); font-weight: 500;
+  }
+  .meta-row .with svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+  /* ===== Option A: card grid ===== */
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .prog-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 22px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .prog-card.active { border-color: var(--cta); box-shadow: inset 3px 0 0 var(--cta); }
+  .prog-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .prog-title { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.3px; line-height: 1.25; }
+  .prog-card .meta-row { padding-top: 2px; }
+  .prog-foot { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+  .spots-line { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-weight: 500; }
+  .spots-line strong { color: var(--ink); font-weight: 700; }
+  .bar { height: 5px; border-radius: 10px; background: var(--high); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 10px; background: var(--cta); }
+
+  /* ===== Option B: featured + list ===== */
+  .split { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; align-items: stretch; }
+  .feature {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    display: flex; flex-direction: column; gap: 18px;
+    position: relative; overflow: hidden;
+  }
+  .feature::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--cta);
+  }
+  .feature-top { display: flex; align-items: center; gap: 16px; }
+  .feature-date {
+    width: 84px; height: 84px; flex-shrink: 0;
+    border-radius: var(--radius);
+    background: var(--ink); color: #fff;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }
+  .feature-date .mon { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+  .feature-date .day { font-size: 34px; font-weight: 800; line-height: 1; letter-spacing: -1px; }
+  .feature-title { margin: 0 0 8px; font-size: 28px; font-weight: 800; letter-spacing: -0.6px; line-height: 1.15; }
+  .feature-desc { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; max-width: 440px; }
+  .feature-actions { display: flex; gap: 10px; margin-top: auto; padding-top: 8px; flex-wrap: wrap; }
+  .side-list { display: flex; flex-direction: column; gap: 16px; }
+  .side-card {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    display: flex; align-items: center; gap: 16px;
+  }
+  .side-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .side-title { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .side-card .btn { height: 36px; padding: 0 12px; font-size: 12px; flex-shrink: 0; }
+
+  /* ===== Option C: agenda timeline ===== */
+  .agenda { position: relative; display: flex; flex-direction: column; gap: 14px; padding-left: 28px; }
+  .agenda::before {
+    content: ""; position: absolute; left: 7px; top: 14px; bottom: 14px; width: 2px; background: var(--border);
+  }
+  .agenda-item { position: relative; display: flex; gap: 18px; align-items: stretch; }
+  .agenda-item::before {
+    content: ""; position: absolute; left: -27px; top: 30px;
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--surface); border: 2px solid var(--border);
+  }
+  .agenda-item.first::before { background: var(--cta); border-color: var(--cta); }
+  .agenda-card {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 22px;
+    display: flex; align-items: center; gap: 20px;
+  }
+  .agenda-date {
+    width: 78px; flex-shrink: 0; text-align: center;
+    padding: 8px 0;
+    border-right: 1px solid var(--border);
+  }
+  .agenda-date .mon { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--cta); }
+  .agenda-date .day { font-size: 26px; font-weight: 800; line-height: 1.05; letter-spacing: -0.5px; }
+  .agenda-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .agenda-title { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -0.2px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .agenda-note { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .agenda-item .btn { flex-shrink: 0; }
+
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 10px 22px;
+    margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--border);
+    color: var(--muted); font-size: 12px; line-height: 1.5;
+  }
+  .legend strong { color: var(--ink); }
+
+  @media (max-width: 900px) {
+    .grid-3 { grid-template-columns: 1fr; }
+    .split { grid-template-columns: 1fr; }
+    .agenda-card { flex-wrap: wrap; }
+    .agenda-card .btn { width: 100%; }
+    .frame { padding: 24px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="page-title">SpacePoint Learn — Home</div>
+  <h1 class="page-h1">Upcoming programs — 3 wireframe options</h1>
+  <p class="page-sub">Goal: make upcoming cohorts instantly scannable and easy to act on (Notify me / Register now). All options use the existing palette, 10px radius, and no gradients.</p>
+
+  <!-- OPTION A -->
+  <section class="option">
+    <div class="option-head"><span class="option-tag">A</span><h2 class="option-title">Date-led card grid</h2></div>
+    <p class="option-note">Each program becomes its own card in a 3-up grid, matching the Courses section above. Date + status sit at the top, title and metadata in the middle, and a full-width action button anchored at the bottom. Best when there are 3–6 programs to browse.</p>
+    <div class="frame">
+      <div class="sec-head">
+        <h3 class="sec-title">Upcoming programs</h3>
+        <span class="sec-link">See all programs <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </div>
+      <div class="grid-3">
+        <article class="prog-card active">
+          <div class="prog-top">
+            <div class="date-badge"><span class="mon">Sep</span><span class="day">9</span></div>
+            <span class="chip chip-planned">Coming soon</span>
+          </div>
+          <h4 class="prog-title">Satkit Summer Camp</h4>
+          <div class="meta-row">
+            <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Dubai University</span>
+            <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>30 spots left</span>
+            <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>1 module</span>
+          </div>
+          <div class="prog-foot">
+            <div class="spots-line"><span>Free</span><strong>Registration opens soon</strong></div>
+            <button class="btn btn-outline btn-block">Notify me</button>
+          </div>
+        </article>
+
+        <article class="prog-card">
+          <div class="prog-top">
+            <div class="date-badge tbd"><span class="mon">TBA</span><span class="day">?</span></div>
+            <span class="chip chip-planned">Coming soon</span>
+          </div>
+          <h4 class="prog-title">Satellite Assembly Lab</h4>
+          <div class="meta-row">
+            <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>SpacePoint HQ</span>
+            <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>4 modules</span>
+          </div>
+          <div class="prog-foot">
+            <div class="spots-line"><span>Free</span><strong>Dates to be announced</strong></div>
+            <button class="btn btn-outline btn-block">Notify me</button>
+          </div>
+        </article>
+
+        <article class="prog-card">
+          <div class="prog-top">
+            <div class="date-badge"><span class="mon">Oct</span><span class="day">14</span></div>
+            <span class="chip chip-open">Open for registration</span>
+          </div>
+          <h4 class="prog-title">Drone Soccer Bootcamp</h4>
+          <div class="meta-row">
+            <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Abu Dhabi Campus</span>
+            <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>12 spots left</span>
+          </div>
+          <div class="prog-foot">
+            <div class="spots-line"><span>AED 450</span><strong>Starts Oct 14</strong></div>
+            <button class="btn btn-primary btn-block">Register now</button>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- OPTION B -->
+  <section class="option">
+    <div class="option-head"><span class="option-tag">B</span><h2 class="option-title">Featured next program + compact list</h2></div>
+    <p class="option-note">The soonest / most relevant program gets a large hero card with a dark date block and a short description; the remaining programs stack in compact cards beside it. Strongest hierarchy and best for lead capture on the first cohort.</p>
+    <div class="frame">
+      <div class="sec-head">
+        <h3 class="sec-title">Upcoming programs</h3>
+        <span class="sec-link">See all programs <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </div>
+      <div class="split">
+        <article class="feature">
+          <div class="feature-top">
+            <div class="feature-date"><span class="mon">Sep</span><span class="day">9</span></div>
+            <div>
+              <span class="chip chip-planned">Coming soon</span>
+              <h4 class="feature-title" style="margin-top:10px">Satkit Summer Camp</h4>
+              <div class="meta-row">
+                <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Dubai University</span>
+                <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>30 spots left</span>
+                <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>1 module</span>
+              </div>
+            </div>
+          </div>
+          <p class="feature-desc">Build and test a real satellite kit over a week of hands-on sessions with mentors. Free to attend — registration opens soon.</p>
+          <div class="feature-actions">
+            <button class="btn btn-primary">Notify me</button>
+            <button class="btn btn-outline">Program details</button>
+          </div>
+        </article>
+
+        <div class="side-list">
+          <article class="side-card">
+            <div class="date-badge tbd"><span class="mon">TBA</span><span class="day">?</span></div>
+            <div class="side-body">
+              <h4 class="side-title">Satellite Assembly Lab <span class="chip chip-planned">Coming soon</span></h4>
+              <div class="meta-row">
+                <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>SpacePoint HQ</span>
+                <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>4 modules</span>
+              </div>
+            </div>
+            <button class="btn btn-outline">Notify me</button>
+          </article>
+
+          <article class="side-card">
+            <div class="date-badge"><span class="mon">Oct</span><span class="day">14</span></div>
+            <div class="side-body">
+              <h4 class="side-title">Drone Soccer Bootcamp <span class="chip chip-open">Open</span></h4>
+              <div class="meta-row">
+                <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Abu Dhabi Campus</span>
+                <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>12 spots left</span>
+              </div>
+            </div>
+            <button class="btn btn-primary">Register</button>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- OPTION C -->
+  <section class="option">
+    <div class="option-head"><span class="option-tag">C</span><h2 class="option-title">Agenda timeline</h2></div>
+    <p class="option-note">A vertical schedule rail with one wide card per program. Dates line up down the left, metadata sits inline, and the action button stays right-aligned. Best when programs are mostly a chronological feed and you want the date to read like a calendar.</p>
+    <div class="frame">
+      <div class="sec-head">
+        <h3 class="sec-title">Upcoming programs</h3>
+        <span class="sec-link">See all programs <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </div>
+      <div class="agenda">
+        <div class="agenda-item first">
+          <article class="agenda-card">
+            <div class="agenda-date"><div class="mon">Sep</div><div class="day">9</div></div>
+            <div class="agenda-body">
+              <h4 class="agenda-title">Satkit Summer Camp <span class="chip chip-planned">Coming soon</span></h4>
+              <p class="agenda-note">Dubai University — hands-on satellite kit sessions with mentors.</p>
+              <div class="meta-row">
+                <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>30 spots left</span>
+                <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>1 module</span>
+                <span class="with">Free</span>
+              </div>
+            </div>
+            <button class="btn btn-outline">Notify me</button>
+          </article>
+        </div>
+        <div class="agenda-item">
+          <article class="agenda-card">
+            <div class="agenda-date"><div class="mon">TBA</div><div class="day">?</div></div>
+            <div class="agenda-body">
+              <h4 class="agenda-title">Satellite Assembly Lab <span class="chip chip-planned">Coming soon</span></h4>
+              <p class="agenda-note">SpacePoint HQ — four-module lab track.</p>
+              <div class="meta-row">
+                <span class="with">Free</span>
+                <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>4 modules</span>
+              </div>
+            </div>
+            <button class="btn btn-outline">Notify me</button>
+          </article>
+        </div>
+        <div class="agenda-item">
+          <article class="agenda-card">
+            <div class="agenda-date"><div class="mon">Oct</div><div class="day">14</div></div>
+            <div class="agenda-body">
+              <h4 class="agenda-title">Drone Soccer Bootcamp <span class="chip chip-open">Open</span></h4>
+              <p class="agenda-note">Abu Dhabi Campus — build, fly and compete.</p>
+              <div class="meta-row">
+                <span class="with"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>12 spots left</span>
+                <span class="with">AED 450</span>
+              </div>
+            </div>
+            <button class="btn btn-primary">Register now</button>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="legend">
+    <span><strong>Shared rules:</strong> each program is a real card (no single container wrapping all rows), 10px radius, solid colors only.</span>
+    <span><strong>Planned:</strong> muted “Coming soon” chip + Notify me.</span>
+    <span><strong>Open:</strong> deep-purple chip + solid Register now.</span>
+  </div>
+</div>
+</body>
+</html>

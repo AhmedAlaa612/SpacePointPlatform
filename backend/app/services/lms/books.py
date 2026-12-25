@@ -29,12 +29,18 @@ from app.models.lms.book import (
     LmsBookExerciseResponse,
     LmsBookProgress,
 )
-from app.models.lms.program import LmsProgramAssignment, LmsProgramCohortOverride, LmsProgramItem
+from app.models.lms.program import (
+    LmsProgramAssignment,
+    LmsProgramCohortOverride,
+    LmsProgramItem,
+    LmsProgramItemProgress,
+)
 from app.models.sessions.cohort import Cohort
 from app.models.spine.organization import Organization
 from app.models.user import User
 from app.schemas.lms_books import BookExerciseIn, BookProgressSyncIn
 from app.services.lms import books_storage
+from app.services.lms.points import BOOK_EXERCISE_POINTS, award_points, book_exercise_points_key
 from app.services.lms.books_storage import (
     BOOK_BUNDLE_PREFIX,
     resolve_books_backend,
@@ -1239,6 +1245,23 @@ async def sync_book_progress(
     row.last_read_at = now
     row.updated_at = now
     await db.flush()
+
+    # Eagerly refresh any LMS Program checklist items linked to this book
+    # so meeting the completion threshold awards program_item points right away.
+    from app.services.lms.program import refresh_item_progress
+    matching_rows = (await db.execute(
+        select(LmsProgramItemProgress, LmsProgramItem)
+        .join(LmsProgramAssignment, LmsProgramAssignment.id == LmsProgramItemProgress.assignment_id)
+        .join(LmsProgramItem, LmsProgramItem.id == LmsProgramItemProgress.item_id)
+        .where(
+            LmsProgramAssignment.user_id == user_id,
+            LmsProgramItem.item_type == "book",
+            LmsProgramItem.book_id == book_id,
+        )
+    )).all()
+    for prog_row, prog_item in matching_rows:
+        await refresh_item_progress(db, progress=prog_row, item=prog_item, user_id=user_id)
+
     return row
 
 
@@ -1279,6 +1302,14 @@ async def upsert_book_exercise_response(
         )
         db.add(row)
         await db.flush()
+        await award_points(
+            db,
+            user_id=user_id,
+            source="book",
+            points=BOOK_EXERCISE_POINTS,
+            idempotency_key=book_exercise_points_key(book_id, body.exercise_key),
+            ref={"book_id": str(book_id), "exercise_key": body.exercise_key, "chapter_key": body.chapter_key},
+        )
         return row
 
     if body.chapter_key is not None:

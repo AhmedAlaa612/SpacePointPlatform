@@ -42,9 +42,11 @@ async def test_student_navigation_defaults_and_ops_updates_are_shared(db, client
         "visible_items": [
             "home",
             "my-courses",
+            "orbit",
             "books",
             "checklists",
             "games",
+            "drone-soccer",
             "leaderboard",
             "internship-apply",
         ],

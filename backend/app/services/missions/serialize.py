@@ -9,6 +9,7 @@ authoring mistake can't smuggle an answer-shaped key through.
 from __future__ import annotations
 
 from app.models.missions.mission import MissionVariant
+from app.services.lms.points import MISSION_COMPLETION_POINTS
 
 
 def _sanitize_quiz_config(config: dict) -> dict:
@@ -61,6 +62,6 @@ def variant_student_view(variant: MissionVariant, *, kind: str) -> dict:
         "id": str(variant.id),
         "label": variant.label,
         "position": variant.position,
-        "points": variant.points,
+        "points": MISSION_COMPLETION_POINTS,
         "config": config,
     }

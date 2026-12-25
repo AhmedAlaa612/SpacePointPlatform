@@ -31,6 +31,7 @@ from app.workers.tasks.imports import (
 )
 from app.workers.tasks.inventory import send_inventory_reminders
 from app.workers.tasks.lms import sync_import_batch_lms_accounts, sync_registration_lms_job
+from app.workers.tasks.orbit_reminders import send_orbit_daily_reminders
 from app.workers.tasks.sales_sla import check_sales_slas
 from app.workers.tasks.staffing import (
     send_assignment_email,
@@ -73,6 +74,7 @@ class WorkerSettings:
         sync_import_batch_lms_accounts,
         sync_registration_lms_job,
         send_cohort_interest_notifications,
+        send_orbit_daily_reminders,
         send_daily_birthday_emails,
         process_expired_applications,
         # 4h: bulk admin email announcements can target thousands of active users
@@ -90,6 +92,7 @@ class WorkerSettings:
         cron(send_daily_birthday_emails, hour={6}, minute={0}),  # 06:00 UTC / 10:00 GST daily
         cron(process_expired_applications, hour={2}, minute={0}),  # 02:00 UTC daily applicant timeout check
         cron(check_sales_slas, hour={7}, minute={0}),  # 07:00 UTC / 11:00 GST daily BD SLA check
+        cron(send_orbit_daily_reminders, minute={0, 30}),  # every 30 min; sends <= 1 email/day per user after reminder_minute GST
     ]
 
 

@@ -53,8 +53,9 @@ async def test_passing_team_attempt_awards_every_member_individually(db):
     attempt = await start_attempt(db, mission_id=mission.id, variant_id=variant.id, team_id=team.id)
     await decide_attempt(db, attempt=attempt, passed=True, score=90)
 
-    assert await _points_total(db, alice.id) == 30
-    assert await _points_total(db, bob.id) == 30
+    from app.services.lms.points import MISSION_COMPLETION_POINTS
+    assert await _points_total(db, alice.id) == MISSION_COMPLETION_POINTS
+    assert await _points_total(db, bob.id) == MISSION_COMPLETION_POINTS
 
 
 @pytest.mark.asyncio
@@ -90,9 +91,10 @@ async def test_a_member_on_two_teams_only_earns_the_same_variant_once(db):
     attempt_2 = await start_attempt(db, mission_id=mission.id, variant_id=variant.id, team_id=team_2.id)
     await decide_attempt(db, attempt=attempt_2, passed=True, score=90)
 
-    assert await _points_total(db, alice.id) == 25  # on both teams, only earned once
-    assert await _points_total(db, bob.id) == 25
-    assert await _points_total(db, carol.id) == 25
+    from app.services.lms.points import MISSION_COMPLETION_POINTS
+    assert await _points_total(db, alice.id) == MISSION_COMPLETION_POINTS  # on both teams, only earned once
+    assert await _points_total(db, bob.id) == MISSION_COMPLETION_POINTS
+    assert await _points_total(db, carol.id) == MISSION_COMPLETION_POINTS
 
 
 @pytest.mark.asyncio
@@ -156,5 +158,6 @@ async def test_team_mission_completes_the_item_only_for_enrolled_members(db):
     assert alice_row is not None and alice_row.status == "completed"
     assert bob_row is None  # never enrolled — no ItemProgress row at all
 
-    # Bob still keeps his attempt record and his points.
-    assert await _points_total(db, bob.id) == variant.points
+    from app.services.lms.points import MISSION_COMPLETION_POINTS
+    # Bob still keeps his attempt record and his flat mission points.
+    assert await _points_total(db, bob.id) == MISSION_COMPLETION_POINTS

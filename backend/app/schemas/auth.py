@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class LoginRequest(BaseModel):
@@ -112,8 +112,22 @@ class UserOut(BaseModel):
     invite_code: str | None = None
     photo_url: str | None = None
     linkedin_url: str | None = None
-    nickname: str | None = None  # students only — the public identity leaderboards/games show
     avatar: str | None = None  # the account's default game avatar (AVATAR_PRESETS key)
+    mascot_id: str | None = Field(default=None, max_length=64)
+
+    @field_validator("mascot_id")
+    @classmethod
+    def validate_mascot_id(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            return None
+        from app.services.games.avatars import MASCOT_AVATAR_PRESETS
+
+        if cleaned not in MASCOT_AVATAR_PRESETS:
+            raise ValueError("Invalid mascot_id")
+        return cleaned  # selected SpacePoint mascot key
     invitation_code_used: str | None = None  # the code this person typed at signup
     invitation_codes_used: list[RedeemedInviteCodeOut] = []
     created_at: datetime | None = None
@@ -211,6 +225,21 @@ class UpdateMeRequest(BaseModel):
     org_type: str | None = None
     org_country: str | None = None
     org_city: str | None = None
+    mascot_id: str | None = Field(default=None, max_length=64)
+
+    @field_validator("mascot_id")
+    @classmethod
+    def validate_mascot_id(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            return None
+        from app.services.games.avatars import MASCOT_AVATAR_PRESETS
+
+        if cleaned not in MASCOT_AVATAR_PRESETS:
+            raise ValueError("Invalid mascot_id")
+        return cleaned
 
 
 class Token(BaseModel):

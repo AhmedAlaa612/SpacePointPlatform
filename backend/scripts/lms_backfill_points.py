@@ -1,32 +1,12 @@
-"""Backfill point_events for quiz passes that predate the points ledger —
-P2-5, LMS Phase 2 Stage 2.
+"""DEPRECATED (superseded by `scripts.lms_recalculate_points`, 2026-12).
 
-Every `item_progress` row for a passed quiz item, written before P2-3
-shipped, has `first_score IS NULL` (the column didn't exist yet) — that is
-exactly the marker this script uses to find them; a row the live code has
-already scored (post-fix) is never touched here. For each: `first_score` is
-backfilled from `best_score` (the true first-attempt score for old data is
-gone — `best_score` is the closest available proxy) and a `point_events` row
-is minted with `source='migration'`, visibly distinct from a live 'quiz'
-award, at the same full `QUIZ_PASS_POINTS` rate (no `hints_used` scaling —
-that data doesn't exist for these rows either, and assuming the more
-generous rate is the fairer default for a backfill nobody can dispute
-question-by-question).
+Course quizzes now award 0 LMS leaderboard points (`QUIZ_PASS_POINTS == 0`).
+Do not run this script to recalculate points — use:
+    python -m scripts.lms_recalculate_points [--dry-run]
 
-Scope note, deliberately NOT built here: the plan also says "and course
-completions" — this script does not award a separate course-completion
-bonus. No point value for one is defined anywhere in the plan's schema or
-award-rules module (services/lms/points.py), and inventing one isn't this
-script's call to make; ask the operator before adding it; quiz-pass points
-already flow into a student's total either way.
-
-USAGE
-    python -m scripts.lms_backfill_points [--dry-run]
-
-IDEMPOTENCY
-    Safe to re-run: award_points is idempotent on (user_id, source,
-    idempotency_key), and first_score being backfilled (no longer NULL) is
-    itself why a row is skipped on a second pass.
+Legacy notes (P2-5, LMS Phase 2 Stage 2, 2026-08-10):
+Backfill `first_score` and `point_events` for quiz passes that predate the
+points ledger. Kept for historical reference and legacy test imports.
 """
 
 from __future__ import annotations

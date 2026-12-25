@@ -25,7 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.missions.mission import Mission, MissionAttempt, MissionAttemptMember, MissionVariant
-from app.services.lms.points import award_points
+from app.services.lms.points import MISSION_COMPLETION_POINTS, award_points
 from app.services.missions.embedding import complete_embedded_items
 from app.services.teams import team_member_ids
 
@@ -189,12 +189,10 @@ async def decide_attempt(
     score: Decimal | float | None = None,
     decided_by: uuid.UUID | None = None,
 ) -> MissionAttempt:
-    """Flips `attempt` to passed/failed and, on pass, awards the variant's
-    points. Idempotency key is `(mission_id, variant_id)`, scoped per
-    recipient — passing the same variant again on a later attempt doesn't
-    re-award, but passing a *harder* variant of the same mission is a new
-    key and does (replaying at higher difficulty stays meaningful,
-    MISSIONS_REPORT.md Ch.2).
+    """Flips `attempt` to passed/failed and, on pass, awards a flat 500
+    points once per mission regardless of variant or difficulty. Idempotency
+    key is `mission_id`, scoped per recipient — passing the same mission
+    again (even a harder variant) doesn't re-award.
 
     A team attempt (P6-3) awards *every* member of the frozen roster
     individually — "collaborative work, individual leaderboard"
@@ -208,7 +206,6 @@ async def decide_attempt(
     await db.flush()
 
     if passed:
-        variant = await db.get(MissionVariant, attempt.variant_id)
         recipients = await _attempt_recipients(db, attempt)
         ref = {
             "attempt_id": str(attempt.id),
@@ -222,8 +219,8 @@ async def decide_attempt(
                 db,
                 user_id=user_id,
                 source=MISSION_POINTS_SOURCE,
-                points=variant.points,
-                idempotency_key=f"{attempt.mission_id}:{attempt.variant_id}",
+                points=MISSION_COMPLETION_POINTS,
+                idempotency_key=str(attempt.mission_id),
                 ref=ref,
             )
         # Rule ① (Stage 5): never client-assertable — this is the only path

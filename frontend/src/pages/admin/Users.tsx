@@ -1077,7 +1077,6 @@ function EditUserModal({ user, onClose, onSuccess }: { user: User; onClose: () =
     max_observers_per_cohort: user.org_max_observers_per_cohort ?? null,
   })
   const [phone, setPhone] = useState(user.phone || "")
-  const [nickname, setNickname] = useState(user.nickname || "")
   const [avatar, setAvatar] = useState(user.avatar || "")
   const [error, setError] = useState("")
   const isStudent = user.roles.includes("student")
@@ -1089,9 +1088,9 @@ function EditUserModal({ user, onClose, onSuccess }: { user: User; onClose: () =
   const mutation = useMutation({
     mutationFn: () => updateUserApi(user.id, {
       full_name: fullName, email, roles, phone: phone || undefined,
-      // Only sent for students — nickname and avatar are the live-games
-      // identity, and there is nothing for a staff account to set them on.
-      ...(isStudent ? { nickname: nickname || undefined, avatar: avatar || undefined } : {}),
+      // Only sent for students — avatar is the live-games identity, and
+      // there is nothing for a staff account to set it on.
+      ...(isStudent ? { avatar: avatar || undefined } : {}),
       ...(roles.includes("lms_author") ? { author_can_publish: authorCanPublish, author_scope_all: authorScopeAll } : {}),
       ...(isOrg
         ? {
@@ -1218,15 +1217,8 @@ function EditUserModal({ user, onClose, onSuccess }: { user: User; onClose: () =
           <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+971 50 000 0000"
             className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors" />
         </Field>
-        {/* A generated callsign occasionally lands somewhere unusable in
-            front of a class, and until now nobody could change it for a
-            student — only the student themselves, from inside a lobby. */}
         {isStudent && (
           <>
-            <Field label="Nickname">
-              <input value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="SpaceOtter77"
-                className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors" />
-            </Field>
             <Field label="Avatar">
               <div className="flex flex-wrap gap-1.5">
                 {AVATAR_PRESETS.map((preset) => {

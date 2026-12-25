@@ -350,6 +350,7 @@ def briefing(variant, *, mission_title: str, mission_summary: str | None) -> dic
     know what they are being held to before they start, not discover it on
     the report screen.
     """
+    from app.services.lms.points import MISSION_COMPLETION_POINTS
     from app.services.missions.design.calculators import CUBESAT_PRESETS
     from app.services.missions.design.service import variant_thresholds
 
@@ -361,7 +362,7 @@ def briefing(variant, *, mission_title: str, mission_summary: str | None) -> dic
         "mission_summary": mission_summary,
         "variant_id": str(variant.id),
         "variant_label": variant.label,
-        "points": variant.points,
+        "points": MISSION_COMPLETION_POINTS,
         "what_is_a_budget": WHAT_IS_A_BUDGET,
         "step_order": STEP_ORDER,
         "limits": [

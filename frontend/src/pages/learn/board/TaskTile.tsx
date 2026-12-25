@@ -1,13 +1,34 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { actionLineText, type BoardTile, type TileState } from "./roadmap";
 import { formatCountdown } from "./FinalGateBar";
 
-const RING_GLOW: Record<TileState, string> = {
-  cleared: "inset 0 0 0 1.5px var(--board-cleared-ring), 0 0 22px var(--board-cleared-glow)",
-  live: "inset 0 0 0 1.5px var(--board-live-ring), 0 0 22px var(--board-live-glow)",
-  locked: "inset 0 0 0 1px var(--board-locked-ring)",
+const TILE_BORDER: Record<TileState, string> = {
+  cleared: "var(--board-cleared-ring)",
+  live: "var(--board-live-ring)",
+  locked: "var(--board-locked-ring)",
+};
+
+const TILE_GLOW: Record<TileState, string> = {
+  cleared: "0 0 18px var(--board-cleared-glow), inset 0 0 12px var(--board-cleared-glow)",
+  live: "0 0 22px var(--board-live-glow), inset 0 0 12px var(--board-live-glow)",
+  locked: "none",
+};
+
+const TILE_STYLE: Record<TileState, CSSProperties> = {
+  cleared: {
+    border: "1.5px solid " + TILE_BORDER.cleared,
+    boxShadow: TILE_GLOW.cleared,
+  },
+  live: {
+    border: "1.5px solid " + TILE_BORDER.live,
+    boxShadow: TILE_GLOW.live,
+  },
+  locked: {
+    border: "1px solid " + TILE_BORDER.locked,
+    boxShadow: TILE_GLOW.locked,
+  },
 };
 
 const INK: Record<TileState, string> = {
@@ -38,12 +59,11 @@ export function TaskTile({
   const Icon = tile.icon;
   const isLocked = state === "locked";
   const meta = tile.meta;
-  // Checkpoint gates reuse the final gate's animated beacon border
-  // (FinalGateBar's `gate-beacon-border`, mounted on the same board) so a
-  // gate reads as a milestone, not a plain task. Only the reachable one
-  // glows — locked/cleared gates keep their own state styling.
-  const isGate = tile.accent === "checkpoint" && state === "live";
+  // Checkpoint gates get the moving light border (same rotating beam as the
+  // final gate card). A cleared gate settles into the green lighting stroke.
   const isCheckpoint = tile.accent === "checkpoint";
+  const isGateBeam = isCheckpoint && state !== "cleared";
+  const isLiveGate = isCheckpoint && state === "live";
 
   const activeWindow = tile.timingWindow?.activeWindow;
   const isDeadlinePassed = !!tile.timingWindow?.isDeadlinePassed;
@@ -70,56 +90,32 @@ export function TaskTile({
     return () => clearInterval(interval);
   }, [activeWindow?.cutoff_at, activeWindow?.seconds_remaining]);
 
-  return (
-    <div
-      ref={tileRef}
-      role="button"
-      tabIndex={0}
-      title={isLocked && tile.lockHint ? tile.lockHint : undefined}
-      onClick={onOpen}
-      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
-      className={cn(
-        "relative z-[1] flex w-[200px] h-[104px] md:w-[158px] md:h-[136px] shrink-0 flex-col rounded-2xl p-3 md:p-[13px] box-border bg-card transition-transform transition-shadow duration-150 ease-in-out cursor-pointer hover:-translate-y-1",
-        isLocked && "hover:shadow-md",
-        isPulsing && "animate-board-pulse",
-        isGate && "gate-beacon-border border-[2px]",
-      )}
-      style={{ boxShadow: RING_GLOW[state] }}
-    >
-      <div className="flex items-center justify-between">
-        <div
-          className="flex h-[26px] w-[26px] md:h-[30px] md:w-[30px] items-center justify-center rounded-[10px]"
-          style={{ backgroundColor: "hsl(var(--muted))", color: INK[state] }}
-        >
-          <Icon size={14} />
-        </div>
-        <div className="flex items-center gap-1">
+  const content = (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <Icon size={17} className="shrink-0" style={{ color: INK[state] }} />
+        <div className="flex items-center gap-1.5">
           {tile.optional && (
-            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-muted-foreground">
+            <span className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
               Optional
             </span>
           )}
           {activeWindow && state !== "cleared" && !isDeadlinePassed && activeWindow.points !== 0 && (
             <span
               className={cn(
-                "rounded-full px-1.5 py-0.5 text-[8px] font-mono font-bold border",
-                activeWindow.points > 0
-                  ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
-                  : "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                "text-[9px] font-mono font-bold",
+                activeWindow.points > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
               )}
             >
               {activeWindow.points > 0 ? `+${activeWindow.points}` : activeWindow.points}
             </span>
           )}
-          <div
-            className={cn(
-              "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full font-display text-[11px] font-bold",
-              state === "live" ? "bg-primary/15" : "bg-transparent",
-            )}
+          <span
+            className="font-display text-[12px] font-bold tabular-nums"
             style={{ color: INK[state] }}
           >
             {number}
-          </div>
+          </span>
         </div>
       </div>
 
@@ -132,7 +128,7 @@ export function TaskTile({
       {/* Checkpoint countdown line on desktop */}
       {isCheckpoint && state !== "cleared" && (
         isDeadlinePassed ? (
-          <div className="hidden md:flex mt-auto text-[10px] font-bold text-rose-400 truncate">
+          <div className="hidden md:flex mt-auto text-[10px] font-bold text-rose-600 dark:text-rose-400 truncate">
             Deadline passed
           </div>
         ) : activeWindow && secondsLeft > 0 ? (
@@ -152,18 +148,18 @@ export function TaskTile({
         className={cn(
           "hidden md:block text-[10px] font-bold tracking-[0.03em]",
           isCheckpoint && state !== "cleared" && (activeWindow || isDeadlinePassed) ? "mt-0.5" : "mt-auto md:mt-1.5",
-          state === "locked" && "flex items-center gap-1"
+          state === "locked" && "md:flex items-center gap-1"
         )}
         style={{ color: INK[state] }}
       >
-        {isGate ? "Review gate →" : actionLineText(state)}
+        {isLiveGate ? "Review gate →" : actionLineText(state)}
       </div>
 
       {/* Mobile action line / countdown */}
       <div className="md:hidden mt-auto">
         {isCheckpoint && state !== "cleared" && isDeadlinePassed ? (
           <div className="flex items-center justify-between text-[10px] font-bold">
-            <span className="text-rose-400">Deadline passed</span>
+            <span className="text-rose-600 dark:text-rose-400">Deadline passed</span>
             <span style={{ color: INK[state] }}>Review →</span>
           </div>
         ) : isCheckpoint && state !== "cleared" && activeWindow && secondsLeft > 0 ? (
@@ -179,10 +175,54 @@ export function TaskTile({
             className={cn("text-[10px] font-bold tracking-[0.03em]", state === "locked" && "flex items-center gap-1")}
             style={{ color: INK[state] }}
           >
-            {isGate ? "Review gate →" : actionLineText(state)}
+            {isLiveGate ? "Review gate →" : actionLineText(state)}
           </div>
         )}
       </div>
+    </>
+  );
+
+  if (isGateBeam) {
+    return (
+      <div
+        ref={tileRef}
+        role="button"
+        tabIndex={0}
+        title={isLocked && tile.lockHint ? tile.lockHint : undefined}
+        onClick={onOpen}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
+        className="relative z-[1] w-[200px] h-[104px] md:w-[158px] md:h-[136px] shrink-0 rounded-[10px] p-[2px] overflow-hidden transition-transform duration-150 ease-in-out cursor-pointer hover:-translate-y-1"
+      >
+        <div aria-hidden className="absolute -inset-[150%] board-gate-beam pointer-events-none" />
+        <div aria-hidden className="absolute inset-0 rounded-[10px] bg-primary/10 pointer-events-none" />
+        <div
+          className="relative z-10 flex h-full w-full flex-col rounded-[8px] p-3 md:p-[13px] box-border"
+          style={{
+            backgroundColor: "var(--sp-canvas)",
+            boxShadow: state === "locked" ? "none" : "inset 0 0 12px var(--board-live-glow)",
+          }}
+        >
+          {content}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={tileRef}
+      role="button"
+      tabIndex={0}
+      title={isLocked && tile.lockHint ? tile.lockHint : undefined}
+      onClick={onOpen}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
+      className={cn(
+        "relative z-[1] flex w-[200px] h-[104px] md:w-[158px] md:h-[136px] shrink-0 flex-col rounded-[10px] p-3 md:p-[13px] box-border bg-transparent transition-transform transition-shadow duration-150 ease-in-out cursor-pointer hover:-translate-y-1",
+        isPulsing && "animate-board-pulse",
+      )}
+      style={TILE_STYLE[state]}
+    >
+      {content}
     </div>
   );
 }

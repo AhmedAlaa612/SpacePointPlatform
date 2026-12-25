@@ -1,4 +1,7 @@
 """LMS points award service (P2-2, Phase 2 Stage 2, 2026-08-10).
+Updated 2026-12: fair pointing rules — flat mission points, course completion
+bonus, program checklist items, book exercises, Orbit streak rewards, arcade
+flat values, and live-quiz podium-only awards.
 
 ⚠️ Unrelated to `services/points.py` (ambassadors, keyed on `ambassador_id`)
 and `pages/ambassadors/AmbassadorLeaderboard.tsx` — different population,
@@ -11,22 +14,45 @@ this codebase should insert a `point_events` row directly.
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import insert
+from sqlalchemy import insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.lms.points import PointEvent
 
-# ── award rules (P2-6) — the only place a point value is a literal; change
-# "a quiz pass is worth 50" here, not by hunting for the number elsewhere ──
-QUIZ_PASS_POINTS = 50
-# Scaled down, not zeroed — using live per-question feedback is legitimate
-# (D7, the operator asked for it deliberately); it just shouldn't top the
-# leaderboard the same way a clean first attempt does.
-QUIZ_PASS_POINTS_WITH_HINTS = 20
+# ── award rules — the only place a point value is a literal; change the
+# numbers here, not by hunting for values elsewhere ──────────────────────────
+COURSE_COMPLETION_POINTS = 500
+MISSION_COMPLETION_POINTS = 500
+PROGRAM_ITEM_POINTS = 50
+BOOK_EXERCISE_POINTS = 15
+
+# Orbit: +10 per unique passed track lesson (>= 60%), +100 every 7 consecutive days
+# (at least 1 lesson passed/day), and a one-time +1000 at a 30-day streak.
+# Daily Mission is energy refill only (+2 once/day at >= 60%, 0 LMS points).
+ORBIT_LESSON_POINTS = 10
+ORBIT_DAILY_POINTS = 0
+ORBIT_STREAK_BONUS_POINTS = 100
+ORBIT_STREAK_WEEK_DAYS = 7
+ORBIT_MILESTONE_DAYS = 30
+ORBIT_MILESTONE_BONUS_POINTS = 1000
+
+# Arcade: flat, one award per (game, mode) once passed.
+ARCADE_EXPLORER_POINTS = 10
+ARCADE_ENGINEER_POINTS = 5
+
+# Live quiz: podium only (1st/2nd/3rd). Per-question points are for in-game
+# ranking only and never enter the LMS ledger.
+LIVE_QUIZ_PODIUM_POINTS: dict[int, int] = {1: 500, 2: 300, 3: 100}
+
+# Course quizzes no longer award LMS leaderboard points. Keep the exported
+# names at zero for any older callers/tests that still reference them.
+QUIZ_PASS_POINTS = 0
+QUIZ_PASS_POINTS_WITH_HINTS = 0
 
 
 async def award_points(
@@ -103,6 +129,74 @@ async def reverse_points(
     return await db.get(PointEvent, event_id)
 
 
+async def award_course_completion_points(
+    db: AsyncSession, *, user_id: uuid.UUID, course_id: uuid.UUID,
+) -> PointEvent | None:
+    """Flat 500 once per (user, course) when the course is completed."""
+    return await award_points(
+        db,
+        user_id=user_id,
+        source="course",
+        points=COURSE_COMPLETION_POINTS,
+        idempotency_key=str(course_id),
+        ref={"course_id": str(course_id)},
+    )
+
+
+def book_exercise_points_key(book_id: uuid.UUID, exercise_key: str) -> str:
+    """Stable idempotency key for a book exercise award. `exercise_key` can
+    be up to 160 chars, while `point_events.idempotency_key` is capped at
+    128, so long keys are folded into a deterministic hash suffix."""
+    key = f"{book_id}:{exercise_key}"
+    if len(key) <= 128:
+        return key
+    digest = hashlib.sha256(exercise_key.encode("utf-8")).hexdigest()
+    return f"{book_id}:{digest}"
+
+
+async def award_program_item_points(
+    db: AsyncSession, *, item_id: uuid.UUID, user_ids: list[uuid.UUID], ref: dict | None = None,
+) -> None:
+    """Flat 50 per user per completed checklist item (idempotent by item id)."""
+    seen: set[uuid.UUID] = set()
+    for user_id in user_ids:
+        if user_id in seen:
+            continue
+        seen.add(user_id)
+        await award_points(
+            db,
+            user_id=user_id,
+            source="program_item",
+            points=PROGRAM_ITEM_POINTS,
+            idempotency_key=str(item_id),
+            ref={"item_id": str(item_id), **(ref or {})},
+        )
+
+
+async def award_program_item_target(
+    db: AsyncSession, *, item, target, assignment_user_id: uuid.UUID | None = None,
+) -> None:
+    """Award a done checklist item to whoever it belongs to: the assignment's
+    student for individual items, every current team member for team-scoped
+    items. Callers invoke this when the target transitions to `done`."""
+    from app.models.lms.program import LmsProgramAssignment, LmsProgramTeamItemProgress
+    from app.models.team import TeamMember
+
+    if isinstance(target, LmsProgramTeamItemProgress):
+        user_ids = list((await db.execute(
+            select(TeamMember.user_id).where(TeamMember.team_id == target.team_id)
+        )).scalars().all())
+        ref = {"team_id": str(target.team_id)}
+    else:
+        if assignment_user_id is None:
+            assignment = await db.get(LmsProgramAssignment, target.assignment_id)
+            assignment_user_id = assignment.user_id if assignment is not None else None
+        user_ids = [assignment_user_id] if assignment_user_id is not None else []
+        ref = {"assignment_id": str(target.assignment_id)}
+    if user_ids:
+        await award_program_item_points(db, item_id=item.id, user_ids=user_ids, ref=ref)
+
+
 async def award_quiz_points(
     db: AsyncSession,
     *,
@@ -112,30 +206,6 @@ async def award_quiz_points(
     hints_used_at_first_submit: int,
     pass_threshold: int,
 ) -> PointEvent | None:
-    """Quiz-specific award rule. Called exactly once, by `submit_quiz`, at
-    the moment `item_progress.first_score` is written for the first time —
-    `first_score` being NULL-until-now is itself the guard against a second
-    call for the same item.
-
-    Points only for a first attempt that actually passed. A later retry
-    passing does not retroactively earn them: keying strictly on the first
-    submission is what closes the `submit(garbage) -> read the leaked
-    answers -> submit(correct)` path (audit §9.2) — scaling the award by
-    `hints_used` alone doesn't, because that path never touches `check`.
-
-    Scope note (audit §9.2): this makes points fair, not `best_score` a
-    trustworthy measure of knowledge — a genuinely unprepared student who
-    fails attempt one and studies before passing on a retry earns zero
-    points for this item. That's the deliberate trade for competitive
-    integrity, not an oversight; worth knowing before a certificate or
-    other feature keys off quiz scores.
-    """
-    passed_first_try = pass_threshold == 0 or float(first_score) >= pass_threshold
-    if not passed_first_try:
-        return None
-    points = QUIZ_PASS_POINTS if hints_used_at_first_submit == 0 else QUIZ_PASS_POINTS_WITH_HINTS
-    return await award_points(
-        db, user_id=user_id, source="quiz", points=points,
-        idempotency_key=str(item_id),
-        ref={"item_id": str(item_id), "hints_used": hints_used_at_first_submit},
-    )
+    """Course quizzes no longer award LMS leaderboard points (operator call,
+    2026-12). Kept as a no-op so any older caller stays harmless."""
+    return None

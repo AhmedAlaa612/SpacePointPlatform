@@ -165,11 +165,16 @@ export function TutorialLauncherMenu({
         aria-label="Tutorials and live guides"
         title="Tutorials & live action guides"
         className={cn(
-          "inline-flex items-center gap-1.5 rounded-xl text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground cursor-pointer",
-          compact ? "p-2.5" : "border border-border/60 bg-background/40 px-3 py-2",
+          "inline-flex items-center gap-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer",
+          compact
+            ? "rounded-[10px] px-2.5 py-2.5 text-sp-muted hover:bg-sp-high hover:text-sp-ink"
+            : "border border-border/60 bg-background/40 px-3 py-2 text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
         )}
       >
-        <HelpCircle size={compact ? 19 : 15} className="text-primary" />
+        <HelpCircle
+          size={compact ? 19 : 15}
+          className={compact ? "text-sp-cta dark:text-sp-accent" : "text-primary"}
+        />
         {!compact && <span>Tutorial</span>}
       </button>
 

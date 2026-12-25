@@ -327,6 +327,12 @@ async def _engine():
         await conn.execute(text("ALTER TABLE commercial_documents ADD COLUMN IF NOT EXISTS website_lead_id UUID REFERENCES website_leads(id) ON DELETE SET NULL;"))
         await conn.execute(text("ALTER TABLE contacts ADD COLUMN IF NOT EXISTS client_deleted_at TIMESTAMPTZ;"))
         await conn.execute(text("ALTER TABLE vendors ADD COLUMN IF NOT EXISTS logo_url VARCHAR(512);"))
+        await conn.execute(text("ALTER TABLE orbit_reminder_prefs ADD COLUMN IF NOT EXISTS timezone VARCHAR(64) NOT NULL DEFAULT 'UTC';"))
+        await conn.execute(text("ALTER TABLE orbit_daily_fuel ADD COLUMN IF NOT EXISTS daily_mission_used BOOLEAN NOT NULL DEFAULT FALSE;"))
+        await conn.execute(text("ALTER TABLE orbit_lesson_completions ADD COLUMN IF NOT EXISTS passed BOOLEAN NOT NULL DEFAULT TRUE;"))
+        await conn.execute(text("ALTER TABLE orbit_question_attempts ADD COLUMN IF NOT EXISTS choice_index INTEGER;"))
+        await conn.execute(text("ALTER TABLE orbit_question_attempts ADD COLUMN IF NOT EXISTS duration_sec INTEGER;"))
+        await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS mascot_id VARCHAR(64);"))
     yield engine
     await engine.dispose()
 

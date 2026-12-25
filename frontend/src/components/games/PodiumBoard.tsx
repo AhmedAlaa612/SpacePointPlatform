@@ -27,16 +27,12 @@ const PODIUM_ORDER = [1, 0, 2] // visual left-to-right: 2nd, 1st, 3rd
 export function PodiumBoard({
   entries,
   ownParticipantId,
-  revealedNames,
 }: {
   entries: PodiumEntry[]
   ownParticipantId?: string
-  revealedNames?: Record<string, string>
 }) {
   const top3 = entries.slice(0, 3)
   const rest = entries.slice(3)
-
-  const label = (e: PodiumEntry) => revealedNames?.[e.participant_id] ?? e.nickname
 
   return (
     <div className="flex flex-col gap-6">
@@ -55,11 +51,11 @@ export function PodiumBoard({
                 />
                 <AvatarBadge
                   avatar={entry.avatar}
-                  nickname={label(entry)}
+                  nickname={entry.nickname}
                   size={i === 0 ? 64 : 56}
                 />
                 <p className={cn("text-xs font-semibold w-full text-center leading-snug break-words", isMe && "text-primary")}>
-                  {label(entry)}{isMe && " (you)"}
+                  {entry.nickname}{isMe && " (you)"}
                 </p>
                 <p className="font-display text-sm font-bold tabular-nums">{entry.score}</p>
                 <div
@@ -98,9 +94,9 @@ export function PodiumBoard({
                 <span className="w-6 text-center text-sm font-bold text-muted-foreground tabular-nums">
                   {i + 4}
                 </span>
-                <AvatarBadge avatar={entry.avatar} nickname={label(entry)} size={32} />
+                <AvatarBadge avatar={entry.avatar} nickname={entry.nickname} size={32} />
                 <span className="flex-1 text-sm font-medium">
-                  {label(entry)}
+                  {entry.nickname}
                   {isMe && <span className="ml-1.5 font-normal text-muted-foreground">(you)</span>}
                 </span>
                 <span className="font-display font-bold text-sm tabular-nums">{entry.score}</span>

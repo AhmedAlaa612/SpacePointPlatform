@@ -55,7 +55,7 @@ export default function MissionCatalog() {
                       </span>
                     ) : maxPoints > 0 ? (
                       <span className="flex items-center gap-1 text-[10px] font-semibold text-primary bg-background/80 backdrop-blur px-2 py-1 rounded-md">
-                        <Sparkles className="size-3" /> UP TO {maxPoints} PTS
+                        <Sparkles className="size-3" /> {maxPoints} PTS
                       </span>
                     ) : null}
                   </div>

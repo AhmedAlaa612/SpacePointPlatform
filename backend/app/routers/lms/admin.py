@@ -959,7 +959,7 @@ async def student_profile(
     current_user: User = Depends(require_lms_content),
     x_active_role: str | None = Header(None, alias="X-Active-Role"),
 ):
-    """Profile: nickname, programs attended. Current courses are a separate
+    """Profile: programs attended. Current courses are a separate
     call — `GET /lms/admin/users/{user_id}/enrollments` already returns
     exactly that (per-student enrollments, built in P1-5), so this endpoint
     doesn't duplicate it.
@@ -974,7 +974,7 @@ async def student_profile(
     programs = await _enriched_student_programs(db, user)
     is_obs = "observer" in user.role_values and "student" not in user.role_values
     return StudentProfileOut(
-        id=user.id, full_name=user.full_name, nickname=user.nickname, avatar=user.avatar,
+        id=user.id, full_name=user.full_name, avatar=user.avatar,
         email=user.email, is_observer=is_obs, programs=programs,
     )
 

@@ -249,7 +249,6 @@ export function StudentCard({ stats }: { stats: StudentCardStats }) {
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <DetailPair label="Nickname" value={stats.nickname} />
           <DetailPair label="Invite code used" value={stats.invitation_code_used} />
           <DetailPair label="School" value={stats.school_name} />
           <DetailPair label="Grade" value={stats.grade} />

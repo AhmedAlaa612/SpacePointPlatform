@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Arcade — 3 wireframe options</title>
+<style>
+  :root {
+    --canvas: #EDEAE6;
+    --surface: #F6F4F0;
+    --high: #EAE6DF;
+    --ink: #231134;
+    --muted: #5B5066;
+    --cta: #653F84;
+    --accent: #A880FF;
+    --border: #D7D2CB;
+    --radius: 10px;
+    --green: #047857;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 48px 24px 96px;
+  }
+  .wrap { max-width: 1220px; margin: 0 auto; }
+  svg { flex-shrink: 0; }
+
+  .page-label { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+  .page-h1 { font-size: 34px; font-weight: 800; letter-spacing: -.8px; margin: 0 0 8px; }
+  .page-sub { color: var(--muted); font-size: 14px; margin: 0 0 44px; max-width: 680px; line-height: 1.5; }
+
+  .option { margin-bottom: 80px; }
+  .option-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+  .option-tag { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 8px; border-radius: var(--radius); background: var(--cta); color: #fff; font-size: 13px; font-weight: 800; }
+  .option-title { font-size: 20px; font-weight: 800; letter-spacing: -.3px; margin: 0; }
+  .option-note { color: var(--muted); font-size: 13px; margin: 0 0 22px 40px; max-width: 800px; line-height: 1.5; }
+
+  .frame { background: var(--canvas); border: 1px dashed #BFB8AD; border-radius: 14px; padding: 32px 36px 36px; }
+  .page { display: flex; flex-direction: column; gap: 24px; }
+
+  .h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.8px; line-height: 1.1; }
+  .sub { margin: 8px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; max-width: 480px; }
+  .muted { color: var(--muted); }
+  .tiny { font-size: 11px; }
+  .small { font-size: 12px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .purple { color: var(--cta); }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+  .card-high { background: var(--high); }
+
+  /* segmented track toggle */
+  .seg { display: inline-flex; padding: 3px; gap: 3px; border-radius: var(--radius); background: var(--high); }
+  .seg button {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius);
+    background: transparent; color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .seg button.on { background: var(--cta); color: #fff; }
+  .seg button svg { width: 14px; height: 14px; }
+  .seg.dark { background: rgba(255,255,255,.1); }
+  .seg.dark button { color: rgba(255,255,255,.65); }
+  .seg.dark button.on { background: var(--accent); color: var(--ink); }
+
+  /* search */
+  .search { position: relative; flex: 1; max-width: 340px; }
+  .search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--muted); }
+  .search input {
+    width: 100%; height: 42px; padding: 0 12px 0 36px;
+    border: 2px solid var(--border); border-radius: var(--radius);
+    background: transparent; font-family: inherit; font-size: 12px; color: var(--ink);
+    outline: none;
+  }
+  .search input::placeholder { color: var(--muted); opacity: .75; }
+
+  /* buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 36px; padding: 0 14px; border-radius: var(--radius);
+    font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    border: 2px solid var(--border); background: transparent; color: var(--ink);
+  }
+  .btn svg { width: 13px; height: 13px; }
+  .btn-primary { background: var(--cta); border-color: var(--cta); color: #fff; }
+  .btn-sm { height: 32px; padding: 0 11px; font-size: 11px; }
+
+  /* plain metadata (no chips) */
+  .eyebrow {
+    font-size: 10px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase;
+    color: var(--cta);
+  }
+  .status { font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .status-cleared { color: var(--green); }
+  .status-retry { color: #b45309; }
+  .status-unplayed { color: var(--muted); font-weight: 600; }
+  .meta-inline { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); font-weight: 500; }
+  .meta-inline svg { width: 13px; height: 13px; }
+  .pts { font-size: 12px; font-weight: 800; color: var(--cta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pts.dark { color: var(--accent); }
+
+  /* ===== Option A ===== */
+  .a-hero { display: flex; align-items: center; justify-content: space-between; gap: 28px; flex-wrap: wrap; }
+  .a-mastery { width: 310px; padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
+  .a-mastery-top { display: flex; align-items: baseline; justify-content: space-between; }
+  .a-mastery-pct { font-family: inherit; font-size: 26px; font-weight: 800; letter-spacing: -.5px; color: var(--cta); line-height: 1; }
+  .bar { height: 6px; border-radius: 10px; background: var(--high); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 10px; background: var(--cta); }
+  .a-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); text-align: center; }
+  .a-stats strong { display: block; font-size: 18px; font-weight: 800; letter-spacing: -.3px; line-height: 1.1; }
+  .a-stats strong.pts-big { color: var(--cta); }
+  .a-stats span { font-size: 10px; font-weight: 600; color: var(--muted); }
+
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .tabs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+  .tab {
+    height: 36px; padding: 0 12px; border: 0; border-radius: var(--radius);
+    background: transparent; color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .tab.on { background: var(--cta); color: #fff; }
+  .count-line { font-size: 11px; color: var(--muted); padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .g-card { padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
+  .g-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .g-title { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -.25px; line-height: 1.25; }
+  .g-blurb { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.55; min-height: 37px; }
+  .g-lesson { margin: 0; display: flex; align-items: flex-start; gap: 6px; font-size: 11px; color: var(--muted); line-height: 1.45; padding-top: 10px; border-top: 1px solid var(--border); }
+  .g-lesson svg { width: 13px; height: 13px; margin-top: 1px; }
+  .g-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--border); margin-top: auto; }
+  .g-meta { display: flex; align-items: center; gap: 12px; }
+
+  /* ===== Option B ===== */
+  .b-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+  .b-top-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .b-strip { display: flex; align-items: center; gap: 22px; padding: 14px 20px; flex-wrap: wrap; }
+  .b-strip-item { display: flex; align-items: baseline; gap: 7px; }
+  .b-strip-item strong { font-size: 18px; font-weight: 800; letter-spacing: -.3px; line-height: 1; }
+  .b-strip-item strong.purple { color: var(--cta); }
+  .b-strip-item span { font-size: 11px; font-weight: 600; color: var(--muted); }
+  .b-strip .bar { flex: 1; min-width: 120px; height: 5px; }
+
+  .b-cols { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 26px; align-items: start; }
+  .mod-nav { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 12px; }
+  .mod-nav-label { font-size: 10px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); padding: 0 10px 8px; }
+  .mod-link {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    height: 36px; padding: 0 10px; border: 0; border-radius: var(--radius);
+    background: transparent; color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 700;
+    text-align: left; cursor: pointer;
+  }
+  .mod-link .n { font-size: 10px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .mod-link.on { background: var(--cta); color: #fff; }
+  .mod-link.on .n { color: rgba(255,255,255,.75); }
+
+  .mod-section { display: flex; flex-direction: column; gap: 12px; margin-bottom: 26px; }
+  .mod-head { display: flex; align-items: baseline; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .mod-no { font-size: 12px; font-weight: 800; color: var(--cta); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+  .mod-name { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -.2px; }
+  .mod-count { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--muted); }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .row-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 9px; }
+  .row-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .row-title { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -.2px; line-height: 1.25; }
+  .row-blurb { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .row-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 9px; border-top: 1px solid var(--border); margin-top: auto; }
+  .row-tags { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  /* ===== Option C ===== */
+  .c-banner {
+    background: #231134; color: #fff; border-radius: var(--radius);
+    padding: 26px 28px; display: flex; align-items: center; justify-content: space-between; gap: 28px; flex-wrap: wrap;
+  }
+  .c-banner .h1 { font-size: 28px; }
+  .c-banner .sub { color: rgba(255,255,255,.65); margin-top: 6px; }
+  .c-left { display: flex; flex-direction: column; gap: 14px; max-width: 500px; }
+  .c-stats { display: flex; align-items: stretch; gap: 22px; flex-wrap: wrap; }
+  .c-stat { display: flex; flex-direction: column; gap: 3px; }
+  .c-stat .lbl { font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: rgba(255,255,255,.55); }
+  .c-stat strong { font-size: 24px; font-weight: 800; letter-spacing: -.5px; line-height: 1.05; }
+  .c-stat strong.accent { color: var(--accent); }
+  .c-stat strong small { font-size: 11px; font-weight: 600; color: rgba(255,255,255,.55); letter-spacing: 0; }
+  .c-div { width: 1px; background: rgba(255,255,255,.15); }
+
+  .underline-tabs { display: flex; align-items: center; gap: 20px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+  .u-tab {
+    height: 38px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: transparent;
+    font-family: inherit; font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; cursor: pointer;
+  }
+  .u-tab.on { color: var(--cta); border-bottom-color: var(--cta); }
+
+  .c-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .c-card { padding: 18px; display: flex; gap: 16px; align-items: flex-start; }
+  .c-mod {
+    width: 74px; flex-shrink: 0; padding: 10px 6px; border-radius: var(--radius);
+    background: var(--high); border: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center;
+  }
+  .c-mod .lbl { font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .c-mod .n { font-size: 26px; font-weight: 800; letter-spacing: -.8px; line-height: 1.05; color: var(--cta); font-variant-numeric: tabular-nums; }
+  .c-mod .nm { font-size: 9px; font-weight: 700; color: var(--muted); line-height: 1.25; }
+  .c-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+  .c-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .c-title { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -.2px; line-height: 1.25; }
+  .c-blurb { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .c-lesson { margin: 0; display: flex; align-items: flex-start; gap: 6px; font-size: 11px; color: var(--muted); line-height: 1.4; }
+  .c-lesson svg { width: 13px; height: 13px; margin-top: 1px; }
+  .c-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; margin-top: 2px; border-top: 1px solid var(--border); }
+  .c-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 10px 22px;
+    margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--border);
+    color: var(--muted); font-size: 12px; line-height: 1.5;
+  }
+  .legend strong { color: var(--ink); }
+
+  @media (max-width: 980px) {
+    .grid-3, .grid-2, .c-grid { grid-template-columns: 1fr; }
+    .b-cols { grid-template-columns: 1fr; }
+    .mod-nav { flex-direction: row; flex-wrap: wrap; position: static; }
+    .mod-nav-label { display: none; }
+    .frame { padding: 22px; }
+    .c-banner { padding: 22px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="page-label">SpacePoint Learn — Arcade</div>
+  <h1 class="page-h1">Arcade — 3 wireframe options</h1>
+  <p class="page-sub">Goal: kill the pill/chip clutter. Module, status, points, and 3D are now plain text labels with clear hierarchy — no bordered badges, no amber/brown chips, no rounded-full pills. Same data, same filters, same actions.</p>
+
+  <!-- OPTION A -->
+  <section class="option">
+    <div class="option-head"><span class="option-tag">A</span><h2 class="option-title">Clean card grid</h2></div>
+    <p class="option-note">Closest to the current arcade page, cleaned up: hero + track toggle, mastery panel on the right, module tabs and search in one toolbar, 3-up cards. Each card uses plain-text metadata — module as a small uppercase eyebrow, status as plain colored text, points as bold purple text.</p>
+    <div class="frame">
+      <div class="page">
+        <div class="a-hero">
+          <div>
+            <h3 class="h1">Satellite Engineering Simulators</h3>
+            <p class="sub">Experience the role of a satellite engineer. Solve problems across all 8 subsystems.</p>
+            <div style="display:flex;align-items:center;gap:12px;margin-top:16px">
+              <span class="tiny muted" style="font-weight:700;letter-spacing:.06em;text-transform:uppercase">Active track</span>
+              <div class="seg">
+                <button class="on" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>Explorer</button>
+                <button type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>Engineer</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card a-mastery">
+            <div class="a-mastery-top">
+              <span class="tiny muted" style="font-weight:700;letter-spacing:.06em;text-transform:uppercase">Track mastery</span>
+              <span class="a-mastery-pct num">38%</span>
+            </div>
+            <div class="bar"><i style="width:38%"></i></div>
+            <div class="a-stats">
+              <div><strong class="num">19/51</strong><span>Cleared</span></div>
+              <div><strong class="num pts-big">1,240</strong><span>Points</span></div>
+              <div><strong class="num">5/11</strong><span>3D sims</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="tabs">
+            <button class="tab on" type="button">All modules</button>
+            <button class="tab" type="button">1 Intro</button>
+            <button class="tab" type="button">2 CDHS</button>
+            <button class="tab" type="button">3 Power</button>
+            <button class="tab" type="button">4 ADCS</button>
+            <button class="tab" type="button">5 Comms</button>
+            <button class="tab" type="button">6 Structures</button>
+            <button class="tab" type="button">7 Thermal</button>
+            <button class="tab" type="button">8 Launch &amp; Ops</button>
+          </div>
+          <div class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input placeholder="Search missions, topics, or satellite systems..." />
+          </div>
+        </div>
+
+        <div class="count-line">Showing 51 of 51 simulations</div>
+
+        <div class="grid-3">
+          <article class="card g-card">
+            <div class="g-top">
+              <span class="eyebrow">Module 1 — Introduction</span>
+              <span class="status status-cleared num">Cleared 92/100</span>
+            </div>
+            <h4 class="g-title">Orbit Planning Basics</h4>
+            <p class="g-blurb">Pick the right orbit for a small satellite mission and see how altitude changes coverage.</p>
+            <p class="g-lesson"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Lesson: Satellite orbits and coverage</p>
+            <div class="g-foot">
+              <div class="g-meta">
+                <span class="meta-inline num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>120s</span>
+                <span class="pts">+100 pts</span>
+              </div>
+              <button class="btn btn-primary btn-sm" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>Replay</button>
+            </div>
+          </article>
+
+          <article class="card g-card">
+            <div class="g-top">
+              <span class="eyebrow">Module 2 — CDHS</span>
+              <span class="status status-retry num">Best 60/100</span>
+            </div>
+            <h4 class="g-title">Data Bus Fault Hunt</h4>
+            <p class="g-blurb">Trace a corrupted telemetry packet through the command and data handling chain.</p>
+            <p class="g-lesson"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Lesson: Command and data handling</p>
+            <div class="g-foot">
+              <div class="g-meta">
+                <span class="meta-inline num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>180s</span>
+                <span class="pts">+150 pts</span>
+              </div>
+              <button class="btn btn-sm" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>Replay</button>
+            </div>
+          </article>
+
+          <article class="card g-card">
+            <div class="g-top">
+              <span class="eyebrow">Module 3 — Power</span>
+              <span class="status status-unplayed">Unplayed</span>
+            </div>
+            <h4 class="g-title">Solar Array Sizing</h4>
+            <p class="g-blurb">Balance eclipse time, panel area, and battery capacity so the satellite survives the night pass.</p>
+            <p class="g-lesson"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Lesson: Electrical power system</p>
+            <div class="g-foot">
+              <div class="g-meta">
+                <span class="meta-inline num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>150s</span>
+                <span class="pts">+150 pts</span>
+                <span class="meta-inline">3D</span>
+              </div>
+              <button class="btn btn-primary btn-sm" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>Launch</button>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- OPTION B -->
+  <section class="option">
+    <div class="option-head"><span class="option-tag">B</span><h2 class="option-title">Grouped by subsystem with module rail</h2></div>
+    <p class="option-note">Best for browsing all 51 games: modules live in a sticky left rail with counts, and games are grouped under clear module headings in 2-column rows. No module badges needed at all because each group says it once. Search and the track toggle sit at the top right, and mastery becomes a slim strip.</p>
+    <div class="frame">
+      <div class="page">
+        <div class="b-top">
+          <div>
+            <h3 class="h1">Satellite Engineering Simulators</h3>
+            <p class="sub">Experience the role of a satellite engineer. Solve problems across all 8 subsystems.</p>
+          </div>
+          <div class="b-top-actions">
+            <div class="seg">
+              <button class="on" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>Explorer</button>
+              <button type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>Engineer</button>
+            </div>
+            <div class="search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input placeholder="Search missions..." />
+            </div>
+          </div>
+        </div>
+
+        <div class="card b-strip">
+          <div class="b-strip-item"><strong class="purple num">38%</strong><span>Track mastery</span></div>
+          <div class="bar"><i style="width:38%"></i></div>
+          <div class="b-strip-item"><strong class="num">19/51</strong><span>Cleared</span></div>
+          <div class="b-strip-item"><strong class="purple num">1,240</strong><span>Points</span></div>
+          <div class="b-strip-item"><strong class="num">5/11</strong><span>3D sims</span></div>
+        </div>
+
+        <div class="b-cols">
+          <aside class="mod-nav">
+            <div class="mod-nav-label">Modules</div>
+            <button class="mod-link on" type="button"><span>All modules</span><span class="n">51</span></button>
+            <button class="mod-link" type="button"><span>1 Intro</span><span class="n">4</span></button>
+            <button class="mod-link" type="button"><span>2 CDHS</span><span class="n">7</span></button>
+            <button class="mod-link" type="button"><span>3 Power</span><span class="n">6</span></button>
+            <button class="mod-link" type="button"><span>4 ADCS</span><span class="n">8</span></button>
+            <button class="mod-link" type="button"><span>5 Comms</span><span class="n">5</span></button>
+            <button class="mod-link" type="button"><span>6 Structures</span><span class="n">6</span></button>
+            <button class="mod-link" type="button"><span>7 Thermal</span><span class="n">5</span></button>
+            <button class="mod-link" type="button"><span>8 Launch &amp; Ops</span><span class="n">10</span></button>
+          </aside>
+
+          <div>
+            <div class="mod-section">
+              <div class="mod-head">
+                <span class="mod-no">MODULE 01</span>
+                <h4 class="mod-name">Introduction</h4>
+                <span class="mod-count">4 simulations</span>
+              </div>
+              <div class="grid-2">
+                <article class="card row-card">
+                  <div class="row-top">
+                    <h5 class="row-title">Orbit Planning Basics</h5>
+                    <span class="status status-cleared num">Cleared 92/100</span>
+                  </div>
+                  <p class="row-blurb">Pick the right orbit for a small satellite mission and see how altitude changes coverage.</p>
+                  <p class="g-lesson" style="padding-top:0;border-top:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Lesson: Satellite orbits and coverage</p>
+                  <div class="row-foot">
+                    <div class="row-tags">
+                      <span class="meta-inline num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>120s</span>
+                      <span class="pts">+100 pts</span>
+                      <span class="meta-inline">3D</span>
+                    </div>
+                    <button class="btn btn-sm" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>Replay</button>
+                  </div>
+                </article>
+
+                <article class="card row-card">
+                  <div class="row-top">
+                    <h5 class="row-title">Mission Lifecycle Puzzle</h5>
+                    <span class="status status-unplayed">Unplayed</span>
+                  </div>
+                  <p class="row-blurb">Order the phases of a satellite mission from concept review to end-of-life deorbit.</p>
+                  <p class="g-lesson" style="padding-top:0;border-top:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Lesson: Mission phases and reviews</p>
+                  <div class="row-foot">
+                    <div class="row-tags">
+                      <span class="meta-inline num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>90s</span>
+                      <span class="pts">+80 pts</span>
+                    </div>
+                    <button class="btn btn-primary btn-sm" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>Launch</button>
+                  </div>
+                </article>
+              </div>
+            </div>
+
+            <div class="mod-section" style="margin-bottom:0">
+              <div class="mod-head">
+                <span class="mod-no">MODULE 02</span>
+                <h4 class="mod-name">CDHS</h4>
+                <span class="mod-count">7 simulations</span>
+              </div>
+              <div class="grid-2">
+                <article class="card row-card">
+                  <div class="row-top">
+                    <h5 class="row-title">Data Bus Fault Hunt</h5>
+                    <span class="status status-retry num">Best 60/100</span>
+                  </div>
+                  <p class="row-blurb">Trace a corrupted telemetry packet through the command and data handling chain.</p>
+                  <p class="g-lesson" style="padding-top:0;border-top:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Lesson: Command and data handling</p>
+                  <div class="row-foot">
+                    <div class="row-tags">
+                      <span class="meta-inline num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>180s</span>
+                      <span class="pts">+150 pts</span>
+                      <span class="meta-inline">3D</span>
+                    </div>
+                    <button class="btn btn-sm" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>Replay</button>
+                  </div>
+                </article>
+
+                <article class="card row-card">
+                  <div class="row-top">
+                    <h5 class="row-title">Memory Budget</h5>
+                    <span class="status status-unplayed">Unplayed</span>
+                  </div>
+                  <p class="row-blurb">Fit telemetry, science data, and software into the onboard storage budget.</p>
+                  <p class="g-lesson" style="padding-top:0;border-top:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Lesson: Onboard computers</p>
+                  <div class="row-foot">
+                    <div class="row-tags">
+                      <span class="meta-inline num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>120s</span>
+                      <span class="pts">+120 pts</span>
+                    </div>
+                    <button class="btn btn-primary btn-sm" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>Launch</button>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- OPTION C -->
+  <section class="option">
+    <div class="option-head"><span class="option-tag">C</span><h2 class="option-title">Dark banner + module-number cards</h2></div>
+    <p class="option-note">Most visual: a deep-purple banner holds the title, track toggle and live stats (matches the leaderboard standing banner), then underline module tabs and 2-column cards where the module number sits in a square block on the left — like the date blocks on upcoming programs. Status, time and points stay plain text.</p>
+    <div class="frame">
+      <div class="page">
+        <div class="c-banner">
+          <div class="c-left">
+            <div>
+              <h3 class="h1">Satellite Engineering Simulators</h3>
+              <p class="sub">Experience the role of a satellite engineer. Solve problems across all 8 subsystems.</p>
+            </div>
+            <div class="seg dark">
+              <button class="on" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>Explorer</button>
+              <button type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>Engineer</button>
+            </div>
+          </div>
+          <div class="c-stats">
+            <div class="c-stat"><span class="lbl">Mastery</span><strong class="accent num">38%</strong></div>
+            <div class="c-div"></div>
+            <div class="c-stat"><span class="lbl">Cleared</span><strong class="num">19 <small>/ 51</small></strong></div>
+            <div class="c-div"></div>
+            <div class="c-stat"><span class="lbl">Points</span><strong class="accent num">1,240</strong></div>
+            <div class="c-div"></div>
+            <div class="c-stat"><span class="lbl">3D sims</span><strong class="num">5 <small>/ 11</small></strong></div>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="underline-tabs">
+            <button class="u-tab on" type="button">All modules</button>
+            <button class="u-tab" type="button">1 Intro</button>
+            <button class="u-tab" type="button">2 CDHS</button>
+            <button class="u-tab" type="button">3 Power</button>
+            <button class="u-tab" type="button">4 ADCS</button>
+            <button class="u-tab" type="button">5 Comms</button>
+            <button class="u-tab" type="button">6 Structures</button>
+            <button class="u-tab" type="button">7 Thermal</button>
+            <button class="u-tab" type="button">8 Launch &amp; Ops</button>
+          </div>
+          <div class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input placeholder="Search missions..." />
+          </div>
+        </div>
+
+        <div class="count-line">Showing 51 of 51 simulations</div>
+
+        <div class="c-grid">
+          <article class="card c-card">
+            <div class="c-mod"><span class="lbl">Module</span><span class="n">01</span><span class="nm">Intro</span></div>
+            <div class="c-body">
+              <div class="c-top">
+                <h4 class="c-title">Orbit Planning Basics</h4>
+                <span class="status status-cleared num">Cleared 92/100</span>
+              </div>
+              <p class="c-blurb">Pick the right orbit for a small satellite mission and see how altitude changes coverage.</p>
+              <p class="c-lesson"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Lesson: Satellite orbits and coverage</p>
+              <div class="c-foot">
+                <div class="c-meta">
+                  <span class="meta-inline num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>120s</span>
+                  <span class="pts">+100 pts</span>
+                </div>
+                <button class="btn btn-sm" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>Replay</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card c-card">
+            <div class="c-mod"><span class="lbl">Module</span><span class="n">02</span><span class="nm">CDHS</span></div>
+            <div class="c-body">
+              <div class="c-top">
+                <h4 class="c-title">Data Bus Fault Hunt</h4>
+                <span class="status status-retry num">Best 60/100</span>
+              </div>
+              <p class="c-blurb">Trace a corrupted telemetry packet through the command and data handling chain.</p>
+              <p class="c-lesson"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Lesson: Command and data handling</p>
+              <div class="c-foot">
+                <div class="c-meta">
+                  <span class="meta-inline num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>180s</span>
+                  <span class="pts">+150 pts</span>
+                  <span class="meta-inline">3D</span>
+                </div>
+                <button class="btn btn-sm" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>Replay</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card c-card">
+            <div class="c-mod"><span class="lbl">Module</span><span class="n">03</span><span class="nm">Power</span></div>
+            <div class="c-body">
+              <div class="c-top">
+                <h4 class="c-title">Solar Array Sizing</h4>
+                <span class="status status-unplayed">Unplayed</span>
+              </div>
+              <p class="c-blurb">Balance eclipse time, panel area, and battery capacity so the satellite survives the night pass.</p>
+              <p class="c-lesson"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Lesson: Electrical power system</p>
+              <div class="c-foot">
+                <div class="c-meta">
+                  <span class="meta-inline num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>150s</span>
+                  <span class="pts">+150 pts</span>
+                  <span class="meta-inline">3D</span>
+                </div>
+                <button class="btn btn-primary btn-sm" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>Launch</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card c-card">
+            <div class="c-mod"><span class="lbl">Module</span><span class="n">04</span><span class="nm">ADCS</span></div>
+            <div class="c-body">
+              <div class="c-top">
+                <h4 class="c-title">Reaction Wheel Balance</h4>
+                <span class="status status-unplayed">Unplayed</span>
+              </div>
+              <p class="c-blurb">Tune momentum wheels to hold a stable nadir-pointing attitude during an imaging pass.</p>
+              <p class="c-lesson"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>Lesson: Attitude determination and control</p>
+              <div class="c-foot">
+                <div class="c-meta">
+                  <span class="meta-inline num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>160s</span>
+                  <span class="pts">+150 pts</span>
+                </div>
+                <button class="btn btn-primary btn-sm" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>Launch</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="legend">
+    <span><strong>No chips in all options:</strong> module = plain uppercase eyebrow or block, status = plain colored text, points = bold purple text, 3D = plain text label.</span>
+    <span><strong>Recommended:</strong> A for the closest, cleanest update; B if browsing all 51 by subsystem matters most; C if you want more personality.</span>
+  </div>
+</div>
+</body>
+</html>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate, Link } from "@tanstack/react-router";
 import { isAxiosError } from "axios";
-import { CheckCircle2, ChevronRight, Lock, Rocket, Sparkles, Users, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronRight, Lock, Rocket, Users, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -224,6 +224,7 @@ export default function MissionPage() {
       <div className="flex flex-col gap-3">
         <div className="w-fit flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide px-2.5 py-1 rounded-md bg-primary/10 text-primary">
           <Rocket className="size-3" /> Mission
+          {mission.variants[0]?.points ? ` · ${mission.variants[0].points} PTS` : ""}
         </div>
         <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">{mission.title}</h1>
         {mission.description && <p className="text-base leading-relaxed text-muted-foreground max-w-xl">{mission.description}</p>}
@@ -384,7 +385,6 @@ export default function MissionPage() {
                     }`}
                   >
                     {v.label}
-                    <span className="text-xs text-muted-foreground flex items-center gap-0.5"><Sparkles className="size-3" /> {v.points}</span>
                   </button>
                 ))}
               </div>

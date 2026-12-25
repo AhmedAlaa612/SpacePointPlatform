@@ -471,7 +471,7 @@ export default function LmsProgressGrid() {
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+            className={`cursor-pointer px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
               tab === t ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >

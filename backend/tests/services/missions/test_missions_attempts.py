@@ -344,10 +344,11 @@ async def test_start_attempt_increments_attempt_no_after_a_decision(db):
     assert second.attempt_no == 2
 
 
-# ── decide_attempt: points on pass, idempotent per (mission, variant) ──────
+# ── decide_attempt: flat 500 pts on pass, idempotent per mission (2026-12) ──
 
 @pytest.mark.asyncio
-async def test_decide_attempt_passed_awards_variant_points(db):
+async def test_decide_attempt_passed_awards_flat_mission_points(db):
+    from app.services.lms.points import MISSION_COMPLETION_POINTS
     author = await _user(db, roles=["operations"])
     mission, variants = await _mission_with_variants(db, author=author, points=(30,))
     student = await _user(db)
@@ -356,7 +357,7 @@ async def test_decide_attempt_passed_awards_variant_points(db):
     decided = await decide_attempt(db, attempt=attempt, passed=True, score=90)
     assert decided.status == "passed"
     assert decided.decided_at is not None
-    assert await _points_total(db, student.id) == 30
+    assert await _points_total(db, student.id) == MISSION_COMPLETION_POINTS
 
 
 @pytest.mark.asyncio
@@ -383,11 +384,13 @@ async def test_passing_the_same_variant_twice_does_not_double_award(db):
     second = await start_attempt(db, user_id=student.id, mission_id=mission.id, variant_id=variants[0].id)
     await decide_attempt(db, attempt=second, passed=True, score=95)
 
-    assert await _points_total(db, student.id) == 30  # not 60
+    from app.services.lms.points import MISSION_COMPLETION_POINTS
+    assert await _points_total(db, student.id) == MISSION_COMPLETION_POINTS  # not 2x
 
 
 @pytest.mark.asyncio
-async def test_passing_a_harder_variant_awards_again(db):
+async def test_passing_a_harder_variant_does_not_double_award(db):
+    from app.services.lms.points import MISSION_COMPLETION_POINTS
     author = await _user(db, roles=["operations"])
     mission, variants = await _mission_with_variants(db, author=author, points=(30, 60))
     student = await _user(db)
@@ -406,7 +409,7 @@ async def test_passing_a_harder_variant_awards_again(db):
     await db.flush()
     await decide_attempt(db, attempt=hard, passed=True, score=95)
 
-    assert await _points_total(db, student.id) == 90  # 30 + 60
+    assert await _points_total(db, student.id) == MISSION_COMPLETION_POINTS  # flat once per mission
 
 
 # ── submission verifier kind ────────────────────────────────────────────
@@ -428,10 +431,11 @@ async def test_submission_flow_end_to_end_reviewer_passes(db):
     reviewed = await review_submission_attempt(
         db, attempt=submitted, reviewer_id=reviewer.id, passed=True, score=88, review_comment="Great work"
     )
+    from app.services.lms.points import MISSION_COMPLETION_POINTS
     assert reviewed.status == "passed"
     assert reviewed.decided_by == reviewer.id
     assert reviewed.payload["review_comment"] == "Great work"
-    assert await _points_total(db, student.id) == 40
+    assert await _points_total(db, student.id) == MISSION_COMPLETION_POINTS
 
 
 @pytest.mark.asyncio
@@ -492,10 +496,11 @@ async def test_override_can_pass_a_still_in_progress_attempt(db):
     decided = await override_attempt_outcome(
         db, attempt=attempt, passed=True, reason="Data-entry bug blocked auto-grading", decided_by=ops.id,
     )
+    from app.services.lms.points import MISSION_COMPLETION_POINTS
     assert decided.status == "passed"
     assert decided.payload["override"]["reason"] == "Data-entry bug blocked auto-grading"
     assert decided.payload["override"]["previous_status"] == "in_progress"
-    assert await _points_total(db, student.id) == 50
+    assert await _points_total(db, student.id) == MISSION_COMPLETION_POINTS
 
 
 @pytest.mark.asyncio

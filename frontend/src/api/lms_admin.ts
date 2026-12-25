@@ -121,7 +121,6 @@ export interface LearningPathRosterRow {
 export interface StudentSummary {
   id: string;
   full_name: string;
-  nickname: string | null;
   email: string;
   invite_code: string | null;
   invite_label: string | null;
@@ -187,7 +186,6 @@ export interface StudentCertificate {
 export interface StudentProfile {
   id: string;
   full_name: string;
-  nickname: string | null;
   avatar: string | null;
   email: string;
   is_observer?: boolean;

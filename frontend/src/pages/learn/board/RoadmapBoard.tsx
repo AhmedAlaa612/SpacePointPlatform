@@ -239,21 +239,22 @@ export default function RoadmapBoard() {
         <div className="px-5 sm:px-8 lg:px-8 xl:px-14 py-6 sm:py-8 flex flex-col gap-6 sm:gap-8 max-w-[1180px] mx-auto w-full">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
             <div className="flex flex-col gap-1.5">
-              <h1 className="font-display text-[19px] sm:text-2xl font-extrabold tracking-tight leading-none">
-                {checklist.name}
-              </h1>
               {checklist.program_name && (
-                <p className="text-xs sm:text-sm font-medium text-muted-foreground">
+                <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">
                   {checklist.program_name}
                 </p>
               )}
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight text-foreground">
+                {checklist.name}
+              </h1>
               {checklist.team_name && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex w-fit items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-sm font-semibold text-primary">
-                    <Users className="size-4" /> Team {checklist.team_name}
-                  </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs sm:text-sm text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Users className="size-3.5 shrink-0" />
+                    Team <strong className="font-semibold text-foreground">{checklist.team_name}</strong>
+                  </span>
                   {checklist.team_code && (
-                    <span className="inline-flex w-fit items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs font-mono font-bold tracking-[0.15em] text-muted-foreground">
+                    <span className="font-mono text-xs font-bold tracking-[0.15em] text-foreground">
                       {checklist.team_code}
                     </span>
                   )}
@@ -266,21 +267,21 @@ export default function RoadmapBoard() {
                 <button
                   type="button"
                   onClick={() => setShowInvitationModal(true)}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 transition-all font-semibold text-xs sm:text-sm cursor-pointer shadow-sm w-fit self-start shrink-0 active:scale-95"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[10px] border border-sp-control bg-transparent hover:bg-sp-high text-sp-ink transition-colors font-semibold text-xs sm:text-sm cursor-pointer w-fit self-start shrink-0"
                   title="Download university invitation & excuse letter"
                 >
-                  <FileText className="size-4 text-primary" />
+                  <FileText className="size-4" />
                   <span>Download Invitation Letter</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => void navigate({ to: `/learn/checklists/${assignmentId}/hints` as never })}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 transition-all font-semibold text-xs sm:text-sm cursor-pointer shadow-sm w-fit self-start shrink-0 active:scale-95"
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[10px] border border-sp-control bg-transparent hover:bg-sp-high text-sp-ink transition-colors font-semibold text-xs sm:text-sm cursor-pointer w-fit self-start shrink-0"
                 title="Open interactive challenge hint station"
               >
-                <Lightbulb className="size-4 text-amber-500 animate-pulse" />
-                <span>Hint Station</span>
+                <Lightbulb className="size-4" />
+                <span>Hints</span>
               </button>
             </div>
           </div>
@@ -288,8 +289,8 @@ export default function RoadmapBoard() {
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center gap-4">
               <div className="flex items-baseline gap-1 shrink-0">
-                <span className="font-display text-2xl sm:text-3xl font-extrabold text-foreground">{doneCount}</span>
-                <span className="text-base sm:text-lg font-semibold text-muted-foreground">/{requiredItems.length}</span>
+                <span className="font-display text-2xl sm:text-3xl font-extrabold text-foreground tabular-nums">{doneCount}</span>
+                <span className="text-base sm:text-lg font-semibold text-muted-foreground tabular-nums">/{requiredItems.length}</span>
                 <span className="ml-1.5 whitespace-nowrap text-xs text-muted-foreground font-medium">required done</span>
               </div>
               <div className="h-px flex-1 bg-border relative">
@@ -298,17 +299,15 @@ export default function RoadmapBoard() {
             </div>
 
             {optionalItems.length > 0 && (
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <span className="text-foreground font-semibold">{doneCount}/{requiredItems.length}</span> required
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
+                <span className="font-medium">
+                  <span className="text-foreground font-semibold tabular-nums">{doneCount}/{requiredItems.length}</span> required
                 </span>
-                <span className="text-border" aria-hidden="true">&bull;</span>
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <span className="text-foreground font-semibold">{optionalDoneCount}/{optionalItems.length}</span> optional
+                <span className="font-medium">
+                  <span className="text-foreground font-semibold tabular-nums">{optionalDoneCount}/{optionalItems.length}</span> optional
                 </span>
-                <span className="text-border" aria-hidden="true">&bull;</span>
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <span className="text-foreground font-semibold">{totalDoneCount}/{items.length}</span> total
+                <span className="font-medium">
+                  <span className="text-foreground font-semibold tabular-nums">{totalDoneCount}/{items.length}</span> total
                 </span>
               </div>
             )}

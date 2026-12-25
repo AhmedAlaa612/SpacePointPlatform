@@ -581,12 +581,13 @@ export function resolveQuizImageUrl(url: string | null | undefined): string {
 }
 
 // Leaderboard (P2-4, linked into the frontend in Live Games Phase 2C 8-2 —
-// display_name is the student's nickname, never a real name).
+// display_name is the student's real full name).
 export interface LeaderboardEntry {
   rank: number;
   user_id: string;
   display_name: string;
   points: number;
+  mascot_id?: string | null;
 }
 
 export const getLeaderboardApi = (scope: "cohort" | "global", cohortId?: string) =>
@@ -1011,4 +1012,133 @@ export interface RedeemInviteResult {
 
 export const redeemInviteCodeApi = (code: string) =>
   api.post<RedeemInviteResult>("/lms/redeem-invite", { code }).then((r) => r.data);
+
+// ── Orbit daily mission, energy/fuel, lessons, spaced repetition & reminders ─
+export interface OrbitWeekDay {
+  date: string;
+  completed: boolean;
+  is_today: boolean;
+}
+
+export interface OrbitLessonProgress {
+  lesson_id: string;
+  track_id: string;
+  passed: boolean;
+  best_correct: number;
+  best_total: number;
+  attempts_count: number;
+}
+
+export interface OrbitReviewItem {
+  question_id: string;
+  box: number;
+  due_date: string;
+  lapses: number;
+}
+
+export interface OrbitReminderPref {
+  enabled: boolean;
+  reminder_minute: number;
+  timezone: string;
+  email: string | null;
+  last_reminded_date: string | null;
+}
+
+export interface OrbitState {
+  completed_today: boolean;
+  streak: number;
+  orbit_points: number;
+  milestone_earned: boolean;
+  week: OrbitWeekDay[];
+  today_date: string;
+  timezone: string;
+  resets_at: string;
+  fuel: number;
+  max_fuel: number;
+  refueled_today: boolean;
+  daily_mission_used_today: boolean;
+  completed_lessons: OrbitLessonProgress[];
+  due_reviews: OrbitReviewItem[];
+  reminder: OrbitReminderPref;
+}
+
+export interface OrbitDailyCompleteResult extends OrbitState {
+  passed: boolean;
+  already_used_today: boolean;
+  awarded_points: number;
+  daily_points_awarded: number;
+  weekly_bonus_awarded: number;
+  milestone_bonus_awarded: number;
+  fuel_refilled: number;
+}
+
+export interface OrbitLessonCompleteResult extends OrbitState {
+  passed: boolean;
+  awarded_points: number;
+  lesson_points_awarded: number;
+  weekly_bonus_awarded: number;
+  milestone_bonus_awarded: number;
+  day_completed_now: boolean;
+}
+
+export interface OrbitFuelSpendResult extends OrbitState {
+  spent: boolean;
+}
+
+export interface OrbitReviewOutcome {
+  question_id: string;
+  correct: boolean;
+  choice_index?: number | null;
+  duration_sec?: number | null;
+}
+
+export async function fetchOrbitCatalog(): Promise<{
+  units: unknown[];
+  tracks: unknown[];
+  hotspotDiagrams: Record<string, unknown>;
+}> {
+  const { data } = await api.get("/lms/orbit/catalog");
+  return data;
+}
+
+export async function fetchOrbitState(): Promise<OrbitState> {
+  const { data } = await api.get<OrbitState>("/lms/orbit/state");
+  return data;
+}
+
+export async function spendOrbitFuel(): Promise<OrbitFuelSpendResult> {
+  const { data } = await api.post<OrbitFuelSpendResult>("/lms/orbit/fuel/spend", {});
+  return data;
+}
+
+export async function completeOrbitLesson(
+  lessonId: string,
+  payload: { track_id: string; correct: number; total: number; reviews: OrbitReviewOutcome[] },
+): Promise<OrbitLessonCompleteResult> {
+  const { data } = await api.post<OrbitLessonCompleteResult>(`/lms/orbit/lessons/${encodeURIComponent(lessonId)}/complete`, payload);
+  return data;
+}
+
+export async function recordOrbitReviews(reviews: OrbitReviewOutcome[]): Promise<OrbitState> {
+  const { data } = await api.post<OrbitState>("/lms/orbit/reviews", { reviews });
+  return data;
+}
+
+export async function completeOrbitDailyMission(payload?: {
+  correct?: number;
+  total?: number;
+  reviews?: OrbitReviewOutcome[];
+}): Promise<OrbitDailyCompleteResult> {
+  const { data } = await api.post<OrbitDailyCompleteResult>("/lms/orbit/daily-mission/complete", payload ?? {});
+  return data;
+}
+
+export async function updateOrbitReminder(payload: {
+  enabled: boolean;
+  reminder_minute: number;
+  timezone: string;
+}): Promise<OrbitState> {
+  const { data } = await api.put<OrbitState>("/lms/orbit/reminder", payload);
+  return data;
+}
 

@@ -109,7 +109,6 @@ export interface StudentMissionProgress {
 export interface StudentCardStats {
   points_balance: number
   photo_url: string | null
-  nickname: string | null
   invitation_code_used: string | null
   school_name: string | null
   grade: string | null
@@ -185,15 +184,11 @@ export async function updateMeApi(
     org_type: string
     org_country: string
     org_city: string
+    mascot_id: string | null
   }>,
 ): Promise<User> {
   const { data: res } = await api.patch<User>("/auth/me", data)
   return res
-}
-
-export async function rerollNicknameApi(): Promise<User> {
-  const { data } = await api.post<User>("/auth/me/nickname/reroll")
-  return data
 }
 
 /** `kind` scopes the check to one code pool (2026-08-13) so a student

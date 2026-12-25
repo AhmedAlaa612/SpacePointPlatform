@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftRight, Bell, Briefcase, GraduationCap, HelpCircle, LogOut, Moon, Sun, User } from "lucide-react";
+import { ArrowLeftRight, Bell, Briefcase, GraduationCap, HelpCircle, LogOut, Menu, Moon, Sun } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { isStudentOnlyAccount, roleHomePath } from "@/lib/roleHome";
 import { ApplyAsInstructorModal } from "../components/ApplyAsInstructorModal";
 import { ApplyAsInternModal } from "../components/ApplyAsInternModal";
+import { MascotAvatar } from "@/components/MascotAvatar";
 
 /** Shared between LearnSidebar (desktop) and LearnMobileTabBar — split out
  * of the old LearnNav.tsx (2026-09, Roadmap board redesign: navbar → fixed
@@ -31,31 +32,32 @@ export function BackToPortalButton({ compact }: { compact?: boolean }) {
   const { currentUser, roles, activeOrgRole, setActiveRole } = useAuth();
 
   const targetRole =
-    currentUser?.role && currentUser.role !== "student"
+    currentUser?.role &&
+    currentUser.role !== "student" &&
+    currentUser.role !== "observer" &&
+    currentUser.role !== "applicant"
       ? currentUser.role
-      : roles.find((r) => r !== "student" && r !== "observer") ?? null;
+      : roles.find((r) => r !== "student" && r !== "observer" && r !== "applicant") ?? null;
 
   if (!targetRole) return null;
 
-  const isApplicant = targetRole === "applicant";
-
   return (
-    <Link
-      to={roleHomePath(targetRole, activeOrgRole)}
-      onClick={() => setActiveRole(targetRole)}
-      data-tour="learn-back-to-portal"
-      className={cn(
-        "flex items-center gap-1.5 rounded-xl px-3 h-9 text-sm text-muted-foreground border border-transparent transition-colors hover:bg-foreground/5 hover:text-foreground",
-        compact && "px-2.5",
-      )}
-    >
-      <ArrowLeftRight className="h-4 w-4 shrink-0" />
-      {!compact && (
-        <span className="hidden lg:inline">
-          {isApplicant ? "Application Status" : "Back to portal"}
-        </span>
-      )}
-    </Link>
+    <div className={cn(!compact && "border-t border-sp-control pt-2 dark:border-transparent")}>
+      <Link
+        to={roleHomePath(targetRole, activeOrgRole)}
+        onClick={() => setActiveRole(targetRole)}
+        data-tour="learn-back-to-portal"
+        title={compact ? "Back to portal" : undefined}
+        aria-label={compact ? "Back to portal" : undefined}
+        className={cn(
+          "flex h-10 items-center rounded-[10px] text-sm font-medium text-sp-muted transition-colors hover:bg-sp-high hover:text-sp-ink",
+          compact ? "w-10 justify-center px-0" : "w-full gap-2 px-3",
+        )}
+      >
+        <ArrowLeftRight className="h-4 w-4 shrink-0" />
+        {!compact && <span>Back to portal</span>}
+      </Link>
+    </div>
   );
 }
 
@@ -186,7 +188,7 @@ export function LearnNotificationsBell({
           setOpen((v) => !v);
           if (!wasOpen && unread > 0) markAll.mutate();
         }}
-        className="relative rounded-xl p-2.5 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground cursor-pointer"
+        className="relative rounded-[10px] px-2.5 py-2.5 text-sp-muted transition-colors hover:bg-sp-high hover:text-sp-ink cursor-pointer"
         aria-label="Notifications"
       >
         <Bell size={19} />
@@ -241,7 +243,37 @@ export function openInternshipApplicationModal(surface: "desktop" | "mobile") {
   );
 }
 
-export function LearnProfileMenu({ surface }: { surface: "desktop" | "mobile" }) {
+export function LearnMobileProfileLink() {
+  const { currentUser } = useAuth();
+  const initials = currentUser?.full_name
+    ? currentUser.full_name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()
+    : "?";
+
+  return (
+    <Link
+      to="/learn/profile"
+      aria-label="Open profile"
+      data-tour="learn-profile-trigger"
+      className="flex items-center rounded-[10px] px-2 py-1.5 transition-colors hover:bg-sp-high"
+    >
+      {currentUser?.mascot_id ? (
+        <MascotAvatar mascotId={currentUser.mascot_id} size={34} />
+      ) : (
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-sp-control bg-sp-high font-display text-xs font-bold text-sp-cta dark:text-sp-accent">
+          {initials}
+        </span>
+      )}
+    </Link>
+  );
+}
+
+export function LearnProfileMenu({
+  surface,
+  collapsed = false,
+}: {
+  surface: "desktop" | "mobile";
+  collapsed?: boolean;
+}) {
   const { currentUser, roles, setActiveRole, logout } = useAuth();
   const { startTour } = useTour();
   const navigate = useNavigate();
@@ -274,7 +306,10 @@ export function LearnProfileMenu({ surface }: { surface: "desktop" | "mobile" })
   const isApplicant = roles.includes("applicant");
   const canApplyAsStudent = isStudentOnlyAccount(roles);
   const staffTargetRole =
-    currentUser?.role && currentUser.role !== "student"
+    currentUser?.role &&
+    currentUser.role !== "student" &&
+    currentUser.role !== "observer" &&
+    currentUser.role !== "applicant"
       ? currentUser.role
       : roles.find((r) => r !== "student" && r !== "observer" && r !== "applicant") ?? null;
 
@@ -299,99 +334,149 @@ export function LearnProfileMenu({ surface }: { surface: "desktop" | "mobile" })
     void navigate({ to: "/learn/login" });
   };
 
+  const avatarNode = currentUser?.mascot_id ? (
+    <MascotAvatar mascotId={currentUser.mascot_id} size={34} />
+  ) : (
+    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-sp-control bg-sp-high font-display text-xs font-bold text-sp-cta dark:text-sp-accent">
+      {initials}
+    </span>
+  );
+
+  const menuContent = (
+    <DropdownMenuContent
+      side={surface === "mobile" ? "bottom" : "top"}
+      align={surface === "mobile" ? "end" : collapsed ? "start" : "end"}
+    >
+      {surface === "mobile" && currentUser && (
+        <>
+          <div className="px-2 py-1.5">
+            <p className="text-sm font-semibold text-foreground leading-tight">{currentUser.full_name}</p>
+            <p className="text-[11px] text-muted-foreground leading-tight">
+              {staffTargetRole ? "Staff" : "Explorer"}
+            </p>
+          </div>
+          <DropdownMenuSeparator />
+        </>
+      )}
+      {isApplicant && (
+        <DropdownMenuItem
+          onClick={() => {
+            setActiveRole("applicant");
+            void navigate({ to: "/instructors/status" });
+          }}
+        >
+          <ArrowLeftRight className="size-3.5" /> Go to instructor application
+        </DropdownMenuItem>
+      )}
+      {canApplyAsStudent && internEligibility?.eligible && (
+        <DropdownMenuItem
+          data-tour="learn-apply-intern-item"
+          onClick={() => {
+            submittedInternRef.current = false;
+            setMenuOpen(false);
+            setInternModalOpen(true);
+          }}
+        >
+          <Briefcase className="size-3.5" /> Apply for internship
+        </DropdownMenuItem>
+      )}
+      {canApplyAsStudent && !internEligibility?.eligible && internEligibility?.has_pending_request && (
+        <DropdownMenuItem disabled>
+          <Briefcase className="size-3.5" /> Internship pending review
+        </DropdownMenuItem>
+      )}
+      {canApplyAsStudent && !isApplicant && instructorEligibility?.eligible && (
+        <DropdownMenuItem onClick={() => setInstructorModalOpen(true)}>
+          <GraduationCap className="size-3.5" /> Apply as instructor
+        </DropdownMenuItem>
+      )}
+      {surface === "mobile" && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => toggleTheme()}>
+            <Moon className="size-3.5 dark:hidden" />
+            <Sun className="hidden size-3.5 dark:block" />
+            <span className="dark:hidden">Dark mode</span>
+            <span className="hidden dark:inline">Light mode</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            data-tour="learn-tutorial-btn"
+            onClick={() => {
+              setMenuOpen(false);
+              startTour();
+            }}
+          >
+            <HelpCircle className="size-3.5" /> Guided tutorial
+          </DropdownMenuItem>
+        </>
+      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => void handleLogout()} variant="destructive">
+        <LogOut className="size-3.5" /> Sign out
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  );
+
   return (
     <>
-      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-        <DropdownMenuTrigger asChild>
-          <button
+      {surface === "mobile" ? (
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Menu"
+              data-tour="learn-mobile-menu-trigger"
+              className="rounded-[10px] px-2.5 py-2.5 text-sp-muted transition-colors hover:bg-sp-high hover:text-sp-ink cursor-pointer"
+            >
+              <Menu size={19} />
+              <span className="sr-only">Menu</span>
+            </button>
+          </DropdownMenuTrigger>
+          {menuContent}
+        </DropdownMenu>
+      ) : (
+        <div
+          className={cn(
+            "flex w-full min-w-0 items-center gap-1",
+            collapsed && "flex-col items-center",
+          )}
+        >
+          <Link
+            to="/learn/profile"
+            aria-label={collapsed ? "Open profile" : undefined}
             data-tour="learn-profile-trigger"
             className={cn(
-              "flex items-center gap-2.5 rounded-[10px] p-1 hover:bg-foreground/5 transition-colors cursor-pointer",
-              surface === "desktop" && "w-full min-w-0 pr-2.5",
+              "flex items-center gap-2.5 rounded-[10px] transition-colors hover:bg-sp-high",
+              collapsed ? "h-10 w-10 justify-center px-0" : "min-w-0 flex-1 px-2 py-1.5",
             )}
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10 font-display text-xs font-bold text-primary">
-              {initials}
-            </span>
-            <span className="hidden min-w-0 flex-1 break-words lg:block text-left">
-              <span className="block text-sm font-medium text-foreground leading-tight">{currentUser?.full_name}</span>
-              <span className="block text-[11px] text-muted-foreground leading-tight">Explorer</span>
-            </span>
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side={surface === "mobile" ? "bottom" : "top"} align="end">
-          {surface === "mobile" && currentUser && (
-            <>
-              <div className="px-2 py-1.5">
-                <p className="text-sm font-semibold text-foreground leading-tight">{currentUser.full_name}</p>
-                <p className="text-[11px] text-muted-foreground leading-tight">
-                  {staffTargetRole ? "Staff" : "Explorer"}
-                </p>
-              </div>
-              <DropdownMenuSeparator />
-            </>
-          )}
-          <DropdownMenuItem onClick={() => void navigate({ to: "/learn/profile" })}>
-            <User className="size-3.5" /> Profile
-          </DropdownMenuItem>
-          {isApplicant && (
-            <DropdownMenuItem
-              onClick={() => {
-                setActiveRole("applicant");
-                void navigate({ to: "/instructors/status" });
-              }}
+            {avatarNode}
+            <span
+              className={cn(
+                "min-w-0 flex-1 break-words text-left",
+                collapsed ? "hidden" : "block",
+              )}
             >
-              <ArrowLeftRight className="size-3.5" /> Go to instructor application
-            </DropdownMenuItem>
-          )}
-          {canApplyAsStudent && internEligibility?.eligible && (
-            <DropdownMenuItem
-              data-tour="learn-apply-intern-item"
-              onClick={() => {
-                submittedInternRef.current = false;
-                setMenuOpen(false);
-                setInternModalOpen(true);
-              }}
-            >
-              <Briefcase className="size-3.5" /> Apply for internship
-            </DropdownMenuItem>
-          )}
-          {canApplyAsStudent && !internEligibility?.eligible && internEligibility?.has_pending_request && (
-            <DropdownMenuItem disabled>
-              <Briefcase className="size-3.5" /> Internship pending review
-            </DropdownMenuItem>
-          )}
-          {canApplyAsStudent && !isApplicant && instructorEligibility?.eligible && (
-            <DropdownMenuItem onClick={() => setInstructorModalOpen(true)}>
-              <GraduationCap className="size-3.5" /> Apply as instructor
-            </DropdownMenuItem>
-          )}
-          {surface === "mobile" && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => toggleTheme()}>
-                <Moon className="size-3.5 dark:hidden" />
-                <Sun className="hidden size-3.5 dark:block" />
-                <span className="dark:hidden">Dark mode</span>
-                <span className="hidden dark:inline">Light mode</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                data-tour="learn-tutorial-btn"
-                onClick={() => {
-                  setMenuOpen(false);
-                  startTour();
-                }}
+              <span className="block text-sm font-medium leading-tight text-sp-ink">{currentUser?.full_name}</span>
+              <span className="block text-[11px] leading-tight text-sp-muted">Explorer</span>
+            </span>
+          </Link>
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="Menu"
+                data-tour="learn-desktop-menu-trigger"
+                className="rounded-[10px] p-2 text-sp-muted transition-colors hover:bg-sp-high hover:text-sp-ink cursor-pointer"
               >
-                <HelpCircle className="size-3.5" /> Guided tutorial
-              </DropdownMenuItem>
-            </>
-          )}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => void handleLogout()} variant="destructive">
-            <LogOut className="size-3.5" /> Sign out
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+                <Menu size={18} />
+                <span className="sr-only">Menu</span>
+              </button>
+            </DropdownMenuTrigger>
+            {menuContent}
+          </DropdownMenu>
+        </div>
+      )}
 
       {canApplyAsStudent && !isApplicant && (
         <ApplyAsInstructorModal open={instructorModalOpen} onOpenChange={setInstructorModalOpen} />

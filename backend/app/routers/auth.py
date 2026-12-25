@@ -58,7 +58,6 @@ from app.services.documents.id_card import ensure_card_number
 from app.services.invitations import resolve_invite_code
 from app.services.lms.invite_grants import apply_invite_code_grants_to_new_user, redeem_invite_code
 from app.services.lms.ops_integration import send_set_password_email
-from app.services.nicknames import assign_nickname, reroll_nickname
 from app.services.notification import create_notification as notify
 from app.services.org_access import effective_org_roles, set_user_org_roles
 from app.services.spine.identity import (
@@ -212,8 +211,8 @@ async def _user_out(db: AsyncSession, user: User, profile: ApplicantProfile | No
         "invite_code": user.invite_code,
         "photo_url": await storage.resolve_url("profile_pictures", user.photo_path, user.photo_url),
         "linkedin_url": user.linkedin_url,
-        "nickname": user.nickname,
         "avatar": user.avatar,
+        "mascot_id": user.mascot_id,
         "invitation_code_used": user.invitation_code_used,
         "invitation_codes_used": invitation_codes_used,
         "created_at": user.created_at,
@@ -474,7 +473,6 @@ async def student_signup(data: StudentSignupRequest, request: Request, db: Async
     await db.flush()  # assign user.id
     if clean_answers or question_snapshots:
         await save_user_custom_answers(db, user.id, clean_answers, question_snapshots)
-    await assign_nickname(db, user)
     await ensure_card_number(db, user)
 
     if code:
@@ -668,22 +666,6 @@ async def me(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
-    profile = await _load_applicant_profile(db, current_user.id)
-    return await _user_out(db, current_user, profile)
-
-
-@router.post("/me/nickname/reroll", response_model=UserOut)
-async def reroll_my_nickname(
-    current_user: User = Depends(get_current_active_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Student self-service only (8-1/D2) — no staff override endpoint
-    exists. 429s if called again within 7 days of the last reroll."""
-    if "student" not in current_user.role_values:
-        raise HTTPException(status_code=400, detail="Only student accounts have a nickname")
-    await reroll_nickname(db, current_user)
-    await db.commit()
-    await db.refresh(current_user)
     profile = await _load_applicant_profile(db, current_user.id)
     return await _user_out(db, current_user, profile)
 
@@ -945,7 +927,6 @@ async def get_user_stats(
         result["student"] = {
             "points_balance": await student_points(db, uid),
             "photo_url": user.photo_url,
-            "nickname": user.nickname,
             "invitation_code_used": user.invitation_code_used,
             "school_name": organization.name_latin if organization else None,
             "grade": contact.grade if contact else None,
@@ -1004,6 +985,8 @@ async def update_me(
                 contact.country = current_user.country
     if data.linkedin_url is not None:
         current_user.linkedin_url = data.linkedin_url or None
+    if data.mascot_id is not None:
+        current_user.mascot_id = data.mascot_id.strip() or None
     if data.city_id is not None:
         current_user.city_id = data.city_id
         if current_user.contact_id:

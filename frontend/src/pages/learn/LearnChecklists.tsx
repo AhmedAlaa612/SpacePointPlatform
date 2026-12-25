@@ -66,9 +66,6 @@ export default function LearnChecklists() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">Programs</h1>
-          <p className="text-sm text-muted-foreground mt-1.5">
-            Every checklist your instructors and ops have assigned you — courses, mission runs, submissions, and manual steps, all in one place.
-          </p>
         </div>
         <Button
           variant="outline"

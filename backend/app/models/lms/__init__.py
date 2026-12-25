@@ -47,6 +47,17 @@ from app.models.lms.course_rating import CourseRating
 from app.models.lms.enrollment import Enrollment, ItemProgress
 from app.models.lms.invite_grant import InvitationCodeGrant, UserInvitationCode
 from app.models.lms.learning_path import LearningPath, LearningPathStep
+from app.models.lms.orbit import (
+    OrbitDailyCompletion,
+    OrbitDailyFuel,
+    OrbitLesson,
+    OrbitLessonCompletion,
+    OrbitQuestion,
+    OrbitQuestionAttempt,
+    OrbitReminderPref,
+    OrbitReviewItem,
+    OrbitTrack,
+)
 from app.models.lms.points import PointEvent
 from app.models.lms.program import (
     CohortLmsEditor, LmsProgram, LmsProgramAssignment, LmsProgramCohortOverride, LmsProgramItem, LmsProgramItemProgress,
@@ -79,6 +90,15 @@ __all__ = [
     "UserInvitationCode",
     "LearningPath",
     "LearningPathStep",
+    "OrbitDailyCompletion",
+    "OrbitDailyFuel",
+    "OrbitLesson",
+    "OrbitLessonCompletion",
+    "OrbitQuestion",
+    "OrbitQuestionAttempt",
+    "OrbitReminderPref",
+    "OrbitReviewItem",
+    "OrbitTrack",
     "PointEvent",
     "CohortLmsEditor",
     "LmsProgram",

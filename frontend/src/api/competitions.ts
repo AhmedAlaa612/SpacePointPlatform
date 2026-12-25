@@ -336,7 +336,6 @@ export interface CompetitionImportPreview {
 export interface CompetitionAssignableStudent {
   id: string
   full_name: string
-  nickname: string | null
   email: string
   invite_code: string | null
   invite_label: string | null

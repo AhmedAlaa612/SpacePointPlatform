@@ -6,15 +6,11 @@ and 8-8 (student flow) call these functions from their own routers and
 broadcast the results over the WS layer 8-5 built. This file's own job
 stops at "the database is correct and the ledger is correct."
 
-Points integration goes through `services.lms.points.award_points` —
-the same single choke point missions/quizzes already use (`source="game"`,
-reserved for this exact purpose since the points-ledger model was
-built). `idempotency_key` is `f"{run.id}:{run.restart_no}:{question.id}"`,
-not just the question id — a restart replays the same questions in the
-same run (D15, revised), so the replay must be able to earn points again
-after the first attempt's were reversed. Scoping the key by run *and*
-restart count is what makes that safe rather than silently no-op'ing
-against the already-used key from before the restart.
+Points integration (2026-12 rules): per-question points stay on
+`GameAnswer.points_awarded` for in-game ranking only and never enter the
+LMS ledger. When a run ends, the podium (1st/2nd/3rd) is awarded 500/300/
+100 via `services.lms.points.award_points` (`source="game"`). Keys are
+scoped by `run.id` + `restart_no` so a restart can reverse and re-award.
 """
 
 import uuid
@@ -29,7 +25,7 @@ from app.models.games.session_assignment import GameSessionAssignment, GameSessi
 from app.models.user import User
 from app.services.games.points import max_points_for
 from app.services.games.scoring import score_answer
-from app.services.lms.points import award_points, reverse_points
+from app.services.lms.points import LIVE_QUIZ_PODIUM_POINTS, award_points, reverse_points
 
 GAME_POINTS_SOURCE = "game"
 
@@ -69,16 +65,22 @@ async def get_or_create_open_run(db: AsyncSession, *, assignment: GameSessionAss
 
 
 async def join_run(db: AsyncSession, *, run: GameRun, user: User, avatar: str | None = None) -> GameParticipant:
+    display_name = ((user.full_name or "").strip() or "Student")[:64]
     existing = await db.scalar(
         select(GameParticipant).where(GameParticipant.run_id == run.id, GameParticipant.user_id == user.id)
     )
     if existing is not None:
+        # Keep legacy rows (created before nicknames were retired) showing
+        # the account's real name too.
+        if existing.nickname_snapshot != display_name:
+            existing.nickname_snapshot = display_name
+            await db.flush()
         return existing
     participant = GameParticipant(
         id=uuid.uuid4(), run_id=run.id, user_id=user.id,
         # Falls back to the account's own avatar so a student who set one
         # (or had one set for them) doesn't start every game faceless.
-        nickname_snapshot=user.nickname or user.full_name, avatar=avatar or user.avatar,
+        nickname_snapshot=display_name, avatar=avatar or user.avatar,
     )
     db.add(participant)
     await db.flush()
@@ -86,13 +88,12 @@ async def join_run(db: AsyncSession, *, run: GameRun, user: User, avatar: str | 
 
 
 async def update_participant_profile(
-    db: AsyncSession, *, participant: GameParticipant, nickname: str, avatar: str | None,
+    db: AsyncSession, *, participant: GameParticipant, avatar: str | None,
 ) -> GameParticipant:
-    """Lobby-only per-game nickname/avatar override (D18) — a separate,
-    uncapped mechanism from the profile-level nickname reroll (D2); callers
-    enforce the lobby-only window (`run.status == "lobby"`), not this
-    function, matching join_run's own "just write the row" scope."""
-    participant.nickname_snapshot = nickname
+    """Lobby-only avatar change for one game (D18). Display names are always
+    the participant's real name. Callers enforce the lobby-only window
+    (`run.status == "lobby"`), not this function, matching join_run's own
+    "just write the row" scope."""
     participant.avatar = avatar
     await db.flush()
     return participant
@@ -144,11 +145,15 @@ async def advance_run(db: AsyncSession, *, run: GameRun) -> GameRun:
     total = await count_questions(db, run.assignment_id)
     next_position = (run.current_question_position or 0) + 1
     if next_position > total:
+        was_ended = run.status == "ended"
         run.status = "ended"
         run.current_question_position = None
         run.ended_at = datetime.now(timezone.utc)
-    else:
-        run.current_question_position = next_position
+        await db.flush()
+        if not was_ended:
+            await award_podium_points(db, run=run)
+        return run
+    run.current_question_position = next_position
     await db.flush()
     return run
 
@@ -193,23 +198,91 @@ async def submit_answer(
     )
     db.add(answer)
     await db.flush()
-
-    if points > 0:
-        await award_points(
-            db, user_id=participant.user_id, source=GAME_POINTS_SOURCE, points=points,
-            idempotency_key=f"{run.id}:{run.restart_no}:{question.id}",
-            ref={"run_id": str(run.id), "question_id": str(question.id), "points_mode": question.points_mode},
-        )
+    # Per-question points remain on GameAnswer for in-game ranking only;
+    # the LMS ledger receives podium-only awards when the run ends.
     return answer
+
+
+def _podium_ranks(board: list[dict]) -> list[dict]:
+    """Standard competition ranking over the current leaderboard: only
+    positive scores place, tied scores share the higher rank."""
+    scored = [row for row in board if int(row.get("score") or 0) > 0]
+    out: list[dict] = []
+    for row in scored:
+        score = int(row["score"])
+        rank = 1 + sum(1 for other in scored if int(other["score"]) > score)
+        if rank in LIVE_QUIZ_PODIUM_POINTS:
+            out.append({**row, "rank": rank})
+    return out
+
+
+async def award_podium_points(db: AsyncSession, *, run: GameRun) -> int:
+    """Award 1st/2nd/3rd LMS points (500/300/100) for a finished run.
+    Idempotent per run + restart_no + rank + user. Returns minted count."""
+    board = await run_leaderboard(db, run.id)
+    if not board:
+        return 0
+    participant_ids = [row["participant_id"] for row in board]
+    users = dict((await db.execute(
+        select(GameParticipant.id, GameParticipant.user_id).where(GameParticipant.id.in_(participant_ids))
+    )).all())
+    minted = 0
+    for row in _podium_ranks(board):
+        user_id = users.get(row["participant_id"])
+        if user_id is None:
+            continue
+        rank = row["rank"]
+        event = await award_points(
+            db,
+            user_id=user_id,
+            source=GAME_POINTS_SOURCE,
+            points=LIVE_QUIZ_PODIUM_POINTS[rank],
+            idempotency_key=f"{run.id}:{int(run.restart_no or 0)}:podium:{rank}",
+            ref={
+                "run_id": str(run.id), "participant_id": str(row["participant_id"]),
+                "rank": rank, "score": row["score"], "restart_no": int(run.restart_no or 0),
+            },
+        )
+        if event is not None:
+            minted += 1
+    return minted
+
+
+async def reverse_podium_points(db: AsyncSession, *, run: GameRun) -> None:
+    """Reverse every podium award row this run's current attempt minted
+    before a restart, reading the ledger directly rather than recomputing
+    ranks so a later standings change can never leave an old award behind."""
+    from app.models.lms.points import PointEvent
+
+    prefix = f"{run.id}:{int(run.restart_no or 0)}:podium:"
+    events = (await db.execute(
+        select(PointEvent).where(
+            PointEvent.source == GAME_POINTS_SOURCE,
+            PointEvent.idempotency_key.like(f"{prefix}%"),
+            PointEvent.points > 0,
+        )
+    )).scalars().all()
+    for event in events:
+        await reverse_points(
+            db,
+            user_id=event.user_id,
+            source=GAME_POINTS_SOURCE,
+            points=int(event.points),
+            idempotency_key=f"{event.idempotency_key}:reversal",
+            ref={"run_id": str(run.id), "original_key": event.idempotency_key, "restart_no": int(run.restart_no or 0)},
+        )
 
 
 async def end_run(db: AsyncSession, *, run: GameRun) -> GameRun:
     """Instructor's explicit End button (D19) — distinct from `advance_run`'s
     natural transition once the last question is passed."""
+    was_ended = run.status == "ended"
     run.status = "ended"
     run.current_question_position = None
     run.ended_at = datetime.now(timezone.utc)
     await db.flush()
+    if not was_ended:
+        await award_podium_points(db, run=run)
     return run
 
 
@@ -246,20 +319,20 @@ async def close_open_runs_for_session(db: AsyncSession, *, session_id: uuid.UUID
         run.ended_at = now
     if runs:
         await db.flush()
+        for run in runs:
+            await award_podium_points(db, run=run)
     return [run.id for run in runs]
 
 
 async def _reverse_answers(
     db: AsyncSession, *, run_id: uuid.UUID, restart_no: int, answers: list[GameAnswer],
 ) -> None:
+    """Mark answers from the aborted attempt as reversed so they no longer
+    count toward the in-game leaderboard. Per-answer points never entered the
+    LMS ledger under the 2026-12 rules, so no ledger reversal is written here
+    — podium points are reversed separately by `reverse_podium_points`."""
     now = datetime.now(timezone.utc)
     for answer in answers:
-        participant = await db.get(GameParticipant, answer.participant_id)
-        await reverse_points(
-            db, user_id=participant.user_id, source=GAME_POINTS_SOURCE, points=answer.points_awarded,
-            idempotency_key=f"{run_id}:{restart_no}:{answer.question_id}:reversal",
-            ref={"run_id": str(run_id), "question_id": str(answer.question_id) if answer.question_id else None},
-        )
         answer.reversed_at = now
     await db.flush()
 
@@ -332,6 +405,8 @@ async def restart_run(db: AsyncSession, *, run: GameRun, actor_id: uuid.UUID) ->
     posture as everywhere else in this codebase — and `restart_no` advances
     so the replay's ledger keys don't collide with the reversed ones.
     """
+    if run.status == "ended":
+        await reverse_podium_points(db, run=run)
     await reverse_run_points(db, run=run)
     run.restart_no = int(run.restart_no or 0) + 1
     run.status = "lobby"
@@ -343,23 +418,24 @@ async def restart_run(db: AsyncSession, *, run: GameRun, actor_id: uuid.UUID) ->
 
 
 async def run_leaderboard(db: AsyncSession, run_id: uuid.UUID) -> list[dict]:
-    """Nickname + avatar + score only — never the real name (D9); the
-    real-name mapping is a separate staff-only lookup 8-7 builds. Scored
-    off `SUM(points_awarded) WHERE reversed_at IS NULL` — never a cached
-    total, so 8-9's reversal shows up here with nothing else to update."""
+    """Real name + avatar + score. The JSON key stays `nickname` for client
+    compatibility. Scored off `SUM(points_awarded) WHERE reversed_at IS NULL`
+    — never a cached total, so 8-9's reversal shows up here with nothing else
+    to update."""
     score_col = func.coalesce(
         func.sum(GameAnswer.points_awarded).filter(GameAnswer.reversed_at.is_(None)), 0
     ).label("score")
     stmt = (
-        select(GameParticipant.id, GameParticipant.nickname_snapshot, GameParticipant.avatar, score_col)
+        select(User.full_name, GameParticipant.id, GameParticipant.avatar, score_col)
+        .join(User, User.id == GameParticipant.user_id)
         .outerjoin(GameAnswer, GameAnswer.participant_id == GameParticipant.id)
         .where(GameParticipant.run_id == run_id)
-        .group_by(GameParticipant.id)
+        .group_by(GameParticipant.id, User.id, User.full_name, GameParticipant.avatar)
         .order_by(score_col.desc())
     )
     rows = (await db.execute(stmt)).all()
     return [
-        {"participant_id": r.id, "nickname": r.nickname_snapshot, "avatar": r.avatar, "score": int(r.score)}
+        {"participant_id": r.id, "nickname": r.full_name, "avatar": r.avatar, "score": int(r.score)}
         for r in rows
     ]
 
@@ -397,12 +473,21 @@ async def participant_streak(db: AsyncSession, *, participant_id: uuid.UUID) -> 
 
 
 async def run_roster(db: AsyncSession, *, run: GameRun) -> list[dict]:
-    """Instructor's live roster grid — nickname/avatar plus whether each
+    """Instructor's live roster grid — real name/avatar plus whether each
     participant has answered the currently-live question yet (2a's
-    answered-count ring/grid)."""
+    answered-count ring/grid). The JSON key stays `nickname` for client
+    compatibility."""
     participants = (
         await db.execute(select(GameParticipant).where(GameParticipant.run_id == run.id).order_by(GameParticipant.joined_at))
     ).scalars().all()
+    names = {
+        u.id: u.full_name
+        for u in (
+            await db.execute(
+                select(User).where(User.id.in_([p.user_id for p in participants]))
+            )
+        ).scalars().all()
+    } if participants else {}
     answered_ids: set[uuid.UUID] = set()
     question = await get_current_question(db, run)
     if question is not None and participants:
@@ -416,7 +501,9 @@ async def run_roster(db: AsyncSession, *, run: GameRun) -> list[dict]:
         ).scalars().all())
     return [
         {
-            "participant_id": p.id, "nickname": p.nickname_snapshot, "avatar": p.avatar,
+            "participant_id": p.id,
+            "nickname": names.get(p.user_id) or p.nickname_snapshot,
+            "avatar": p.avatar,
             "has_answered_current": p.id in answered_ids,
         }
         for p in participants

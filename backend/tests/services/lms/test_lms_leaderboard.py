@@ -55,20 +55,16 @@ async def _register(db, *, contact: Contact, cohort: Cohort) -> Registration:
     return reg
 
 
-# ── _display_name: nickname-first, name-fallback for staff (8-2) ───────────
+# ── _display_name: full real name (nicknames retired 2026-12) ───────────────
 
 @pytest.mark.parametrize("full_name,expected", [
-    ("Ahmed Al Ali", "Ahmed A."),
+    ("Ahmed Al Ali", "Ahmed Al Ali"),
     ("Cher", "Cher"),
-    ("  Noor   Hassan  ", "Noor H."),
+    ("  Noor   Hassan  ", "Noor   Hassan"),
     ("", "Student"),
 ])
-def test_display_name_falls_back_to_first_name_and_last_initial_with_no_nickname(full_name, expected):
-    assert _display_name(nickname=None, full_name=full_name) == expected
-
-
-def test_display_name_prefers_the_nickname_when_present():
-    assert _display_name(nickname="NebulaFalcon482", full_name="Ahmed Al Ali") == "NebulaFalcon482"
+def test_display_name_returns_full_real_name(full_name, expected):
+    assert _display_name(full_name) == expected
 
 
 # ── leaderboard: global ──────────────────────────────────────────────────────
@@ -121,26 +117,25 @@ async def test_leaderboard_excludes_users_with_no_points(db):
 
 
 @pytest.mark.asyncio
-async def test_leaderboard_display_name_is_never_the_full_legal_name(db):
+async def test_leaderboard_display_name_shows_full_real_name(db):
     student = await _user(db, full_name="Ahmed Al Ali")
     await award_points(db, user_id=student.id, source="quiz", points=10, idempotency_key="a")
     await db.commit()
 
     rows = await leaderboard(db)
-    assert rows[0]["display_name"] == "Ahmed A."
-    assert rows[0]["display_name"] != "Ahmed Al Ali"
+    assert rows[0]["display_name"] == "Ahmed Al Ali"
 
 
 @pytest.mark.asyncio
-async def test_leaderboard_shows_the_nickname_once_the_student_has_one(db):
+async def test_leaderboard_ignores_legacy_nickname_column(db):
     student = await _user(db, full_name="Ahmed Al Ali")
     await assign_nickname(db, student)
     await award_points(db, user_id=student.id, source="quiz", points=10, idempotency_key="a")
     await db.commit()
 
     rows = await leaderboard(db)
-    assert rows[0]["display_name"] == student.nickname
-    assert rows[0]["display_name"] != "Ahmed A."
+    assert rows[0]["display_name"] == "Ahmed Al Ali"
+    assert rows[0]["display_name"] != student.nickname
 
 
 # ── leaderboard: cohort scope ───────────────────────────────────────────────

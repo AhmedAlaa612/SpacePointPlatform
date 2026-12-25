@@ -10,9 +10,8 @@ touching these rows. Status is `lobby` (joinable, not started) →
 `live` (`current_question_position` tracks which question is up) →
 `ended`.
 
-`GameParticipant` snapshots the student's nickname at join time —
-nicknames can be rerolled (D2) independently of any run in progress, so
-a run's own roster/leaderboard should never silently relabel mid-game.
+`GameParticipant.nickname_snapshot` is a legacy column name; it stores the
+student's real full name at join time (nicknames retired).
 
 `GameAnswer` is one row per (participant, question) — `question_id` is
 `SET NULL`, not `RESTRICT`, because D13 allows deleting an

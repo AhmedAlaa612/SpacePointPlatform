@@ -127,10 +127,10 @@ async def update_user(db: AsyncSession, user_id: UUID, user_in: UserUpdate | Use
 
     if update_data.get("email"):
         update_data["email"] = normalize_user_email(update_data["email"])
-        # Same 409-instead-of-500 discipline as the nickname check below:
-        # an admin retyping an address another account holds must get a
-        # correctable error, not a UniqueViolation. Case-insensitive so a
-        # legacy mixed-case row can't be collided into either.
+        # 409-instead-of-500 discipline: an admin retyping an address
+        # another account holds must get a correctable error, not a
+        # UniqueViolation. Case-insensitive so a legacy mixed-case row
+        # can't be collided into either.
         clash = (await db.execute(
             select(User).where(user_email_matches(update_data["email"]), User.id != user_id)
         )).scalars().first()
@@ -146,18 +146,6 @@ async def update_user(db: AsyncSession, user_id: UUID, user_in: UserUpdate | Use
 
     if "password" in update_data:
         update_data["password_hash"] = get_password_hash(update_data.pop("password"))
-
-    # `users.nickname` is UNIQUE, so an admin retyping a name already in use
-    # would otherwise surface as a 500 from the database rather than as the
-    # correctable mistake it is.
-    if update_data.get("nickname"):
-        nickname = update_data["nickname"].strip()
-        clash = (await db.execute(
-            select(User).where(User.nickname == nickname, User.id != user_id)
-        )).scalars().first()
-        if clash is not None:
-            raise HTTPException(409, detail=f"The nickname \"{nickname}\" is already taken")
-        update_data["nickname"] = nickname
 
     if update_data.get("avatar"):
         from app.services.games.avatars import AVATAR_PRESETS

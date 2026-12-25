@@ -25,6 +25,7 @@ import { TeamAnalysisCard } from "@/pages/admin/components/CompetitionAnalysis"
 import { DesignRunDetail } from "@/pages/lms-authoring/components/DesignRunDetail"
 import { ItemPicker } from "@/pages/lms-authoring/components/ItemPicker"
 import { AssignmentItemRow } from "@/pages/lms-authoring/components/LmsProgressAndMissions"
+import { getOrbitStudentDetailApi } from "@/api/lms_progress_grid"
 
 /** Student manage page (2026-08-12, operations revamp 2026-10) — account,
  * programs & cohorts (with live checklist, team, enroll/unenroll), learner
@@ -56,10 +57,12 @@ export default function LmsStudentDetail() {
     from?: string
   }
   const queryClient = useQueryClient()
-  const { currentUser, activeOrgRole } = useAuth()
+  const { currentUser, activeRole, activeOrgRole } = useAuth()
   const toast = useToast()
-  const isOrgRole = currentUser?.role === "organization"
-  const isStaff = currentUser?.role !== "instructor" && !(isOrgRole && activeOrgRole === "instructor")
+  const effectiveRole = activeRole ?? currentUser?.role ?? ""
+  const isOrgRole = effectiveRole === "organization"
+  const isOrbitStaff = !isOrgRole && ["admin", "operations", "facilitator", "lms_author"].includes(effectiveRole)
+  const isStaff = effectiveRole !== "instructor" && !(isOrgRole && activeOrgRole === "instructor")
   const [courseId, setCourseId] = useState("")
   const [assignType, setAssignType] = useState<"course" | "path">("course")
   const [pathId, setPathId] = useState("")
@@ -95,6 +98,10 @@ export default function LmsStudentDetail() {
   const { data: quizBreakdown, isLoading: quizBreakdownLoading } = useQuery({
     queryKey: ["lms-admin-student-quiz-breakdown", userId],
     queryFn: () => (isStaff ? getStudentQuizBreakdownApi(userId) : getStudentQuizBreakdownInstructorApi(userId)),
+  })
+  const { data: orbitDetail, isLoading: orbitDetailLoading } = useQuery({
+    queryKey: ["lms-admin-student-orbit-detail", userId, isOrbitStaff, isOrgRole],
+    queryFn: () => getOrbitStudentDetailApi(isOrbitStaff ? "admin" : "instructor", userId),
   })
   const { data: teams = [], isLoading: teamsLoading } = useQuery({
     queryKey: ["lms-admin-student-teams", userId],
@@ -246,7 +253,7 @@ export default function LmsStudentDetail() {
         }}
         className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors w-fit cursor-pointer"
       >
-        <ArrowLeft size={14} /> {search.from?.includes("/cohorts/") ? "Cohort" : search.from?.includes("curriculum") ? "Programs" : isStaff ? (profile.is_observer ? "Observers" : "Students") : "Programs"}
+        <ArrowLeft size={14} /> {search.from?.includes("/orbit") ? "Orbit" : search.from?.includes("/cohorts/") ? "Cohort" : search.from?.includes("curriculum") ? "Programs" : isStaff ? (profile.is_observer ? "Observers" : "Students") : "Programs"}
       </button>
 
       <PageHeader
@@ -258,9 +265,6 @@ export default function LmsStudentDetail() {
               <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-violet-500/15 text-violet-500 border border-violet-500/30">
                 Observer
               </span>
-            )}
-            {profile.nickname && (
-              <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-primary/10 text-primary">{profile.nickname}</span>
             )}
           </div>
         }
@@ -606,6 +610,109 @@ export default function LmsStudentDetail() {
                 </div>
               )
             })}
+          </div>
+        )}
+      </div>
+
+      {/* ORBIT ACTIVITY & PERFORMANCE */}
+      <div className="flex flex-col gap-4 p-4 bg-card border border-border rounded-[10px]">
+        <h3 className="text-sm font-medium text-foreground">Orbit progress</h3>
+
+        {orbitDetailLoading ? (
+          <Spinner />
+        ) : !orbitDetail ? (
+          <EmptyState title="Orbit metrics unavailable" />
+        ) : (
+          <div className="flex flex-col gap-4 tabular-nums">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="rounded-[10px] border border-border bg-background p-3">
+                <div className="text-xs text-muted-foreground">Orbit Points</div>
+                <div className="mt-1 font-display text-lg font-extrabold text-primary">{orbitDetail.orbit_points.toLocaleString()}</div>
+              </div>
+              <div className="rounded-[10px] border border-border bg-background p-3">
+                <div className="text-xs text-muted-foreground">Streak</div>
+                <div className="mt-1 font-display text-lg font-extrabold text-foreground">{orbitDetail.streak}d</div>
+              </div>
+              <div className="rounded-[10px] border border-border bg-background p-3">
+                <div className="text-xs text-muted-foreground">Energy</div>
+                <div className={`mt-1 font-display text-lg font-extrabold ${orbitDetail.fuel === 0 ? "text-rose-500" : "text-foreground"}`}>
+                  {orbitDetail.fuel}/{orbitDetail.max_fuel}
+                </div>
+              </div>
+              <div className="rounded-[10px] border border-border bg-background p-3">
+                <div className="text-xs text-muted-foreground">Lessons Passed</div>
+                <div className="mt-1 font-display text-lg font-extrabold text-foreground">{orbitDetail.lessons_passed}</div>
+              </div>
+              <div className="rounded-[10px] border border-border bg-background p-3">
+                <div className="text-xs text-muted-foreground">Accuracy</div>
+                <div className="mt-1 font-display text-lg font-extrabold text-foreground">
+                  {orbitDetail.accuracy_pct != null ? `${orbitDetail.accuracy_pct}%` : "—"}
+                </div>
+              </div>
+            </div>
+
+            {orbitDetail.lessons.length > 0 ? (
+              <div className="overflow-x-auto rounded-[10px] border border-border bg-background">
+                <table className="w-full text-xs tabular-nums">
+                  <thead>
+                    <tr className="border-b border-border bg-sp-high text-left text-muted-foreground">
+                      <th className="px-3 py-2 font-semibold">Lesson</th>
+                      <th className="px-3 py-2 font-semibold">Track</th>
+                      <th className="px-3 py-2 font-semibold">Status</th>
+                      <th className="px-3 py-2 font-semibold">Best Score</th>
+                      <th className="px-3 py-2 font-semibold">Attempts</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orbitDetail.lessons.slice(0, 15).map((ls) => (
+                      <tr key={ls.lesson_id} className="border-b border-border/60 last:border-0">
+                        <td className="px-3 py-2 font-semibold text-foreground">{ls.lesson_title}</td>
+                        <td className="px-3 py-2 text-muted-foreground">{ls.track_title}</td>
+                        <td className="px-3 py-2">
+                          <span className={`inline-flex rounded-[10px] px-2 py-0.5 font-semibold ${ls.passed ? "bg-green-500/15 text-green-600" : "bg-sp-high text-muted-foreground"}`}>
+                            {ls.passed ? "Passed" : "In progress"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2">{ls.best_correct}/{ls.best_total}</td>
+                        <td className="px-3 py-2">{ls.attempts_count}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <EmptyState title="No Orbit lessons attempted yet" />
+            )}
+
+            {orbitDetail.due_reviews.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Review Queue ({orbitDetail.due_reviews.length})
+                </h4>
+                <div className="overflow-x-auto rounded-[10px] border border-border bg-background">
+                  <table className="w-full text-xs tabular-nums">
+                    <thead>
+                      <tr className="border-b border-border bg-sp-high text-left text-muted-foreground">
+                        <th className="px-3 py-2 font-semibold">Question</th>
+                        <th className="px-3 py-2 font-semibold">Lesson</th>
+                        <th className="px-3 py-2 font-semibold">Lapses</th>
+                        <th className="px-3 py-2 font-semibold">Due</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {orbitDetail.due_reviews.slice(0, 10).map((rev) => (
+                        <tr key={rev.question_id} className="border-b border-border/60 last:border-0">
+                          <td className="px-3 py-2 text-foreground">{rev.prompt}</td>
+                          <td className="px-3 py-2 text-muted-foreground">{rev.lesson_title}</td>
+                          <td className="px-3 py-2 font-semibold text-rose-500">{rev.lapses}</td>
+                          <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">{rev.due_date}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

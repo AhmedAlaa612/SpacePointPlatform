@@ -13,6 +13,8 @@ from app.routers.lms.checkout import router as checkout_router
 from app.routers.lms.cohort_quiz_admin import router as cohort_quiz_admin_router
 from app.routers.lms.hints import router as hints_router
 from app.routers.lms.instructor import router as instructor_router
+from app.routers.lms.orbit import router as orbit_router
+from app.routers.lms.orbit_admin import admin_orbit_router, instructor_orbit_router
 from app.routers.lms.public import router as public_router
 from app.routers.lms.student import router as student_router
 from app.routers.lms.support import router as support_router
@@ -27,6 +29,9 @@ router.include_router(admin_hints_router)
 router.include_router(cohort_quiz_admin_router)
 router.include_router(instructor_router)
 router.include_router(arcade_router)
+router.include_router(orbit_router)
+router.include_router(admin_orbit_router)
+router.include_router(instructor_orbit_router)
 router.include_router(books_router)
 router.include_router(video_router)
 router.include_router(checkout_router)
