@@ -32,7 +32,9 @@ export function CompletionCelebration({
 }) {
   const navigate = useNavigate();
   const { currentUser } = useAuth();
-  const mascotSheets = getMascotSheets(currentUser?.mascot_id, "full");
+  const mascotSheets = currentUser?.mascot_id
+    ? getMascotSheets(currentUser.mascot_id, "full")
+    : null;
   const [existingRating] = useCourseRating(courseId);
   const [ratingSubmitted, setRatingSubmitted] = useState(false);
   const isRatingSubmitted = !courseId || ratingSubmitted || existingRating !== null;
@@ -41,11 +43,13 @@ export function CompletionCelebration({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[420px] max-h-[92vh] overflow-y-auto">
         <div className="flex flex-col items-center gap-4 py-3 text-center">
-          <Mascot
-            directions={mascotSheets.directions}
-            reactions={mascotSheets.reactions}
-            size={112}
-          />
+          {mascotSheets && (
+            <Mascot
+              directions={mascotSheets.directions}
+              reactions={mascotSheets.reactions}
+              size={112}
+            />
+          )}
           <div className="flex flex-col gap-1">
             <DialogTitle className="font-['Outfit'] text-2xl font-bold text-foreground">{title}</DialogTitle>
             <DialogDescription className="text-sm text-muted-foreground">{subtitle}</DialogDescription>

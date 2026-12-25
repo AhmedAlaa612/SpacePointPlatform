@@ -26,7 +26,9 @@ export function OrbitQuestionCard({
   onNext?: () => void;
 }) {
   const { currentUser } = useAuth();
-  const mascotSheets = getMascotSheets(currentUser?.mascot_id, "bust");
+  const mascotSheets = currentUser?.mascot_id
+    ? getMascotSheets(currentUser.mascot_id, "bust")
+    : null;
 
   const [checked, setChecked] = useState<boolean | null>(null);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);

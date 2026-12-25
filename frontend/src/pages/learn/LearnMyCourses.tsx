@@ -130,7 +130,9 @@ export default function LearnMyCourses() {
   };
 
   const isLoading = coursesLoading || programsLoading;
-  const mascotSheets = getMascotSheets(currentUser?.mascot_id, "bust");
+  const mascotSheets = currentUser?.mascot_id
+    ? getMascotSheets(currentUser.mascot_id, "bust")
+    : null;
   const resumePct = primaryResume?.mandatory_total
     ? Math.round((100 * primaryResume.mandatory_completed) / primaryResume.mandatory_total)
     : 0;
@@ -140,12 +142,14 @@ export default function LearnMyCourses() {
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="flex items-center gap-4">
-          <Mascot
-            directions={mascotSheets.directions}
-            reactions={mascotSheets.reactions}
-            size={84}
-            className="hidden sm:inline-block shrink-0"
-          />
+          {mascotSheets && (
+            <Mascot
+              directions={mascotSheets.directions}
+              reactions={mascotSheets.reactions}
+              size={84}
+              className="hidden sm:inline-block shrink-0"
+            />
+          )}
           <h1 className="font-display text-3xl sm:text-4xl lg:text-[44px] font-extrabold tracking-tight text-foreground">
             Keep moving, {firstName}.
           </h1>
