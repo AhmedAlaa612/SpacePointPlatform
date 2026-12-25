@@ -784,27 +784,29 @@ export default function LearnOrbit() {
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--orbit-card-high)] px-3.5 py-2.5 text-xs">
-                  <div className="flex flex-col">
-                    <span className="font-semibold text-[var(--orbit-ink)]">Reminder time</span>
-                    <span className="text-[11px] text-[var(--orbit-muted)]">Your timezone ({userTimezone})</span>
+                {reminderEnabled && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--orbit-card-high)] px-3.5 py-2.5 text-xs">
+                    <div className="flex flex-col">
+                      <span className="font-semibold text-[var(--orbit-ink)]">Reminder time</span>
+                      <span className="text-[11px] text-[var(--orbit-muted)]">Your timezone ({userTimezone})</span>
+                    </div>
+                    <input
+                      type="time"
+                      disabled={isObserver}
+                      value={remTime}
+                      onChange={(e) => {
+                        const nextTime = e.target.value;
+                        setRemTime(nextTime);
+                        updateReminderMut.mutate({
+                          enabled: reminderEnabled,
+                          reminder_minute: inputToMinute(nextTime),
+                          timezone: userTimezone,
+                        });
+                      }}
+                      className="orbit-input h-9 px-3 font-mono text-xs"
+                    />
                   </div>
-                  <input
-                    type="time"
-                    disabled={isObserver}
-                    value={remTime}
-                    onChange={(e) => {
-                      const nextTime = e.target.value;
-                      setRemTime(nextTime);
-                      updateReminderMut.mutate({
-                        enabled: reminderEnabled,
-                        reminder_minute: inputToMinute(nextTime),
-                        timezone: userTimezone,
-                      });
-                    }}
-                    className="orbit-input h-9 px-3 font-mono text-xs"
-                  />
-                </div>
+                )}
               </div>
 
               {/* Daily Mission Quick Launch */}
@@ -819,16 +821,7 @@ export default function LearnOrbit() {
                 className="order-4 flex cursor-pointer items-center gap-3 rounded-[2rem] bg-[var(--orbit-card)] p-4 text-left transition-colors hover:bg-[var(--orbit-card-high)] md:order-none"
               >
                 <Target className="size-5 shrink-0 text-[var(--orbit-secondary)]" />
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="font-display text-sm font-bold text-[var(--orbit-ink)]">Daily Mission</span>
-                  <span className="text-xs leading-5 text-[var(--orbit-muted)]">
-                    {dailyMissionUsedToday
-                      ? "Used today — refills tomorrow"
-                      : dueReviews.length > 0
-                        ? `${Math.min(dueReviews.length, 5)} review Qs · score 60%+ for +10 pts, streak & +2 energy`
-                        : "Score 60%+ for +10 pts, streak & +2 energy once daily"}
-                  </span>
-                </span>
+                <span className="font-display text-sm font-bold text-[var(--orbit-ink)]">Daily Mission</span>
               </button>
             </aside>
 
