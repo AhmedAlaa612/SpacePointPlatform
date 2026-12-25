@@ -31,11 +31,12 @@ MISSION_COMPLETION_POINTS = 500
 PROGRAM_ITEM_POINTS = 50
 BOOK_EXERCISE_POINTS = 15
 
-# Orbit: +10 per unique passed track lesson (>= 60%), +100 every 7 consecutive days
-# (at least 1 lesson passed/day), and a one-time +1000 at a 30-day streak.
-# Daily Mission is energy refill only (+2 once/day at >= 60%, 0 LMS points).
+# Orbit: +10 per unique passed track lesson (>= 60%), +10 per passed Daily Mission
+# (once per Asia/Dubai day at >= 60%, plus +2 energy refill capped at 5),
+# +100 every 7 consecutive days (lesson or Daily Mission passed), and a
+# one-time +1000 at a 30-day streak. Wrong answers never consume points.
 ORBIT_LESSON_POINTS = 10
-ORBIT_DAILY_POINTS = 0
+ORBIT_DAILY_POINTS = 10
 ORBIT_STREAK_BONUS_POINTS = 100
 ORBIT_STREAK_WEEK_DAYS = 7
 ORBIT_MILESTONE_DAYS = 30

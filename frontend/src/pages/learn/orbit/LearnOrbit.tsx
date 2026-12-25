@@ -132,13 +132,18 @@ export default function LearnOrbit() {
     onSuccess: (res: OrbitDailyCompleteResult) => {
       syncState(res);
       if (res.already_used_today) {
-        setRewardNotice("Today's Daily Mission refill was already used.");
-      } else if (res.fuel_refilled > 0) {
-        setRewardNotice(`+${res.fuel_refilled} energy restored (${res.fuel}/${res.max_fuel}).`);
+        setRewardNotice("Today's Daily Mission was already completed.");
       } else if (res.passed) {
-        setRewardNotice("Passed Daily Mission (energy tank was already full).");
+        const parts: string[] = [];
+        if (res.awarded_points > 0) parts.push(`+${res.awarded_points} LMS pts`);
+        if (res.fuel_refilled > 0) parts.push(`+${res.fuel_refilled} energy restored (${res.fuel}/${res.max_fuel})`);
+        setRewardNotice(
+          parts.length > 0
+            ? `Daily Mission passed — ${parts.join(", ")}. Today's streak is secured!`
+            : "Daily Mission passed — today's streak is secured!",
+        );
       } else {
-        setRewardNotice("Scored below 60% — no energy restored today. Energy resets at midnight GST.");
+        setRewardNotice("Scored below 60% — no points or energy were deducted. Try again tomorrow at midnight GST.");
       }
     },
   });
@@ -653,7 +658,7 @@ export default function LearnOrbit() {
                       <span className="text-sm font-medium text-[var(--orbit-streak)]">
                         {completedToday
                           ? "Orbit secured for today"
-                          : "Pass a lesson today to keep your orbit"}
+                          : "Pass a lesson or Daily Mission today to keep your orbit"}
                       </span>
                     </div>
                     <Orbit className="size-8 shrink-0 text-[var(--orbit-muted)]" strokeWidth={1.5} />
@@ -702,7 +707,7 @@ export default function LearnOrbit() {
 
                   <ul className="flex flex-col gap-3">
                     {[
-                      { label: "Pass a lesson today", current: completedToday ? 1 : 0, target: 1, reward: "+10 / lesson", done: completedToday },
+                      { label: "Pass a lesson or Daily Mission", current: completedToday ? 1 : 0, target: 1, reward: "+10 pts", done: completedToday },
                       { label: "7-day streak bonus", current: weeklyProgress, target: 7, reward: "+100 pts", done: weeklyDone },
                       { label: "30-day milestone", current: Math.min(streak, 30), target: 30, reward: "+1000 pts", done: milestoneDone },
                     ].map((q) => {
@@ -815,13 +820,13 @@ export default function LearnOrbit() {
               >
                 <Target className="size-5 shrink-0 text-[var(--orbit-secondary)]" />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="font-display text-sm font-bold text-[var(--orbit-ink)]">Daily Mission (Refill)</span>
+                  <span className="font-display text-sm font-bold text-[var(--orbit-ink)]">Daily Mission</span>
                   <span className="text-xs leading-5 text-[var(--orbit-muted)]">
                     {dailyMissionUsedToday
                       ? "Used today — refills tomorrow"
                       : dueReviews.length > 0
-                        ? `${Math.min(dueReviews.length, 5)} review Qs · score 60%+ for +2 energy`
-                        : "Score 60%+ to restore +2 energy once daily"}
+                        ? `${Math.min(dueReviews.length, 5)} review Qs · score 60%+ for +10 pts, streak & +2 energy`
+                        : "Score 60%+ for +10 pts, streak & +2 energy once daily"}
                   </span>
                 </span>
               </button>
@@ -1172,7 +1177,7 @@ export default function LearnOrbit() {
                 </h2>
                 <p className="max-w-md text-sm text-[var(--orbit-muted)]">
                   {rewardNotice ||
-                    "You can run the Daily Mission once per day to restore +2 energy (at 60%+ accuracy). Passes on Track Lessons award +10 LMS points and advance your streak."}
+                    "You can run the Daily Mission once per day. Scoring 60%+ awards +10 LMS points, secures today's streak, and restores +2 energy."}
                 </p>
                 <div className="flex flex-wrap justify-center gap-3 pt-1">
                   <button

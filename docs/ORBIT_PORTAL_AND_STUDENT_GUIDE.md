@@ -1,185 +1,126 @@
-# SpacePoint Orbit — Student & Portal Guide
+# SpacePoint Orbit Guide
 
-**Version:** December 2026  
-**Student Route:** `/learn/orbit`  
-**Portal Route:** `/lms-authoring/orbit`  
-**Day Rollover Timezone:** `Asia/Dubai` (UTC+4, no DST)  
-**Email Reminder Timezone:** Per-user IANA timezone (disabled by default)
+**Audience:** Students, Observers, Partner Organizations, and SpacePoint Operations  
+**Updated:** December 2026
 
 ---
 
-## 1. Overview
+## What is SpacePoint Orbit?
 
-SpacePoint Orbit is the daily space-engineering micro-learning module inside SpacePoint Learn. It combines short teaching cards, interactive quiz questions, spaced-repetition review, hands-on engineering labs, and full portal analytics for Operations and Partner Organizations.
+SpacePoint Orbit is your daily space-engineering practice space inside SpacePoint Learn. In just a few minutes a day, students move through bite-sized lessons, quick quizzes, smart review questions, and hands-on engineering labs designed for both school and university learners.
 
-### Curriculum Scale (Database-Backed)
-- **9** learning units (zigzag Mission Path)
-- **25** tracks (filtered by `All`, `School`, and `University`)
-- **142** lessons (teaching cards followed by quiz questions)
-- **604** seeded active questions in PostgreSQL (`orbit_tracks`, `orbit_lessons`, `orbit_questions`)
-- **14** interactive activities under **Games** (5 missions/tools + 9 SatKit science labs)
+Inside Orbit you will find:
+- **9** learning units arranged along your Mission Path
+- **25** topic tracks (filterable for School and University)
+- **142** short lessons with visual teaching cards and quizzes
+- **600+** interactive questions spanning space science, CubeSats, electronics, and mission operations
+- **14** hands-on **Games & Science Labs** with guided walkthroughs
 
 ---
 
-## 2. Core Rules: Energy, Points, Streaks & Daily Mission
+## How Energy, Points, Streaks & Daily Mission Work
 
-| Mechanic | Rule |
+Orbit keeps daily practice simple, fair, and easy to track:
+
+| Feature | How It Works |
 | --- | --- |
-| **Energy (Fuel) Tank** | Maximum **5** units per student. Resets automatically to `5/5` every day at **00:00 `Asia/Dubai`**. |
-| **Spending Energy** | Each wrong answer inside a **Track Lesson** spends **1** energy unit (`POST /lms/orbit/fuel/spend`). Daily Mission, Games, and Observer preview do **not** spend energy. |
-| **Track Lesson Pass** | Passing threshold is **>= 60%** accuracy. Awards **`+10` LMS points once per unique lesson** (`source="orbit"`, `idempotency_key="lesson:<lesson_id>"`). |
-| **Daily Streak** | Passing **any 1 Track Lesson** on an `Asia/Dubai` calendar day secures that day (`orbit_daily_completions`). A missed day resets the active streak to `0`. |
-| **7-Day Streak Bonus** | Every `7` consecutive completed days awards **`+100` LMS points** (`idempotency_key="week:<YYYY-MM-DD>"`). |
-| **30-Day Milestone Bonus** | Reaching `30` consecutive completed days awards **`+1000` LMS points once** (`idempotency_key="milestone30"`). |
-| **Daily Mission (Refill Only)** | Available **once per `Asia/Dubai` day** (`orbit_daily_fuel.daily_mission_used`). Awards **`0` LMS points** and does **not** advance streaks. Scoring **>= 60%** restores **`+2` energy** (capped at `5`). Draws due Leitner review items first, then active `in_daily_pool` DB questions. |
-| **Spaced Repetition (Leitner)** | Wrong answers enter/reset to Box 1 in `orbit_review_items`. Boxes 1–4 schedule due dates at **1, 3, 7, and 14 days**. Graduating past Box 4 removes the item. |
-| **Observer Preview** | Accounts with the `observer` role see **Unlimited Fuel**, never consume energy, and never write attempts or points to the database. |
+| **Daily Energy** | You start each day with **5 energy**. Your tank automatically refills to **5/5** every night at **midnight Dubai time**. |
+| **Using Energy** | Each wrong answer inside a **Track Lesson** uses **1 energy**. Taking the Daily Mission, playing Games & Labs, or previewing as an Observer never uses energy. |
+| **Passing a Lesson** | Score **60% or higher** to pass a lesson. Each unique lesson awards **+10 points** the first time you pass it. |
+| **Daily Streak** | Passing **any 1 Track Lesson** on a calendar day (Dubai time) keeps your streak alive. Missing a day resets your streak to **0**. |
+| **7-Day Streak Bonus** | Every **7 consecutive days**, you earn a **+100 point** bonus. |
+| **30-Day Milestone Bonus** | Reaching **30 consecutive days** awards a one-time **+1,000 point** bonus. |
+| **Daily Mission (Refill Only)** | Available **once per day** (Dubai time). It does **not** give points or extend your streak. Score **60% or higher** to restore **+2 energy** (up to a maximum of 5). |
+| **Smart Review** | Questions you miss automatically come back for review over time (**1, 3, 7, and 14 days** later) until you master them. |
+| **Email Reminders** | **Off by default.** Turn reminders on anytime and pick your preferred time in **your own local timezone**. At most one email reminder is sent per day if you have not passed a lesson yet. |
+| **Observer Preview** | Observers have **unlimited energy** and can freely explore lessons, the Daily Mission, and labs without affecting scores or streaks. |
 
-### Email Reminders
-- Controlled per user in `orbit_reminder_prefs` via `PUT /lms/orbit/reminder`.
-- **Disabled by default.** Users choose their own local time (`HH:MM`) using their browser's IANA timezone (`reminder.timezone`).
-- Background ARQ cron `send_orbit_daily_reminders` runs at `:00` and `:30` of every hour (`backend/app/workers/main.py`).
-- Sends at most **1 email per lowercase email address per day**, skipping users who already passed a lesson today or already received a reminder on their local date.
+> **Tip:** If you hit **0 energy** on the last question of a lesson, you will still see the explanation and finish the lesson normally before the refill prompt appears.
 
 ---
 
-## 3. Student Experience (`/learn/orbit`)
+## For Students: Using Orbit
 
-The student workspace is organized into four sub-tabs using the warm SpacePoint Orbit design system (`--orbit-*` tokens, light & dark themes, rounded tactile 3D nodes):
+When you open **Orbit** from the SpacePoint Learn sidebar, you will see your total Orbit points, your 5-bar energy tank with a refill countdown, and your current streak at the top of the page.
 
-1. **Today**
-   - Top telemetry strip: total Orbit LMS points, 5-bar energy tank with midnight `Asia/Dubai` countdown, and active day streak.
-   - **Your Orbit** streak card with 7-day strip and reset indicator.
-   - **Orbit Rewards** progress card (`+10 / lesson`, `+100` 7-day bonus, `+1000` 30-day milestone).
-   - **Daily Email Reminder** card with Enabled/Disabled toggle and local timezone time picker.
-   - **Daily Mission (Refill)** quick-launch card.
-   - **Your next lesson** purple hero card launching straight into teaching cards.
-   - **Your Mission Path**: 9 units rendered as a zigzag path of tactile 3D circular lesson nodes (`done`, `active`, `upcoming`).
+Orbit is divided into four tabs:
 
-2. **Tracks (`25`)**
-   - Filter by audience (`All`, `School`, `University`) and search tracks/lessons.
-   - Selecting a track opens its **flat Track Detail card** (solid surface + track accent border) with sequential lessons showing level, duration, question count, best score, and status.
+### 1. Today
+- **Your Orbit:** Track your current streak across a 7-day strip.
+- **Orbit Rewards:** See your progress toward today's lesson goal, your next **7-day bonus (+100 pts)**, and your **30-day milestone (+1,000 pts)**.
+- **Daily Email Reminder:** Switch reminders on or off and choose the time that fits your schedule (automatically shown in your local timezone).
+- **Daily Mission (Refill):** Quick shortcut to restore **+2 energy** when you are running low.
+- **Your Next Lesson:** Jump straight into your next recommended lesson.
+- **Your Mission Path:** Scroll through all 9 learning units. Completed nodes turn green with a check mark, your current lesson is highlighted in purple, and upcoming lessons are ready whenever you are.
 
-3. **Daily Mission**
-   - Runs up to 5 review / daily-pool questions without spending energy.
-   - Locks after the single daily run (passed or failed) until midnight `Asia/Dubai`.
-   - Shows a dedicated completion card in Observer preview mode.
+### 2. Tracks
+- Browse all **25 tracks**, filter by **All**, **School**, or **University**, and search by track or lesson title.
+- Open any track to see its lesson list, estimated time, difficulty level (**Explorer** or **Engineer**), question count, and your best score on completed lessons.
 
-4. **Games**
-   - Grid of **14 interactive labs & tools** filterable by `All`, `Missions & Tools (5)`, and `Science Labs (9)`.
-   - Clicking any card opens the guided presentation (`The idea` → `Thinking skills` → `Try an example` → `Your activity`, plus a `Guide` drawer):
-     - **Missions & Tools:** Circuit Lab, Build Sprint (CubeSat mass/volume/power/ESD checklist), Ground Control (telemetry anomaly ops), Mission of the Day (6-try calculation puzzle), and Adaptive Question Bank.
-     - **Science Labs:** Orbit Lab, Power Lab, Radio Link Lab, Rocket Lab, Earth Observation Lab, Thermal Lab, Attitude Lab, Data Lab, and Circuit Lab 2.
+### 3. Daily Mission
+- Answer up to 5 questions prioritized from your missed review questions and the daily question pool.
+- Score **60% or higher** to restore **+2 energy** (once per day).
+- After completing today's run, the Daily Mission locks until midnight Dubai time. Observers see a preview summary screen instead and can replay anytime.
 
-### Supported Question Types
-- `mcq` (Multiple choice)
-- `tf` (True / False)
-- `numeric` (Calculated value with unit & tolerance)
-- `slider` (Range estimate with min/max/step/tolerance)
-- `order` (Sequence ordering)
-- `match` (Pair matching)
-- `hotspot` (Interactive SVG diagram selection)
-- `sim` (Live interactive simulator goal check)
+### 4. Games
+Explore **14 interactive activities** filterable by **All**, **Missions & Tools (5)**, and **Science Labs (9)**.
 
-### Lesson Runner Safety
-- Wrong answer spending the last energy unit (`1 → 0`) keeps the current feedback card mounted so students always see the explanation and can submit a passing final answer before the out-of-energy screen appears.
-- `/learn/orbit` is protected by an auth guard redirecting unauthenticated visitors to `/learn/login`.
+Selecting any activity opens a guided 4-step walkthrough (**The idea** → **Thinking skills** → **Try an example** → **Your activity**) plus a **Guide** button:
+- **Missions & Tools:** Circuit Lab, Build Sprint (design a CubeSat within mass, volume, power, and safe assembly rules), Ground Control (diagnose live satellite anomalies), Mission of the Day (daily 6-try engineering puzzle), and Adaptive Question Bank.
+- **Science Labs:** Orbit Lab, Power Lab, Radio Link Lab, Rocket Lab, Earth Observation Lab, Thermal Lab, Attitude Lab, Data Lab, and Circuit Lab 2.
 
----
-
-## 4. Portal Experience (`/lms-authoring/orbit`)
-
-### Navigation & Role Access
-
-| Role / Active Workspace | Sidebar Location | Scope & Tabs |
-| --- | --- | --- |
-| **Admin / Operations / Facilitator / LMS Author** | Under **LMS → Orbit** | Global (or filtered by cohort). Tabs: **Analysis**, **Students**, **Lessons**, **Question Bank**, **Quality Audit**. |
-| **Partner Organization (`owner`, `coordinator`, `instructor`)** | Under **Organizations → Orbit** | Strictly scoped to partner organization students & cohorts. Tabs: **Analysis**, **Students**, **Lessons**. Blocked (`403`) from Question Bank, Quality Audit, Excel import, and global admin endpoints. |
-| **Standalone SpacePoint Instructor** | Hidden from main sidebar | Scoped only via assigned session/editor cohorts on `/lms/instructor/orbit/*`. |
-
-Multi-role accounts switching via `X-Active-Role` are strictly enforced server-side: switching to `organization` or `instructor` returns `403 Forbidden` on `/lms/admin/orbit/*` and scopes `/lms/instructor/orbit/*` to the active workspace.
-
-### Portal Features by Tab
-
-#### Analysis
-- Period toggle: **Today**, **This Week** (7 days), **This Month** (30 days) in `Asia/Dubai` calendar days.
-- Cohort filter dropdown backed by `/lms/{admin|instructor}/orbit/cohorts` (scoped per role).
-- 4 KPI cards: **Active Learners**, **Lessons Passed** (with accuracy & avg minutes/learner), **Daily Mission Refills**, and **Active Question Bank**.
-- Two responsive Recharts visualizations (`xl:grid-cols-2`):
-  - **Learners & Completions** (`BarChart`: Active Learners, Lessons Passed, Daily Refills)
-  - **Attempts & Accuracy** (`ComposedChart`: Attempts, Study Time, Accuracy % line)
-  - Short readable X-axis labels (`"Dec 25"`), `interval="preserveStartEnd"`, `minTickGap={22}`, explicit Y-axis widths.
-- **Hardest Questions** table (minimum 3 attempts in period): sorted by lowest accuracy with **most-picked wrong answer** and its share of wrong answers.
-
-#### Students
-- Paginated table (`20/page`) with search and status filter (`All students`, `With Orbit activity`, `Passed a lesson today`, `Out of energy (0/5)`).
-- Columns: Student (links to `/lms-authoring/students/$userId` with `Orbit` back label), Orbit Pts, Streak, **Days Active** dot strip (or `X/30d`), Time (`minutes`), Today (`Done`/`Pending`), Energy (`X/5`), Daily Refill (`Used`/`Unused`), Lessons Passed, Accuracy, Last Active.
-- Zero-cohort partner organizations still see students directly invited into or assigned to the organization's programs.
-
-#### Lessons
-- Sorted struggling-first (attempted lessons ordered by lowest average best score first).
-- Displays inline progress bars color-coded by performance (`<50%` rose, `50–74%` purple, `>=75%` green).
-
-#### Question Bank (Staff / Author Only)
-- Single-row toolbar: **Search** input, **Import Excel** button, and **Add Question** button (no filter dropdowns).
-- Inline toggles for **Daily Pool** (`Included` / `Excluded`) and **Status** (`Active` / `Archived`).
-- **Create / Edit Modal** supports `mcq`, `tf`, `numeric`, `slider`, `order`, and `match` with `Escape` key closing and automatic lesson selection sync.
-- **Import Excel Modal** contains both **Download Template (.xlsx)** (styled two-sheet workbook with `Questions` examples and `Instructions`) and the file upload area with **Preview** (`?dry_run=true`) and **Import Questions**.
-  - Enforces a **10 MB** upload cap (`413` if exceeded).
-  - Deduplicates by `(lesson_id, lower(prompt))` inside the file and against PostgreSQL.
-  - Preserves original `A–D` column letters even when middle options are blank, validates `tolerance >= 0`, validates slider `min <= answer <= max`, and closes workbooks cleanly.
-
-#### Quality Audit (Staff / Author Only)
-- Audits active questions against real student answers:
-  - **`too-hard`**: accuracy `< 25%` (min 20 answers)
-  - **`too-easy`**: accuracy `> 95%` (min 20 answers)
-  - **`unused-option`**: distractor picked `< 3%` of discrete choice picks (min 30 discrete choice answers)
-- **Export CSV** downloads `orbit-question-quality.csv` (UTF-8 BOM, spreadsheet formula-injection neutralized).
+### Question Types in Orbit
+Lessons mix a variety of interactive formats:
+- **Multiple Choice** — pick the best answer from the options
+- **True / False** — decide whether a statement is correct
+- **Calculation** — enter a numeric answer with the right unit
+- **Slider** — dial in an estimated value along a range
+- **Ordering** — arrange steps in the right sequence
+- **Matching** — pair related concepts together
+- **Diagram** — select the correct part on an interactive space diagram
+- **Interactive Simulator** — tune live mission controls until you hit the goal
 
 ---
 
-## 5. Database Schema & API Reference
+## For Operations & Partner Organizations: Managing Orbit in the Portal
 
-### Migrations (Linear Chain)
-1. `a9b0c1d2e3f4_orbit_daily_completions.py` — `orbit_daily_completions`
-2. `b1c2d3e4f5a6_orbit_full_persistence.py` — `orbit_daily_fuel`, `orbit_lesson_completions`, `orbit_review_items`, `orbit_reminder_prefs`
-3. `c2d3e4f5a6b7_orbit_reminder_timezone.py` — `orbit_reminder_prefs.timezone`
-4. `d3e4f5a6b7c8_orbit_db_catalog_and_attempts.py` — `orbit_tracks`, `orbit_lessons`, `orbit_questions`, `orbit_question_attempts`
-5. `01a2b3c4d5e9_orbit_rich_telemetry.py` — `choice_index` & `duration_sec` on `orbit_question_attempts`
+### Where to Find Orbit
+- **SpacePoint Operations / Admin / Content Team:** Open **LMS → Orbit** in the portal sidebar.
+- **Partner Schools & Universities (Organizations):** Open **Organizations → Orbit** in the portal sidebar. You only see students and cohorts belonging to your organization.
+- **Standalone SpacePoint Instructors:** Orbit is intentionally hidden from the main Instructors sidebar to keep it uncluttered.
 
-### Student Endpoints (`/lms/orbit/*`)
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/lms/orbit/catalog` | Active DB-backed tracks, units, lessons, questions, and hotspot diagram metadata |
-| `GET` | `/lms/orbit/state` | Fuel, streak, 7-day strip, completed lessons, due reviews, points, reminder pref |
-| `POST` | `/lms/orbit/fuel/spend` | Decrements today's energy tank by 1 (min 0) |
-| `POST` | `/lms/orbit/lessons/{lesson_id}/complete` | Validates active DB lesson (`404` if unknown), grades (`0/0` always fails), records attempts/reviews, awards `+10` pts & streak bonuses |
-| `POST` | `/lms/orbit/reviews` | Applies Leitner review outcomes |
-| `POST` | `/lms/orbit/daily-mission/complete` | Once-per-day refill-only run (`>= 60%` → `+2` fuel, `0` LMS pts) |
-| `PUT` | `/lms/orbit/reminder` | Updates email reminder enabled state, minute, and IANA timezone |
+### Portal Tabs & What They Show
 
-### Admin / Staff Endpoints (`/lms/admin/orbit/*`)
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/lms/admin/orbit/cohorts` | List all cohorts for filtering |
-| `GET` | `/lms/admin/orbit/overview` | Period KPIs, daily breakdown series, hardest questions |
-| `GET` | `/lms/admin/orbit/students/paged` | Paginated student activity table |
-| `GET` | `/lms/admin/orbit/students/{user_id}` | Single-student Orbit detail |
-| `GET` | `/lms/admin/orbit/lessons/paged` | Struggling-first lesson stats |
-| `GET` | `/lms/admin/orbit/lessons/lookup` | Compact track/lesson list for question editor |
-| `GET` | `/lms/admin/orbit/questions/paged` | Paginated question bank |
-| `POST` | `/lms/admin/orbit/questions` | Create question |
-| `PATCH` | `/lms/admin/orbit/questions/{question_id}` | Edit/toggle/archive question |
-| `GET` | `/lms/admin/orbit/questions/quality` | Quality audit report |
-| `GET` | `/lms/admin/orbit/questions/quality.csv` | Formula-safe CSV export |
-| `GET` | `/lms/admin/orbit/questions/template.xlsx` | Download styled Excel import template |
-| `POST` | `/lms/admin/orbit/questions/import-xlsx` | Preview (`?dry_run=true`) or bulk import (10 MB max) |
+Use the **Today / This Week / This Month** switcher and the **Cohort dropdown** at the top of the page to focus on the exact group and timeframe you need. At-a-glance summary cards display **Active Learners**, **Lessons Passed** (with accuracy and average study time), **Daily Mission Refills**, and **Active Question Bank** size.
 
-### Scoped Instructor / Organization Endpoints (`/lms/instructor/orbit/*`)
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/lms/instructor/orbit/cohorts` | List accessible cohorts for filtering |
-| `GET` | `/lms/instructor/orbit/overview` | Scoped period KPIs, daily breakdown, hardest questions |
-| `GET` | `/lms/instructor/orbit/students/paged` | Scoped student activity table |
-| `GET` | `/lms/instructor/orbit/lessons/paged` | Scoped lesson stats |
-| `GET` | `/lms/instructor/orbit/students/{user_id}` | Scoped single-student Orbit detail (`404` if outside scope) |
+#### Analysis *(All Portal Roles)*
+- **Learners & Completions Chart:** Compare active learners, lessons passed, and Daily Mission refills day by day.
+- **Attempts & Accuracy Chart:** Track question attempts, study time, and overall accuracy percentage over time.
+- **Hardest Questions Table:** Highlights the questions students struggle with most (minimum 3 answers in the selected period), including the **most-picked wrong answer** and how often learners chose it.
+
+#### Students *(All Portal Roles)*
+- Search by student name or email, or filter by **All students**, **With Orbit activity**, **Passed a lesson today**, or **Out of energy (0/5)**.
+- Review each learner's **Orbit points**, **streak**, **days active** dot strip, **time spent**, **today's completion status**, **current energy**, **Daily Refill status**, **lessons passed**, **accuracy**, and **last active date**.
+- Click any student's name to open their full profile with an **Orbit** back link.
+- Partner organizations with no cohorts set up yet still see students who were directly invited into their organization or programs.
+
+#### Lessons *(All Portal Roles)*
+- Lists Orbit lessons with the lowest-scoring attempted lessons first so you can quickly spot where learners need extra support.
+- Includes color-coded average score bars: **red** (below 50%), **purple** (50–74%), and **green** (75% and above).
+
+#### Question Bank *(SpacePoint Staff & Content Team Only)*
+- Simple single-row toolbar with **Search**, **Import Excel**, and **Add Question**.
+- Quickly toggle whether any question is **Included / Excluded** in the Daily Mission pool, or **Active / Archived** in lessons.
+- Click **Add Question** or **Edit** to create or update Multiple Choice, True/False, Calculation, Slider, Ordering, or Matching questions.
+- Click **Import Excel** to open the upload window where you can:
+  1. Download the ready-made **Orbit Questions Template (.xlsx)** (with example rows and instructions).
+  2. Upload your spreadsheet (up to **10 MB**).
+  3. Click **Preview** to check for duplicates or formatting issues before importing.
+  4. Click **Import Questions** to add all valid new questions at once. Duplicate questions in the same lesson are skipped automatically.
+
+#### Quality Audit *(SpacePoint Staff & Content Team Only)*
+- Automatically flags questions that may need revision once enough student answers are collected:
+  - **Too hard** — fewer than **25%** of answers are correct
+  - **Too easy** — more than **95%** of answers are correct
+  - **Unused option** — a wrong choice is picked less than **3%** of the time
+- Click **Export CSV** to download a clean spreadsheet report of flagged questions for review.

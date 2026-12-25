@@ -22,6 +22,7 @@ const POINT_RULES = [
   { icon: BookOpen, label: "Program checklist item", value: "+50" },
   { icon: BookOpen, label: "Book exercise", value: "+15" },
   { icon: Orbit, label: "Orbit track lesson", value: "+10 / lesson" },
+  { icon: Orbit, label: "Orbit Daily Mission", value: "+10 / day" },
   { icon: Flame, label: "Orbit 7-day streak", value: "+100" },
   { icon: Trophy, label: "Orbit 30-day milestone", value: "+1000" },
   { icon: Gamepad2, label: "Live Quiz podium", value: "500 / 300 / 100" },

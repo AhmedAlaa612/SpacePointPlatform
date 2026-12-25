@@ -1,7 +1,7 @@
 """Orbit persistence service (2026-12):
 - Track Lessons (>= 60%): +10 LMS pts once per unique lesson, marks today completed, +100 per 7d streak, +1000 once at 30d.
-- Daily Energy / Fuel tank (max 5, resets at 00:00 Asia/Dubai; -1 per wrong answer in lessons).
-- Daily Mission: refill only (0 LMS pts, once per Asia/Dubai day, restores +2 energy at >= 60%).
+- Daily Energy / Fuel tank (max 5, resets at 00:00 Asia/Dubai; -1 per wrong answer in track lessons; wrong answers never consume points).
+- Daily Mission: once per Asia/Dubai day (>= 60%): +10 LMS pts, marks today completed for streak (+100/+1000 bonuses), and restores +2 energy (capped at 5). Does not consume energy or points.
 - Leitner Spaced Repetition queue (boxes 1..4 with 1, 3, 7, 14 day intervals) + append-only question attempts telemetry.
 - Per-user Email Reminder preferences in the user's selected IANA timezone.
 """
@@ -32,6 +32,7 @@ from app.models.lms.orbit import (
 from app.models.lms.points import PointEvent
 from app.models.user import User
 from app.services.lms.points import (
+    ORBIT_DAILY_POINTS,
     ORBIT_LESSON_POINTS,
     ORBIT_MILESTONE_BONUS_POINTS,
     ORBIT_MILESTONE_DAYS,
@@ -374,6 +375,61 @@ async def spend_fuel(db: AsyncSession, *, user_id: uuid.UUID) -> dict:
     return {**state, "spent": spent}
 
 
+async def _secure_day_and_award_streak_bonuses(
+    db: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    today: date,
+    now_utc: datetime,
+) -> tuple[bool, int, int]:
+    """Record today's streak completion once and evaluate 7-day / 30-day bonuses."""
+    day_completed_now = False
+    try:
+        async with db.begin_nested():
+            await db.execute(
+                insert(OrbitDailyCompletion).values(
+                    id=uuid.uuid4(),
+                    user_id=user_id,
+                    activity_date=today,
+                    created_at=now_utc,
+                )
+            )
+            day_completed_now = True
+    except IntegrityError:
+        day_completed_now = False
+
+    dates = await _completion_dates(db, user_id=user_id, today=today)
+    streak = _active_streak(dates, today=today)
+
+    weekly_awarded = 0
+    if streak > 0 and streak % ORBIT_STREAK_WEEK_DAYS == 0:
+        event = await award_points(
+            db,
+            user_id=user_id,
+            source=ORBIT_POINTS_SOURCE,
+            points=ORBIT_STREAK_BONUS_POINTS,
+            idempotency_key=f"week:{today.isoformat()}",
+            ref={"kind": "streak_7", "date": today.isoformat(), "streak": streak},
+        )
+        if event is not None:
+            weekly_awarded = ORBIT_STREAK_BONUS_POINTS
+
+    milestone_awarded = 0
+    if streak >= ORBIT_MILESTONE_DAYS:
+        event = await award_points(
+            db,
+            user_id=user_id,
+            source=ORBIT_POINTS_SOURCE,
+            points=ORBIT_MILESTONE_BONUS_POINTS,
+            idempotency_key=ORBIT_MILESTONE_KEY,
+            ref={"kind": "streak_30", "date": today.isoformat(), "streak": streak},
+        )
+        if event is not None:
+            milestone_awarded = ORBIT_MILESTONE_BONUS_POINTS
+
+    return day_completed_now, weekly_awarded, milestone_awarded
+
+
 async def complete_lesson(
     db: AsyncSession,
     *,
@@ -469,46 +525,9 @@ async def complete_lesson(
         if event is not None:
             lesson_awarded = ORBIT_LESSON_POINTS
 
-        try:
-            async with db.begin_nested():
-                await db.execute(
-                    insert(OrbitDailyCompletion).values(
-                        id=uuid.uuid4(),
-                        user_id=user_id,
-                        activity_date=today,
-                        created_at=now_utc,
-                    )
-                )
-                day_completed_now = True
-        except IntegrityError:
-            day_completed_now = False
-
-        dates = await _completion_dates(db, user_id=user_id, today=today)
-        streak = _active_streak(dates, today=today)
-
-        if streak > 0 and streak % ORBIT_STREAK_WEEK_DAYS == 0:
-            event = await award_points(
-                db,
-                user_id=user_id,
-                source=ORBIT_POINTS_SOURCE,
-                points=ORBIT_STREAK_BONUS_POINTS,
-                idempotency_key=f"week:{today.isoformat()}",
-                ref={"kind": "streak_7", "date": today.isoformat(), "streak": streak},
-            )
-            if event is not None:
-                weekly_awarded = ORBIT_STREAK_BONUS_POINTS
-
-        if streak >= ORBIT_MILESTONE_DAYS:
-            event = await award_points(
-                db,
-                user_id=user_id,
-                source=ORBIT_POINTS_SOURCE,
-                points=ORBIT_MILESTONE_BONUS_POINTS,
-                idempotency_key=ORBIT_MILESTONE_KEY,
-                ref={"kind": "streak_30", "date": today.isoformat(), "streak": streak},
-            )
-            if event is not None:
-                milestone_awarded = ORBIT_MILESTONE_BONUS_POINTS
+        day_completed_now, weekly_awarded, milestone_awarded = await _secure_day_and_award_streak_bonuses(
+            db, user_id=user_id, today=today, now_utc=now_utc
+        )
 
     await db.flush()
     state = await _build_state(db, user_id=user_id, today=today)
@@ -543,13 +562,19 @@ async def complete_daily_mission(
     total: int | None = None,
     reviews: list[dict] | None = None,
 ) -> dict:
-    """Daily Mission is energy refill only (once per Dubai day, >= 60%, 0 LMS points)."""
+    """Daily Mission (once per Dubai day, >= 60%): awards +10 LMS points,
+    counts toward today's streak (+100 / +1000 bonuses), and restores +2 energy
+    (capped at 5). Never consumes energy or points."""
     today = _today()
+    now_utc = datetime.now(timezone.utc)
     fuel_row = await _get_or_create_today_fuel(db, user_id=user_id, today=today)
     already_used = bool(fuel_row.daily_mission_used or fuel_row.refueled_today)
 
     fuel_refilled = 0
     passed = False
+    daily_awarded = 0
+    weekly_awarded = 0
+    milestone_awarded = 0
     if not already_used:
         effective_total = len(reviews) if reviews else max(0, int(total or 0))
         effective_correct = sum(1 for r in reviews if r.get("correct")) if reviews else max(0, min(int(correct or 0), effective_total))
@@ -557,12 +582,28 @@ async def complete_daily_mission(
         passed = effective_total > 0 and accuracy >= ORBIT_PASS_MIN_ACCURACY
 
         fuel_row.daily_mission_used = True
-        fuel_row.updated_at = datetime.now(timezone.utc)
-        if passed and not fuel_row.refueled_today:
-            before = int(fuel_row.fuel)
-            fuel_row.fuel = min(ORBIT_MAX_FUEL, before + ORBIT_DAILY_MISSION_REFUEL)
-            fuel_row.refueled_today = True
-            fuel_refilled = fuel_row.fuel - before
+        fuel_row.updated_at = now_utc
+        if passed:
+            if not fuel_row.refueled_today:
+                before = int(fuel_row.fuel)
+                fuel_row.fuel = min(ORBIT_MAX_FUEL, before + ORBIT_DAILY_MISSION_REFUEL)
+                fuel_row.refueled_today = True
+                fuel_refilled = fuel_row.fuel - before
+
+            event = await award_points(
+                db,
+                user_id=user_id,
+                source=ORBIT_POINTS_SOURCE,
+                points=ORBIT_DAILY_POINTS,
+                idempotency_key=f"daily:{today.isoformat()}",
+                ref={"kind": "daily", "date": today.isoformat()},
+            )
+            if event is not None:
+                daily_awarded = ORBIT_DAILY_POINTS
+
+            _day_completed_now, weekly_awarded, milestone_awarded = await _secure_day_and_award_streak_bonuses(
+                db, user_id=user_id, today=today, now_utc=now_utc
+            )
 
         if reviews:
             await _apply_review_outcomes(db, user_id=user_id, today=today, reviews=reviews)
@@ -574,10 +615,10 @@ async def complete_daily_mission(
         **state,
         "passed": passed,
         "already_used_today": already_used,
-        "awarded_points": 0,
-        "daily_points_awarded": 0,
-        "weekly_bonus_awarded": 0,
-        "milestone_bonus_awarded": 0,
+        "awarded_points": daily_awarded + weekly_awarded + milestone_awarded,
+        "daily_points_awarded": daily_awarded,
+        "weekly_bonus_awarded": weekly_awarded,
+        "milestone_bonus_awarded": milestone_awarded,
         "fuel_refilled": fuel_refilled,
     }
 

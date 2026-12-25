@@ -88,7 +88,7 @@ async def test_orbit_catalog_seed_and_lesson_points_vs_daily_refill(db):
     assert replay_res["awarded_points"] == 0
     assert replay_res["orbit_points"] == 10
 
-    # 4. Spend fuel down to 2, then run Daily Mission (>= 60%) -> refills +2, 0 points!
+    # 4. Spend fuel down to 2, then run Daily Mission (>= 60%) -> refills +2, +10 pts, keeps streak!
     await orbit_service.spend_fuel(db, user_id=student.id)
     await orbit_service.spend_fuel(db, user_id=student.id)
     spent_res = await orbit_service.spend_fuel(db, user_id=student.id)
@@ -104,10 +104,26 @@ async def test_orbit_catalog_seed_and_lesson_points_vs_daily_refill(db):
     assert daily_res["passed"] is True
     assert daily_res["fuel_refilled"] == 2
     assert daily_res["fuel"] == 4
-    assert daily_res["awarded_points"] == 0
+    assert daily_res["daily_points_awarded"] == 10
+    assert daily_res["awarded_points"] == 10
+    assert daily_res["orbit_points"] == 20
     assert daily_res["daily_mission_used_today"] is True
 
-    # 5. Calling Daily Mission again on same day is locked out.
+    # 4b. A fresh student passing ONLY Daily Mission still secures today's streak and gets +10 pts
+    daily_only_student = await _mk_user(db, name="Daily Streak Student")
+    daily_only_res = await orbit_service.complete_daily_mission(
+        db,
+        user_id=daily_only_student.id,
+        correct=4,
+        total=5,
+        reviews=[{"question_id": f"uae-1-q{i}", "correct": i <= 4} for i in range(1, 6)],
+    )
+    assert daily_only_res["passed"] is True
+    assert daily_only_res["daily_points_awarded"] == 10
+    assert daily_only_res["completed_today"] is True
+    assert daily_only_res["streak"] == 1
+
+    # 5. Calling Daily Mission again on same day is locked out (0 extra pts/energy).
     daily_second = await orbit_service.complete_daily_mission(
         db,
         user_id=student.id,
@@ -117,6 +133,7 @@ async def test_orbit_catalog_seed_and_lesson_points_vs_daily_refill(db):
     )
     assert daily_second["already_used_today"] is True
     assert daily_second["fuel_refilled"] == 0
+    assert daily_second["awarded_points"] == 0
     assert daily_second["fuel"] == 4
 
     # 6. Verify attempts telemetry recorded cleanly.
