@@ -8,6 +8,7 @@ import type {
   DevPickerUser,
   DevPulse,
   DevReadReceipt,
+  DevStickyNote,
   DevTicketCard,
   DevTicketCreatePayload,
   DevTicketDetail,
@@ -16,6 +17,7 @@ import type {
   DevUnreadSummary,
   DevUploadResult,
   ReviewDecision,
+  StickyNoteColor,
 } from "@/types/devTickets";
 
 /** Technical ticketing API (`/dev-tickets`). */
@@ -182,6 +184,25 @@ export const getDevTimeCategoriesApi = () =>
 
 export const getDevTicketLabelsApi = () =>
   api.get<string[]>("/dev-tickets/labels").then((r) => r.data);
+
+export const getDevStickyNotesApi = () =>
+  api.get<DevStickyNote[]>("/dev-tickets/sticky-notes").then((r) => r.data);
+
+export const createDevStickyNoteApi = (payload: {
+  body?: string;
+  color?: StickyNoteColor;
+}) => api.post<DevStickyNote>("/dev-tickets/sticky-notes", payload).then((r) => r.data);
+
+export const updateDevStickyNoteApi = (
+  id: string,
+  payload: { body?: string; color?: StickyNoteColor },
+) =>
+  api
+    .patch<DevStickyNote>(`/dev-tickets/sticky-notes/${id}`, payload)
+    .then((r) => r.data);
+
+export const deleteDevStickyNoteApi = (id: string) =>
+  api.delete(`/dev-tickets/sticky-notes/${id}`).then((r) => r.data);
 
 export const replaceDevTicketTimeEntriesApi = (
   ticketId: string,

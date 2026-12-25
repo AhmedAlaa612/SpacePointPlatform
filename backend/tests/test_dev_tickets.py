@@ -1377,3 +1377,71 @@ async def test_comment_replies_saved_labels_and_reviewer_notifications(client, d
     assert blocked.status_code == 404
 
 
+# ── Dev Backlog sticky notes ─────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_dev_sticky_notes_crud_and_guards(client, db):
+    dev = await _make_user(db, roles=["developer"], full_name="Dev Sticky")
+    admin = await _make_user(db, roles=["admin"], full_name="Admin Sticky")
+    student = await _make_user(db, roles=["student"], full_name="Student Sticky")
+
+    # Non-dev/non-admin blocked
+    assert (
+        await client.get("/dev-tickets/sticky-notes", headers=_headers(student))
+    ).status_code == 403
+    assert (
+        await client.post(
+            "/dev-tickets/sticky-notes",
+            json={"body": "nope", "color": "lime"},
+            headers=_headers(student),
+        )
+    ).status_code == 403
+
+    # Invalid color rejected
+    assert (
+        await client.post(
+            "/dev-tickets/sticky-notes",
+            json={"body": "bad color", "color": "neon_purple"},
+            headers=_headers(dev),
+        )
+    ).status_code == 422
+
+    # Create
+    created = await client.post(
+        "/dev-tickets/sticky-notes",
+        json={"body": "Check deploy tonight", "color": "lime"},
+        headers=_headers(dev),
+    )
+    assert created.status_code == 201, created.text
+    note_id = created.json()["id"]
+    assert created.json()["color"] == "lime"
+    assert created.json()["body"] == "Check deploy tonight"
+
+    # Admin sees shared note & edits body + color
+    listed = await client.get("/dev-tickets/sticky-notes", headers=_headers(admin))
+    assert listed.status_code == 200
+    assert any(n["id"] == note_id for n in listed.json())
+
+    updated = await client.patch(
+        f"/dev-tickets/sticky-notes/{note_id}",
+        json={"body": "Deploy verified", "color": "green"},
+        headers=_headers(admin),
+    )
+    assert updated.status_code == 200
+    assert updated.json()["body"] == "Deploy verified"
+    assert updated.json()["color"] == "green"
+
+    # Delete
+    deleted = await client.delete(
+        f"/dev-tickets/sticky-notes/{note_id}", headers=_headers(dev)
+    )
+    assert deleted.status_code == 204
+    assert (
+        await client.delete(
+            f"/dev-tickets/sticky-notes/{note_id}", headers=_headers(dev)
+        )
+    ).status_code == 404
+
+
+

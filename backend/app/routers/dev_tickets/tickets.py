@@ -12,6 +12,7 @@ from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import (
@@ -20,6 +21,7 @@ from app.core.dependencies import (
     require_developer,
 )
 from app.db.session import get_db
+from app.models.dev_tickets import DevStickyNote, MAX_STICKY_NOTES
 from app.models.user import User
 from app.schemas.dev_tickets import (
     AdminTrackerOut,
@@ -36,6 +38,9 @@ from app.schemas.dev_tickets import (
     QueueReorderIn,
     ReadReceiptsOut,
     ReviewDecisionIn,
+    StickyNoteCreate,
+    StickyNoteOut,
+    StickyNoteUpdate,
     TicketCardOut,
     TicketDetailOut,
     TimeEntryReplaceIn,
@@ -195,6 +200,90 @@ async def labels_route(
     db: AsyncSession = Depends(get_db),
 ):
     return await queries_svc.list_ticket_labels(db)
+
+
+# ── Shared Dev Backlog sticky notes ──────────────────────────────────────────
+
+
+@router.get("/sticky-notes", response_model=list[StickyNoteOut])
+async def list_sticky_notes_route(
+    current: User = Depends(require_developer),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(DevStickyNote).order_by(
+                DevStickyNote.sort_order.asc(),
+                DevStickyNote.created_at.asc(),
+            )
+        )
+    ).scalars().all()
+    return rows
+
+
+@router.post(
+    "/sticky-notes",
+    response_model=StickyNoteOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_sticky_note_route(
+    payload: StickyNoteCreate,
+    current: User = Depends(require_developer),
+    db: AsyncSession = Depends(get_db),
+):
+    count, max_order = (
+        await db.execute(
+            select(func.count(DevStickyNote.id), func.coalesce(func.max(DevStickyNote.sort_order), -1))
+        )
+    ).one()
+    if count >= MAX_STICKY_NOTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"You can keep up to {MAX_STICKY_NOTES} sticky notes on the dashboard.",
+        )
+    note = DevStickyNote(
+        body=payload.body,
+        color=payload.color,
+        sort_order=int(max_order) + 1,
+        created_by_user_id=current.id,
+    )
+    db.add(note)
+    await db.commit()
+    await db.refresh(note)
+    return note
+
+
+@router.patch("/sticky-notes/{note_id}", response_model=StickyNoteOut)
+async def update_sticky_note_route(
+    note_id: uuid.UUID,
+    payload: StickyNoteUpdate,
+    current: User = Depends(require_developer),
+    db: AsyncSession = Depends(get_db),
+):
+    note = await db.get(DevStickyNote, note_id)
+    if note is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sticky note not found")
+    if payload.body is not None:
+        note.body = payload.body
+    if payload.color is not None:
+        note.color = payload.color
+    await db.commit()
+    await db.refresh(note)
+    return note
+
+
+@router.delete("/sticky-notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_sticky_note_route(
+    note_id: uuid.UUID,
+    current: User = Depends(require_developer),
+    db: AsyncSession = Depends(get_db),
+):
+    note = await db.get(DevStickyNote, note_id)
+    if note is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sticky note not found")
+    await db.delete(note)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/queue/reorder")

@@ -414,7 +414,7 @@ body:not(:has(.sp-legacy-lms)) .orbit-ui input.orbit-input::placeholder {
      "hidden" role checkboxes showed up inside their chips. */
   input:not([type="checkbox"]):not([type="radio"]):not(.hidden):not(.sr-only),
   select:not(.hidden):not(.sr-only),
-  textarea:not(.hidden):not(.sr-only) {
+  textarea:not(.hidden):not(.sr-only):not(.sp-sticky-note-textarea) {
     display: flex;
     border-radius: var(--radius);
     border: 1px solid hsl(var(--border));
@@ -449,13 +449,13 @@ body:not(:has(.sp-legacy-lms)) .orbit-ui input.orbit-input::placeholder {
 
   input:not([type="checkbox"]):not([type="radio"]):focus,
   select:focus,
-  textarea:focus {
+  textarea:not(.sp-sticky-note-textarea):focus {
     border-color: hsl(var(--ring));
     box-shadow: 0 0 0 1px hsl(var(--ring));
   }
 
   input::placeholder,
-  textarea::placeholder {
+  textarea:not(.sp-sticky-note-textarea)::placeholder {
     color: hsl(var(--muted-foreground));
   }
 
@@ -740,7 +740,7 @@ select optgroup {
 
 body:not(:has(.sp-legacy-lms)) input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):not(.hidden):not(.sr-only),
 body:not(:has(.sp-legacy-lms)) select:not(.hidden):not(.sr-only),
-body:not(:has(.sp-legacy-lms)) textarea:not(.hidden):not(.sr-only) {
+body:not(:has(.sp-legacy-lms)) textarea:not(.hidden):not(.sr-only):not(.sp-sticky-note-textarea) {
   background-color: transparent !important;
   border: var(--sp-control-border-width) solid var(--sp-control-border-color) !important;
   border-radius: var(--sp-control-radius) !important;
@@ -755,9 +755,35 @@ body:not(:has(.sp-legacy-lms)) input[type="radio"]:not(.hidden):not(.sr-only) {
 
 body:not(:has(.sp-legacy-lms)) input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):focus,
 body:not(:has(.sp-legacy-lms)) select:focus,
-body:not(:has(.sp-legacy-lms)) textarea:focus {
+body:not(:has(.sp-legacy-lms)) textarea:not(.sp-sticky-note-textarea):focus {
   border-color: var(--sp-cta-bg) !important;
   box-shadow: 0 0 0 1px var(--sp-cta-bg) !important;
+}
+
+.sp-sticky-note-textarea {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  resize: none;
+  overflow-y: auto;
+  font-family: "Segoe Print", "Bradley Hand", "Chalkboard SE", cursive !important;
+  font-size: 20px !important;
+  line-height: 1.18 !important;
+  letter-spacing: 0.015em !important;
+  scrollbar-width: auto !important;
+  scrollbar-color: auto !important;
+  color-scheme: dark;
+}
+
+.sp-sticky-note-textarea::placeholder {
+  color: currentColor;
+  opacity: 0.45;
 }
 
 .sp-wireframe-header select {
@@ -768,7 +794,7 @@ body:not(:has(.sp-legacy-lms)) textarea:focus {
 
 body:not(:has(.sp-legacy-lms)) .bg-card:not(aside):not(header) input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):not(.hidden):not(.sr-only),
 body:not(:has(.sp-legacy-lms)) .bg-card:not(aside):not(header) select:not(.hidden):not(.sr-only),
-body:not(:has(.sp-legacy-lms)) .bg-card:not(aside):not(header) textarea:not(.hidden):not(.sr-only) {
+body:not(:has(.sp-legacy-lms)) .bg-card:not(aside):not(header) textarea:not(.hidden):not(.sr-only):not(.sp-sticky-note-textarea) {
   background-color: transparent !important;
   border: var(--sp-control-border-width) solid var(--sp-control-border-color) !important;
   color: var(--sp-card-input-fg) !important;
@@ -903,38 +929,38 @@ html:not(.dark):not(:has(.sp-legacy-lms)) {
 
 /* Soft, theme-matched scrollbars (desktop/fine-pointer portal-only, never applied to .sp-legacy-lms) */
 @media (hover: hover) and (pointer: fine) {
-  body:not(:has(.sp-legacy-lms)) * {
+  body:not(:has(.sp-legacy-lms)) *:not(.sp-sticky-note-textarea) {
     scrollbar-width: thin;
     scrollbar-color: rgba(100, 90, 80, 0.28) transparent;
   }
 
-  .dark body:not(:has(.sp-legacy-lms)) * {
+  .dark body:not(:has(.sp-legacy-lms)) *:not(.sp-sticky-note-textarea) {
     scrollbar-color: rgba(167, 125, 255, 0.25) transparent;
   }
 
-  body:not(:has(.sp-legacy-lms)) ::-webkit-scrollbar {
+  body:not(:has(.sp-legacy-lms)) *:not(.sp-sticky-note-textarea)::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
 
-  body:not(:has(.sp-legacy-lms)) ::-webkit-scrollbar-track {
+  body:not(:has(.sp-legacy-lms)) *:not(.sp-sticky-note-textarea)::-webkit-scrollbar-track {
     background: transparent;
   }
 
-  body:not(:has(.sp-legacy-lms)) ::-webkit-scrollbar-thumb {
+  body:not(:has(.sp-legacy-lms)) *:not(.sp-sticky-note-textarea)::-webkit-scrollbar-thumb {
     background: rgba(100, 90, 80, 0.28);
     border-radius: 9999px;
   }
 
-  body:not(:has(.sp-legacy-lms)) ::-webkit-scrollbar-thumb:hover {
+  body:not(:has(.sp-legacy-lms)) *:not(.sp-sticky-note-textarea)::-webkit-scrollbar-thumb:hover {
     background: rgba(100, 90, 80, 0.45);
   }
 
-  .dark body:not(:has(.sp-legacy-lms)) ::-webkit-scrollbar-thumb {
+  .dark body:not(:has(.sp-legacy-lms)) *:not(.sp-sticky-note-textarea)::-webkit-scrollbar-thumb {
     background: rgba(167, 125, 255, 0.25);
   }
 
-  .dark body:not(:has(.sp-legacy-lms)) ::-webkit-scrollbar-thumb:hover {
+  .dark body:not(:has(.sp-legacy-lms)) *:not(.sp-sticky-note-textarea)::-webkit-scrollbar-thumb:hover {
     background: rgba(167, 125, 255, 0.42);
   }
 }

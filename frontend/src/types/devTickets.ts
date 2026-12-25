@@ -330,3 +330,15 @@ export type DevTicketWorkflowPayload =
       linked_article_ids?: string[];
       links?: DevTicketLinkInput[];
     };
+
+export type StickyNoteColor = "lime" | "green" | "red" | "blue";
+
+export interface DevStickyNote {
+  id: string;
+  body: string;
+  color: StickyNoteColor;
+  sort_order: number;
+  created_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+}

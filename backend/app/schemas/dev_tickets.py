@@ -328,3 +328,28 @@ class UploadResultOut(BaseModel):
     attachment: AttachmentOut
     attachment_used_bytes: int
     attachment_limit_bytes: int
+
+
+StickyNoteColor = Literal["lime", "green", "red", "blue"]
+
+
+class StickyNoteCreate(BaseModel):
+    body: str = Field(default="", max_length=500)
+    color: StickyNoteColor = "lime"
+
+
+class StickyNoteUpdate(BaseModel):
+    body: Optional[str] = Field(default=None, max_length=500)
+    color: Optional[StickyNoteColor] = None
+
+
+class StickyNoteOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    body: str
+    color: StickyNoteColor
+    sort_order: int = 0
+    created_by_user_id: Optional[uuid.UUID] = None
+    created_at: datetime
+    updated_at: datetime

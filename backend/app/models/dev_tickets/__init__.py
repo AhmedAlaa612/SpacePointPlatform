@@ -6,7 +6,10 @@ from app.models.dev_tickets.ticket import (  # noqa: F401
     DevTicket,
 )
 from app.models.dev_tickets.engagement import (  # noqa: F401
+    MAX_STICKY_NOTES,
     MAX_TICKET_ATTACHMENT_BYTES,
+    STICKY_NOTE_COLORS,
+    DevStickyNote,
     DevTicketAssignee,
     DevTicketAttachment,
     DevTicketComment,

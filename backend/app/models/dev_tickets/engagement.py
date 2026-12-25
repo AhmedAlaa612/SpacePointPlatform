@@ -179,3 +179,40 @@ class DevTicketTimeEntry(Base):
         onupdate=lambda: datetime.now(timezone.utc),
         server_default=text("now()"),
     )
+
+
+STICKY_NOTE_COLORS = ("lime", "green", "red", "blue")
+MAX_STICKY_NOTES = 12
+
+
+class DevStickyNote(Base):
+    """Shared paperclipped scratch notes displayed on the Dev Backlog dashboard."""
+
+    __tablename__ = "dev_sticky_notes"
+    __table_args__ = (
+        CheckConstraint(
+            "color IN ('lime', 'green', 'red', 'blue')",
+            name="ck_dev_sticky_notes_color",
+        ),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    body = Column(Text, nullable=False, default="", server_default=text("''"))
+    color = Column(String(16), nullable=False, default="lime", server_default=text("'lime'"))
+    sort_order = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    created_by_user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        server_default=text("now()"),
+    )
+    updated_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        server_default=text("now()"),
+    )

@@ -24,12 +24,14 @@ import { PaginationBar } from "@/components/ui/PaginationBar";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { DEFAULT_PAGE_SIZE } from "@/types/pagination";
 import {
+  createDevStickyNoteApi,
   getDevBoardApi,
   getDevTicketsPagedApi,
   reorderDevQueueApi,
 } from "@/api/devTickets";
 import type {
   DevBoardFilters,
+  DevStickyNote,
   DevTicketCard,
   TicketStatus,
   TicketType,
@@ -41,6 +43,10 @@ import {
 } from "@/types/devTickets";
 import { TicketCard } from "@/components/dev/TicketCard";
 import { AdminTrackerTab } from "@/components/dev/AdminTrackerTab";
+import {
+  DevStickyNotesStrip,
+  STICKY_COLOR_ORDER,
+} from "@/components/dev/DevStickyNotesStrip";
 import { PulseStrip } from "@/components/dev/PulseStrip";
 import { CreateTicketModal } from "@/components/dev/CreateTicketModal";
 import { TicketDetailDrawer } from "@/pages/dev/TicketDetailDrawer";
@@ -78,6 +84,7 @@ export default function DevBacklog() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [createOpen, setCreateOpen] = useState(false);
+  const [focusNoteId, setFocusNoteId] = useState<string | null>(null);
   const [columnLimits, setColumnLimits] = useState<Record<TicketStatus, number>>(
     () =>
       TICKET_STATUS_ORDER.reduce(
@@ -160,6 +167,28 @@ export default function DevBacklog() {
     },
   });
 
+  const addStickyMut = useMutation({
+    mutationFn: () => {
+      const existing =
+        qc.getQueryData<DevStickyNote[]>(["dev-tickets", "sticky-notes"]) ?? [];
+      const nextColor = STICKY_COLOR_ORDER[existing.length % STICKY_COLOR_ORDER.length];
+      return createDevStickyNoteApi({ body: "", color: nextColor });
+    },
+    onSuccess: (created) => {
+      qc.setQueryData<DevStickyNote[]>(["dev-tickets", "sticky-notes"], (prev = []) => [
+        ...prev,
+        created,
+      ]);
+      setFocusNoteId(created.id);
+    },
+    onError: (e) => {
+      toast.error(
+        (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
+          "Could not attach sticky note",
+      );
+    },
+  });
+
   const boardColumns = boardQuery.data?.columns ?? [];
   const queueColumn = boardColumns.find((c) => c.status === "queue");
   const queueItems = queueColumn?.items ?? [];
@@ -191,6 +220,14 @@ export default function DevBacklog() {
           Dev Backlog
         </h1>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={addStickyMut.isPending}
+            onClick={() => addStickyMut.mutate()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-border px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary disabled:opacity-50"
+          >
+            <Plus size={14} /> Note
+          </button>
           <Link
             to="/docs"
             search={{} as never}
@@ -215,27 +252,33 @@ export default function DevBacklog() {
         </div>
       </div>
 
-      <SubNavTabs
-        tabs={
-          isAdmin
-            ? [
-                { key: "submitted" as const, label: "Submitted" },
-                { key: "work" as const, label: "Work Board" },
-                { key: "admin-tracker" as const, label: "Overview" },
-              ]
-            : [
-                { key: "submitted" as const, label: "Submitted" },
-                { key: "work" as const, label: "Work Board" },
-              ]
-        }
-        active={backlogSection}
-        onChange={(section) => {
-          setBacklogSection(section);
-          if (section === "work" && statusFilter === "submitted") {
-            setStatusFilter("");
+      <div className="flex flex-col gap-0">
+        <SubNavTabs
+          tabs={
+            isAdmin
+              ? [
+                  { key: "submitted" as const, label: "Submitted" },
+                  { key: "work" as const, label: "Work Board" },
+                  { key: "admin-tracker" as const, label: "Overview" },
+                ]
+              : [
+                  { key: "submitted" as const, label: "Submitted" },
+                  { key: "work" as const, label: "Work Board" },
+                ]
           }
-        }}
-      />
+          active={backlogSection}
+          onChange={(section) => {
+            setBacklogSection(section);
+            if (section === "work" && statusFilter === "submitted") {
+              setStatusFilter("");
+            }
+          }}
+        />
+        <DevStickyNotesStrip
+          focusNoteId={focusNoteId}
+          onFocusedNote={() => setFocusNoteId(null)}
+        />
+      </div>
 
       {isAdmin && backlogSection === "admin-tracker" && <AdminTrackerTab />}
       {backlogSection !== "admin-tracker" && (
