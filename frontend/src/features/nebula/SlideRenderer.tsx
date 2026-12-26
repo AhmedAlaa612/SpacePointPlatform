@@ -905,7 +905,7 @@ export function SlideRenderer({
     br: { bottom: 28, right: 40 },
   };
 
-  const renderLogo = (bgHex?: string | null) => {
+  const renderLogo = (_bgHex?: string | null) => {
     if (!showLogo) return null;
     if (brandKit?.logo_url) {
       const customH = Math.max(16, Math.min(160, Number(brandKit.tokens_json?.logo_size) || 42));

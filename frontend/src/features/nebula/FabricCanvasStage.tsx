@@ -22,7 +22,7 @@ import {
   type NebulaSlide,
 } from "@/types/nebula";
 import spLogoOriginal from "@/assets/icons/spacepoint-logo-original.png";
-import { isDarkHex, resolveTheme } from "@/features/nebula/SlideRenderer";
+import { resolveTheme } from "@/features/nebula/SlideRenderer";
 import { buildIconDataUrl } from "@/features/nebula/iconUtils";
 import { buildChartDataUrl } from "@/features/nebula/chartUtils";
 import { buildPolygonPathD } from "@/features/nebula/shapeUtils";

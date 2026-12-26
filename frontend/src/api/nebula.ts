@@ -176,7 +176,7 @@ export async function listNebulaBrandKitsApi(): Promise<NebulaBrandKit[]> {
 
 export async function createNebulaBrandKitApi(payload: {
   name: string;
-  tokens_json?: Record<string, string>;
+  tokens_json?: Record<string, string | number | boolean>;
   is_default?: boolean;
   logo_url?: string | null;
 }): Promise<NebulaBrandKit> {
