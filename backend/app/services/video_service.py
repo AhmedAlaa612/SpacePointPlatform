@@ -108,27 +108,15 @@ def _hls_backend(video: Video) -> str | None:
 def _source_backend(video: Video) -> str | None:
     """Where this video's `source_bucket`/`source_path` bytes live.
 
-    The rule is about who reads the bytes, not what they are:
-
-    - `hls_encrypted`: the source is a pre-transcode INPUT that only the ARQ
-      worker ever opens. It stays on the default backend (local disk) — no
-      student request touches it, and keeping it there means a transcode does
-      not have to pull hundreds of megabytes back over the network first.
     - `direct`: the source IS the asset the browser fetches, so it follows the
-      row's storage_backend like any other student-facing bytes.
-
-    That distinction matters more than it looks. Served from local storage, a
-    `direct` video goes through GET /files, which Fernet-decrypts the WHOLE
-    blob into memory and returns one non-range response — Fernet is
-    all-or-nothing, so byte ranges are not merely unimplemented there, they
-    are unimplementable. A <video> element depends on ranges: it range-fetches
-    the moov atom (at the END of any MP4 not written with +faststart) before
-    it can play, and range-fetches again on every seek. Against a
-    non-range-serving origin each of those restarts the entire download, which
-    presents as a video that flashes one frame and drops back to buffering
-    forever. An object store answers ranges natively, which is the actual fix.
+      row's `storage_backend`.
+    - `hls_encrypted`: follows `source_storage_backend` — `None` (local VPS
+      disk) for legacy multipart uploads, or `"r2"` for direct-to-R2 presigned
+      multipart uploads.
     """
-    return _hls_backend(video) if video.upload_mode == "direct" else None
+    if video.upload_mode == "direct":
+        return _hls_backend(video)
+    return video.source_storage_backend or None
 
 
 def _content_type_for(name: str) -> str:
@@ -162,6 +150,16 @@ class EncodeResult:
     playlist: bytes             # raw .m3u8 text, relative segment/key filenames
     segments: dict[str, bytes]  # filename -> .ts bytes
     key: bytes                  # 16-byte AES-128 key
+    duration_seconds: int | None
+
+
+@dataclass
+class DiskEncodeResult:
+    """On-disk HLS output for streaming uploads to storage without holding all
+    segments in RAM."""
+    playlist_path: Path
+    segment_paths: list[Path]
+    key_path: Path
     duration_seconds: int | None
 
 
@@ -268,79 +266,93 @@ def _can_copy(info: SourceInfo) -> bool:
     )
 
 
-def _ffmpeg_encode_hls_sync(source: Path) -> EncodeResult:
+def _ffmpeg_encode_hls_to_dir_sync(source: Path, out_dir: Path) -> DiskEncodeResult:
     key = os.urandom(16)
     iv = os.urandom(16).hex()
 
+    out_dir.mkdir(parents=True, exist_ok=True)
+    key_file = out_dir / "key.bin"
+    key_file.write_bytes(key)
+    keyinfo_file = out_dir / "keyinfo"
+    # Line 1 is embedded literally as the playlist's key URI by ffmpeg —
+    # a placeholder; the serving route rewrites it per-request to a
+    # token-gated URL, never a static one.
+    keyinfo_file.write_text(f"key\n{key_file}\n{iv}\n")
+
+    playlist_path = out_dir / "playlist.m3u8"
+    segment_pattern = str(out_dir / "segment_%03d.ts")
+
+    info = _probe_source(source)
+    codec_args = (
+        ["-c", "copy"] if _can_copy(info)
+        else [
+            # Explicit stream selection. iPhone recordings — which is what
+            # this library is — carry several `mebx` timed-metadata streams
+            # alongside video and audio; none of them belong in an mpegts
+            # segment. `0:a:0?` keeps a silent source from failing outright.
+            "-map", "0:v:0", "-map", "0:a:0?",
+            # min() clamps rather than forcing: `scale=-2:1080` would
+            # UPSCALE anything already smaller, producing a bigger, softer
+            # file than the source. force_divisible_by=2 keeps both
+            # dimensions even, which H.264 4:2:0 requires.
+            "-vf",
+            f"scale='min(1920,iw)':'min({_MAX_HEIGHT},ih)'"
+            f":force_original_aspect_ratio=decrease:force_divisible_by=2,fps={_MAX_FPS}",
+            # veryfast, not fast/medium: the API and this worker share one
+            # 4-vCPU box, and the sources are 4K HEVC whose decode alone
+            # costs more than the encode. The -maxrate cap absorbs the
+            # slight bitrate cost of the faster preset.
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+            "-maxrate", f"{_TARGET_MAX_KBPS}k", "-bufsize", f"{_TARGET_MAX_KBPS * 2}k",
+            # Guarantees decode on older Android/Safari, for an audience
+            # whose devices we do not control.
+            "-profile:v", "high", "-level", "4.1", "-pix_fmt", "yuv420p",
+            # Forced keyframes at exactly the segment boundary so -hls_time
+            # cuts land precisely instead of drifting to wherever the
+            # encoder's own GOP structure put the nearest keyframe. Only
+            # meaningful here — the -c copy path above cannot move existing
+            # keyframes without re-encoding, so its segments land on the
+            # first source keyframe at or after the target.
+            "-force_key_frames", f"expr:gte(t,n_forced*{_SEGMENT_SECONDS})",
+            # Speech at 96k stereo AAC is transparent; the sources carry
+            # 128-192k of mostly-silence room tone.
+            "-c:a", "aac", "-b:a", "96k", "-ac", "2",
+        ]
+    )
+    _run([
+        "ffmpeg", "-y", "-i", str(source), *codec_args,
+        "-f", "hls", "-hls_time", str(_SEGMENT_SECONDS), "-hls_playlist_type", "vod",
+        "-hls_key_info_file", str(keyinfo_file),
+        "-hls_segment_filename", segment_pattern,
+        str(playlist_path),
+    ], low_priority=True)
+
+    return DiskEncodeResult(
+        playlist_path=playlist_path,
+        segment_paths=sorted(out_dir.glob("segment_*.ts")),
+        key_path=key_file,
+        duration_seconds=info.duration_seconds,
+    )
+
+
+def _ffmpeg_encode_hls_sync(source: Path) -> EncodeResult:
     with tempfile.TemporaryDirectory() as tmp:
-        tmp_path = Path(tmp)
-        key_file = tmp_path / "key.bin"
-        key_file.write_bytes(key)
-        keyinfo_file = tmp_path / "keyinfo"
-        # Line 1 is embedded literally as the playlist's key URI by ffmpeg —
-        # a placeholder; the serving route rewrites it per-request to a
-        # token-gated URL, never a static one.
-        keyinfo_file.write_text(f"key\n{key_file}\n{iv}\n")
-
-        playlist_path = tmp_path / "playlist.m3u8"
-        segment_pattern = str(tmp_path / "segment_%03d.ts")
-
-        info = _probe_source(source)
-        codec_args = (
-            ["-c", "copy"] if _can_copy(info)
-            else [
-                # Explicit stream selection. iPhone recordings — which is what
-                # this library is — carry several `mebx` timed-metadata streams
-                # alongside video and audio; none of them belong in an mpegts
-                # segment. `0:a:0?` keeps a silent source from failing outright.
-                "-map", "0:v:0", "-map", "0:a:0?",
-                # min() clamps rather than forcing: `scale=-2:1080` would
-                # UPSCALE anything already smaller, producing a bigger, softer
-                # file than the source. force_divisible_by=2 keeps both
-                # dimensions even, which H.264 4:2:0 requires.
-                "-vf",
-                f"scale='min(1920,iw)':'min({_MAX_HEIGHT},ih)'"
-                f":force_original_aspect_ratio=decrease:force_divisible_by=2,fps={_MAX_FPS}",
-                # veryfast, not fast/medium: the API and this worker share one
-                # 4-vCPU box, and the sources are 4K HEVC whose decode alone
-                # costs more than the encode. The -maxrate cap absorbs the
-                # slight bitrate cost of the faster preset.
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                "-maxrate", f"{_TARGET_MAX_KBPS}k", "-bufsize", f"{_TARGET_MAX_KBPS * 2}k",
-                # Guarantees decode on older Android/Safari, for an audience
-                # whose devices we do not control.
-                "-profile:v", "high", "-level", "4.1", "-pix_fmt", "yuv420p",
-                # Forced keyframes at exactly the segment boundary so -hls_time
-                # cuts land precisely instead of drifting to wherever the
-                # encoder's own GOP structure put the nearest keyframe. Only
-                # meaningful here — the -c copy path above cannot move existing
-                # keyframes without re-encoding, so its segments land on the
-                # first source keyframe at or after the target.
-                "-force_key_frames", f"expr:gte(t,n_forced*{_SEGMENT_SECONDS})",
-                # Speech at 96k stereo AAC is transparent; the sources carry
-                # 128-192k of mostly-silence room tone.
-                "-c:a", "aac", "-b:a", "96k", "-ac", "2",
-            ]
-        )
-        _run([
-            "ffmpeg", "-y", "-i", str(source), *codec_args,
-            "-f", "hls", "-hls_time", str(_SEGMENT_SECONDS), "-hls_playlist_type", "vod",
-            "-hls_key_info_file", str(keyinfo_file),
-            "-hls_segment_filename", segment_pattern,
-            str(playlist_path),
-        ], low_priority=True)
-
-        segments = {p.name: p.read_bytes() for p in sorted(tmp_path.glob("segment_*.ts"))}
+        disk = _ffmpeg_encode_hls_to_dir_sync(source, Path(tmp))
+        segments = {p.name: p.read_bytes() for p in disk.segment_paths}
         return EncodeResult(
-            playlist=playlist_path.read_bytes(),
+            playlist=disk.playlist_path.read_bytes(),
             segments=segments,
-            key=key,
-            duration_seconds=info.duration_seconds,
+            key=disk.key_path.read_bytes(),
+            duration_seconds=disk.duration_seconds,
         )
 
 
 async def _ffmpeg_encode_hls(source: Path) -> EncodeResult:
     return await anyio.to_thread.run_sync(_ffmpeg_encode_hls_sync, source)
+
+
+async def _ffmpeg_encode_hls_to_dir(source: Path, out_dir: Path) -> DiskEncodeResult:
+    return await anyio.to_thread.run_sync(_ffmpeg_encode_hls_to_dir_sync, source, out_dir)
 
 
 # ── Attach / detach ─────────────────────────────────────────────────────
@@ -450,6 +462,7 @@ async def attach_upload(
     # them afterwards would upload to the wrong place.
     video.upload_mode = mode
     video.storage_backend = _NEW_UPLOAD_BACKEND
+    video.source_storage_backend = None
 
     suffix = Path(filename or "video.mp4").suffix or ".mp4"
     source_path = f"{video.id}/source{suffix}"
@@ -463,6 +476,50 @@ async def attach_upload(
     video.status_error = None
     video.embed_url = None
     video.source_bucket = SOURCE_BUCKET
+    video.source_path = source_path
+    video.playlist_path = None
+    video.key_path = None
+    video.duration_seconds = None
+    video.created_by = created_by
+    await db.commit()
+    await db.refresh(video)
+    return video
+
+
+async def attach_uploaded_source(
+    db: AsyncSession,
+    *,
+    owner_type: str,
+    owner_id: uuid.UUID,
+    source_bucket: str,
+    source_path: str,
+    source_backend: str | None = _NEW_UPLOAD_BACKEND,
+    mode: Literal["hls_encrypted", "direct"] = "hls_encrypted",
+    created_by: uuid.UUID | None = None,
+) -> Video:
+    """Attach a pre-uploaded source object (e.g. direct-to-R2 presigned
+    multipart upload) to `(owner_type, owner_id)`.
+
+    Because the new bytes were staged under an isolated key (`uploads/{nonce}/...`)
+    before this function is called, replacing an existing video safely cleans up
+    only the old video's objects — cancelling mid-upload never touches the live
+    video. Caller is responsible for calling `enqueue_transcode` afterward."""
+    existing = await get_video_for_owner(db, owner_type=owner_type, owner_id=owner_id)
+    if existing is not None:
+        await _delete_storage(existing)
+        video = existing
+    else:
+        video = Video(id=uuid.uuid4(), owner_type=owner_type, owner_id=owner_id)
+        db.add(video)
+
+    video.provider = "upload"
+    video.upload_mode = mode
+    video.storage_backend = _NEW_UPLOAD_BACKEND
+    video.source_storage_backend = source_backend
+    video.status = "ready" if mode == "direct" else "pending"
+    video.status_error = None
+    video.embed_url = None
+    video.source_bucket = source_bucket
     video.source_path = source_path
     video.playlist_path = None
     video.key_path = None
@@ -510,8 +567,6 @@ async def run_encrypted_transcode(
     silently writing a "r2"-stamped row's output to the wrong place. Rolling
     a single video back to the VPS is `move_to_backend`'s job (a copy, not a
     re-encode) for exactly this reason — see the migration script."""
-    encode = encoder or _ffmpeg_encode_hls
-
     video = await db.get(Video, video_id)
     if video is None:
         logger.warning("run_encrypted_transcode: no Video row %s", video_id)
@@ -559,41 +614,53 @@ async def run_encrypted_transcode(
         arq_redis_lock = None
 
     try:
-        source_bytes = await storage.download_file(video.source_bucket, video.source_path)
-        with tempfile.TemporaryDirectory() as tmp:
-            source_file = Path(tmp) / "source"
-            source_file.write_bytes(source_bytes)
-            result = await encode(source_file)
+        src_bucket = video.source_bucket
+        src_path = video.source_path
+        src_backend = _source_backend(video)
+        if not (src_bucket and src_path):
+            raise FileNotFoundError(f"Video {video_id} has no source file on record")
 
-        # Reuse the row's established prefix rather than always writing to
-        # str(video_id), so a RE-encode overwrites in place instead of
-        # relocating. Rows backfilled by the unify_video_service migration
-        # carry an owner_id-shaped prefix (playlist_path was copied verbatim
-        # onto a freshly-generated id, so prefix != video.id for every video
-        # that predates that migration); a fresh upload has no playlist_path
-        # yet and gets video.id, exactly as before.
-        #
-        # Keeping the prefix stable is what makes a hot re-encode's old copy a
-        # true rollback: the pre-existing tree on the OLD backend and the
-        # newly written tree on `target` occupy the SAME key, untouched by
-        # each other (different physical stores), so setting this row's
-        # storage_backend back to the old value re-serves the old output
-        # as-is. Writing to a new prefix would strand that old copy at a path
-        # nothing points at.
         prefix = video.playlist_path.rsplit("/", 1)[0] if video.playlist_path else str(video_id)
         hls_backend = target
-        for name, data in result.segments.items():
-            await storage.upload_to_path(
-                HLS_BUCKET, f"{prefix}/{name}", data, "video/mp2t", backend=hls_backend
-            )
-        await storage.upload_to_path(
-            HLS_BUCKET, f"{prefix}/playlist.m3u8", result.playlist,
-            "application/vnd.apple.mpegurl", backend=hls_backend,
-        )
-        await storage.upload_to_path(
-            HLS_BUCKET, f"{prefix}/key.bin", result.key,
-            "application/octet-stream", backend=hls_backend,
-        )
+        source_suffix = Path(src_path).suffix or ".mp4"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            source_file = tmp_path / f"source{source_suffix}"
+            await storage.download_to_path(src_bucket, src_path, source_file, backend=src_backend)
+
+            if encoder is not None:
+                result = await encoder(source_file)
+                for name, data in result.segments.items():
+                    await storage.upload_to_path(
+                        HLS_BUCKET, f"{prefix}/{name}", data, "video/mp2t", backend=hls_backend
+                    )
+                await storage.upload_to_path(
+                    HLS_BUCKET, f"{prefix}/playlist.m3u8", result.playlist,
+                    "application/vnd.apple.mpegurl", backend=hls_backend,
+                )
+                await storage.upload_to_path(
+                    HLS_BUCKET, f"{prefix}/key.bin", result.key,
+                    "application/octet-stream", backend=hls_backend,
+                )
+                duration_seconds = result.duration_seconds
+            else:
+                out_dir = tmp_path / "hls"
+                disk_result = await _ffmpeg_encode_hls_to_dir(source_file, out_dir)
+                for seg_path in disk_result.segment_paths:
+                    await storage.upload_from_path(
+                        HLS_BUCKET, f"{prefix}/{seg_path.name}", seg_path,
+                        "video/mp2t", backend=hls_backend,
+                    )
+                await storage.upload_from_path(
+                    HLS_BUCKET, f"{prefix}/playlist.m3u8", disk_result.playlist_path,
+                    "application/vnd.apple.mpegurl", backend=hls_backend,
+                )
+                await storage.upload_from_path(
+                    HLS_BUCKET, f"{prefix}/key.bin", disk_result.key_path,
+                    "application/octet-stream", backend=hls_backend,
+                )
+                duration_seconds = disk_result.duration_seconds
 
         # The atomic swap. Everything above wrote to `target`; only now does
         # the row start pointing there, in the same commit that marks it ready.
@@ -601,10 +668,24 @@ async def run_encrypted_transcode(
         # new one. There is no in-between a request can observe.
         video.playlist_path = f"{prefix}/playlist.m3u8"
         video.key_path = f"{prefix}/key.bin"
-        video.duration_seconds = result.duration_seconds
+        video.duration_seconds = duration_seconds
         video.storage_backend = target
         video.status = "ready"
         await db.commit()
+
+        # Raw pre-transcode sources are no longer needed once HLS output is
+        # live and committed — delete best-effort so R2/VPS storage doesn't
+        # accumulate raw .mov/.mp4 uploads. Never runs on failure so failed
+        # jobs remain inspectable/retryable.
+        if not swap_in_place and src_bucket and src_path:
+            try:
+                await storage.delete_file(src_bucket, src_path, backend=src_backend)
+                video.source_bucket = None
+                video.source_path = None
+                video.source_storage_backend = None
+                await db.commit()
+            except Exception:  # noqa: BLE001 — cleanup must never undo a ready video
+                logger.exception("Failed to delete raw source for ready video %s", video_id)
     except asyncio.CancelledError:
         # arq's job_timeout cancels the task from outside — CancelledError is
         # a BaseException (not Exception, since Python 3.8), so it would

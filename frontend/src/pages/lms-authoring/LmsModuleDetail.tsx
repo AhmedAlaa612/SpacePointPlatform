@@ -22,6 +22,7 @@ import { MarkdownContent } from "@/components/lms/MarkdownContent"
 import { CodePracticeBlock } from "@/components/lms/interactive/CodePracticeBlock"
 import { HardwareLabBlock } from "@/components/lms/interactive/HardwareLabBlock"
 import { cn } from "@/lib/utils"
+import { getUploadErrorMessage, isDirectUploadCanceled, type VideoUploadPhase } from "@/lib/directVideoUpload"
 
 const KIND_ICON: Record<ModuleItemKind, React.ComponentType<{ size?: number; className?: string }>> = {
   text: FileText, quiz: HelpCircle, flashcards: Layers, video: VideoIcon, attachment: Paperclip,
@@ -1195,20 +1196,30 @@ function VideoUploadModal({ item, onClose, onSuccess }: { item: AdminItem; onClo
   const [error, setError] = useState("")
   const [result, setResult] = useState<string | null>(null)
   const [progress, setProgress] = useState(0)
+  const [phase, setPhase] = useState<VideoUploadPhase>("preparing")
   const abortRef = useRef<AbortController | null>(null)
 
   const mutation = useMutation({
     mutationFn: () => {
       const controller = new AbortController()
       abortRef.current = controller
+      setError("")
       setProgress(0)
-      return uploadVideoApi(item.id, file!, { signal: controller.signal, onProgress: setProgress })
+      setPhase("preparing")
+      return uploadVideoApi(item.id, file!, {
+        signal: controller.signal,
+        onProgress: setProgress,
+        onPhase: setPhase,
+      })
     },
-    onSuccess: (res) => setResult(`Uploaded — status: ${res.transcode_status}. Transcoding will run in the background.`),
-    onError: (e: any) => {
+    onSuccess: (res) => {
       abortRef.current = null
-      if (e?.code === "ERR_CANCELED") { setError(""); return }
-      setError(e?.response?.data?.detail ?? "Upload failed")
+      setResult(`Uploaded — status: ${res.transcode_status}. Transcoding will run in the background.`)
+    },
+    onError: (e: unknown) => {
+      abortRef.current = null
+      if (isDirectUploadCanceled(e)) { setError(""); return }
+      setError(getUploadErrorMessage(e, "Upload failed"))
     },
   })
 
@@ -1217,14 +1228,21 @@ function VideoUploadModal({ item, onClose, onSuccess }: { item: AdminItem; onClo
     abortRef.current = null
   }
 
+  const phaseLabel =
+    phase === "preparing"
+      ? "Preparing direct upload…"
+      : phase === "finalizing"
+      ? "Finalizing upload…"
+      : `Uploading — ${progress}%`
+
   return (
-    <Modal title={`Upload video — ${item.title ?? "Video"}`} onClose={onClose}>
+    <Modal title={`Upload video — ${item.title ?? "Video"}`} onClose={() => { if (mutation.isPending) cancel(); onClose() }}>
       <div className="flex flex-col gap-3">
-        <Field label="Video file (MP4, up to 2GB)">
+        <Field label="Video file (MP4, MOV, WebM — up to 4GB)">
           <input
             type="file" accept="video/*"
             disabled={mutation.isPending}
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => { setError(""); setFile(e.target.files?.[0] ?? null) }}
             className="w-full text-sm text-foreground file:mr-3 file:h-9 file:px-3 file:rounded-lg file:border-0 file:bg-primary file:text-primary-foreground file:text-sm file:cursor-pointer disabled:opacity-50"
           />
         </Field>
@@ -1233,7 +1251,7 @@ function VideoUploadModal({ item, onClose, onSuccess }: { item: AdminItem; onClo
             <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
               <div className="h-full bg-primary transition-[width] duration-150" style={{ width: `${progress}%` }} />
             </div>
-            <p className="text-xs text-muted-foreground">Uploading — {progress}%</p>
+            <p className="text-xs text-muted-foreground">{phaseLabel}</p>
           </div>
         )}
         {result && <p className="text-xs text-primary">{result}</p>}

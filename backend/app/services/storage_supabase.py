@@ -9,6 +9,7 @@ which dispatches on settings.STORAGE_BACKEND (GO_LIVE §3.A3).
 """
 
 from functools import lru_cache
+from pathlib import Path
 
 import anyio
 from supabase import Client, create_client
@@ -85,6 +86,22 @@ async def download_file(bucket: str, path: str) -> bytes:
         return _client().storage.from_(bucket).download(path)
 
     return await anyio.to_thread.run_sync(_do)
+
+
+async def download_to_path(bucket: str, path: str, dest: Path) -> Path:
+    data = await download_file(bucket, path)
+
+    def _write() -> Path:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        return dest
+
+    return await anyio.to_thread.run_sync(_write)
+
+
+async def upload_from_path(bucket: str, path: str, src: Path, content_type: str) -> str:
+    data = await anyio.to_thread.run_sync(src.read_bytes)
+    return await upload_to_path(bucket, path, data, content_type)
 
 
 async def list_files(bucket: str, path: str = "") -> list[dict]:

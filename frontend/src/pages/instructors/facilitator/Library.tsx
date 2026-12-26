@@ -13,6 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { EmptyState, PageHeader, Spinner } from "@/pages/instructors/components/common"
 import { PdfViewer } from "@/components/documents/PdfViewer"
 import { VideoPlayer } from "@/components/video/VideoPlayer"
+import { UploadProgressBar } from "@/components/ui/UploadProgressBar"
+import { getUploadErrorMessage, isDirectUploadCanceled, type VideoUploadPhase } from "@/lib/directVideoUpload"
 import { cn, isVideoFormat } from "@/lib/utils"
 
 const isPdf = (r: LibraryResource) => r.resource_type === "file" && r.format.toUpperCase() === "PDF"
@@ -127,6 +129,10 @@ export default function FacilitatorLibrary() {
 
   const [editModule, setEditModule] = useState<LibraryModule | null>(null)
   const [editModuleName, setEditModuleName] = useState("")
+  const [uploadProgress, setUploadProgress] = useState(0)
+  const [uploadPhase, setUploadPhase] = useState<VideoUploadPhase>("preparing")
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
 
   const { data: modules, isLoading } = useQuery({
     queryKey: ["facilitator-library"],
@@ -181,13 +187,32 @@ export default function FacilitatorLibrary() {
   })
 
   const uploadFile = useMutation({
-    mutationFn: (file: File) => uploadLibraryResourceApi({
-      moduleId: addResourceModuleId!,
-      title: resourceTitle,
-      file,
-      is_published: resourcePublished,
-    }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["facilitator-library"] }); closeAddDialog() },
+    mutationFn: (file: File) => {
+      const controller = new AbortController()
+      uploadAbortRef.current = controller
+      setUploadError(null)
+      setUploadProgress(0)
+      setUploadPhase("preparing")
+      return uploadLibraryResourceApi({
+        moduleId: addResourceModuleId!,
+        title: resourceTitle,
+        file,
+        is_published: resourcePublished,
+        onProgress: setUploadProgress,
+        onPhase: setUploadPhase,
+        signal: controller.signal,
+      })
+    },
+    onSuccess: () => {
+      uploadAbortRef.current = null
+      qc.invalidateQueries({ queryKey: ["facilitator-library"] })
+      closeAddDialog()
+    },
+    onError: (err: unknown) => {
+      uploadAbortRef.current = null
+      if (isDirectUploadCanceled(err)) { setUploadError(null); return }
+      setUploadError(getUploadErrorMessage(err, "Upload failed"))
+    },
   })
 
   const addVideoEmbed = useMutation({
@@ -210,14 +235,31 @@ export default function FacilitatorLibrary() {
       }
       if (editResource!.resource_type === "file") {
         const newFile = editFileRef.current?.files?.[0]
-        if (newFile) return replaceLibraryFileApi(editResource!.id, newFile, editTitle, editPublished)
+        if (newFile) {
+          const controller = new AbortController()
+          uploadAbortRef.current = controller
+          setUploadError(null)
+          setUploadProgress(0)
+          setUploadPhase("preparing")
+          return replaceLibraryFileApi(editResource!.id, newFile, editTitle, editPublished, {
+            onProgress: setUploadProgress,
+            onPhase: setUploadPhase,
+            signal: controller.signal,
+          })
+        }
         return updateLibraryResourceApi(editResource!.id, { title: editTitle, is_published: editPublished })
       }
       return updateLibraryResourceApi(editResource!.id, { title: editTitle, url: editUrl, is_published: editPublished })
     },
     onSuccess: () => {
+      uploadAbortRef.current = null
       qc.invalidateQueries({ queryKey: ["facilitator-library"] })
       setEditResource(null)
+    },
+    onError: (err: unknown) => {
+      uploadAbortRef.current = null
+      if (isDirectUploadCanceled(err)) { setUploadError(null); return }
+      setUploadError(getUploadErrorMessage(err, "Failed to update resource"))
     },
   })
 
@@ -242,6 +284,9 @@ export default function FacilitatorLibrary() {
   }
 
   function closeAddDialog() {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
+    setUploadError(null)
     setAddResourceModuleId(null)
     setVideoSource("upload")
     setResourceTitle("")
@@ -250,6 +295,7 @@ export default function FacilitatorLibrary() {
   }
 
   function openEditDialog(r: LibraryResource) {
+    setUploadError(null)
     setEditResource(r)
     setEditTitle(r.title)
     setEditUrl(r.file_url)
@@ -429,6 +475,17 @@ export default function FacilitatorLibrary() {
             <span className="text-xs text-muted-foreground">({resourcePublished ? "Visible to instructors" : "Internal only"})</span>
           </label>
 
+          {uploadFile.isPending && addMode === "video" && (
+            <div className="mb-3">
+              <UploadProgressBar
+                label={uploadPhase === "preparing" ? "Preparing direct upload…" : uploadPhase === "finalizing" ? "Finalizing upload…" : "Uploading video"}
+                percent={uploadProgress}
+                onCancel={() => uploadAbortRef.current?.abort()}
+              />
+            </div>
+          )}
+          {uploadError && <p className="text-xs text-red-500 mb-3">{uploadError}</p>}
+
           <Button
             onClick={() => {
               if (addMode === "link") { addLink.mutate() }
@@ -453,7 +510,7 @@ export default function FacilitatorLibrary() {
       </Dialog>
 
       {/* Edit resource dialog */}
-      <Dialog open={!!editResource} onOpenChange={(open) => !open && setEditResource(null)}>
+      <Dialog open={!!editResource} onOpenChange={(open) => { if (!open) { uploadAbortRef.current?.abort(); setUploadError(null); setEditResource(null) } }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Edit resource</DialogTitle></DialogHeader>
 
@@ -494,6 +551,17 @@ export default function FacilitatorLibrary() {
             </span>
             <span className="text-xs text-muted-foreground">({editPublished ? "Visible to instructors" : "Internal only"})</span>
           </label>
+
+          {updateResource.isPending && editFileRef.current?.files?.[0] && (
+            <div className="mb-3">
+              <UploadProgressBar
+                label={uploadPhase === "preparing" ? "Preparing direct upload…" : uploadPhase === "finalizing" ? "Finalizing upload…" : "Uploading video"}
+                percent={uploadProgress}
+                onCancel={() => uploadAbortRef.current?.abort()}
+              />
+            </div>
+          )}
+          {uploadError && <p className="text-xs text-red-500 mb-3">{uploadError}</p>}
 
           <Button
             onClick={() => updateResource.mutate()}

@@ -36,6 +36,7 @@ import {
   type LmsProgramItemLinkLabel,
 } from "@/api/lms_admin"
 import { errorDetail, toDatetimeLocalValue, ITEM_TYPES, TEAM_SCOPABLE_TYPES, ITEM_TYPE_META } from "./LmsChecklistShared"
+import { getUploadErrorMessage, isDirectUploadCanceled, type VideoUploadPhase } from "@/lib/directVideoUpload"
 
 /** Authoring-side preview for an uploaded guideline video — the same
  * resolve-fresh-on-open posture the Library/training players already use.
@@ -280,7 +281,7 @@ export function ProgramTemplateEditor({
         onDelete={(itemId) => deleteLmsProgramItemApi(program.id, itemId, variationId).then(onChanged)}
         onUploadPdf={(itemId, file) => uploadLmsProgramItemPdfApi(itemId, file).then(onChanged)}
         onRemovePdf={(itemId) => deleteLmsProgramItemPdfApi(itemId).then(onChanged)}
-        onUploadGuidelineVideo={(itemId, file) => uploadLmsProgramItemGuidelineVideoApi(itemId, file).then(onChanged)}
+        onUploadGuidelineVideo={(itemId, file, opts) => uploadLmsProgramItemGuidelineVideoApi(itemId, file, opts).then(onChanged)}
         onRemoveGuidelineVideo={(itemId) => deleteLmsProgramItemGuidelineVideoApi(itemId).then(onChanged)}
         onReorder={(itemIds) => reorderLmsProgramItemsApi(program.id, itemIds, variationId).then(onChanged)}
       />
@@ -398,7 +399,7 @@ export function CohortOverrideEditor({
         onDelete={(itemId) => (isStaff ? deleteCohortOverrideItemApi : deleteCohortOverrideItemInstructorApi)(cohortId, itemId).then(invalidate)}
         onUploadPdf={(itemId, file) => uploadLmsProgramItemPdfApi(itemId, file).then(invalidate)}
         onRemovePdf={(itemId) => deleteLmsProgramItemPdfApi(itemId).then(invalidate)}
-        onUploadGuidelineVideo={(itemId, file) => uploadLmsProgramItemGuidelineVideoApi(itemId, file).then(invalidate)}
+        onUploadGuidelineVideo={(itemId, file, opts) => uploadLmsProgramItemGuidelineVideoApi(itemId, file, opts).then(invalidate)}
         onRemoveGuidelineVideo={(itemId) => deleteLmsProgramItemGuidelineVideoApi(itemId).then(invalidate)}
         onReorder={(itemIds) => (isStaff ? reorderCohortOverrideItemsApi : reorderCohortOverrideItemsInstructorApi)(cohortId, itemIds).then(invalidate)}
       />
@@ -416,7 +417,7 @@ export function ChecklistItemsEditor({
   onDelete: (itemId: string) => Promise<unknown>
   onUploadPdf: (itemId: string, file: File) => Promise<unknown>
   onRemovePdf: (itemId: string) => Promise<unknown>
-  onUploadGuidelineVideo: (itemId: string, file: File) => Promise<unknown>
+  onUploadGuidelineVideo: (itemId: string, file: File, opts?: { onProgress?: (pct: number) => void; onPhase?: (phase: VideoUploadPhase) => void; signal?: AbortSignal }) => Promise<unknown>
   onRemoveGuidelineVideo: (itemId: string) => Promise<unknown>
   onReorder: (itemIds: string[]) => Promise<unknown>
   readOnly: boolean
@@ -768,7 +769,7 @@ export function ItemRow({
   // renders a `pdf`/video-guideline item, so it has nothing to wire these to.
   onUploadPdf?: (itemId: string, file: File) => Promise<unknown>
   onRemovePdf?: (itemId: string) => Promise<unknown>
-  onUploadGuidelineVideo?: (itemId: string, file: File) => Promise<unknown>
+  onUploadGuidelineVideo?: (itemId: string, file: File, opts?: { onProgress?: (pct: number) => void; onPhase?: (phase: VideoUploadPhase) => void; signal?: AbortSignal }) => Promise<unknown>
   onRemoveGuidelineVideo?: (itemId: string) => Promise<unknown>
   onPreviewGuidelineVideo?: () => void
   onPreviewPdf?: () => void
@@ -788,6 +789,9 @@ export function ItemRow({
   const [pdfBusy, setPdfBusy] = useState(false)
   const pdfInputRef = useRef<HTMLInputElement>(null)
   const [videoBusy, setVideoBusy] = useState(false)
+  const [videoProgress, setVideoProgress] = useState(0)
+  const [videoError, setVideoError] = useState<string | null>(null)
+  const videoAbortRef = useRef<AbortController | null>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
   const meta = ITEM_TYPE_META[item.item_type]
   const Icon = meta.icon
@@ -917,17 +921,51 @@ export function ItemRow({
                   const file = e.target.files?.[0]
                   e.target.value = ""
                   if (!file) return
+                  const controller = new AbortController()
+                  videoAbortRef.current = controller
                   setVideoBusy(true)
-                  try { await onUploadGuidelineVideo?.(item.id, file) } finally { setVideoBusy(false) }
+                  setVideoProgress(0)
+                  setVideoError(null)
+                  try {
+                    await onUploadGuidelineVideo?.(item.id, file, {
+                      onProgress: setVideoProgress,
+                      signal: controller.signal,
+                    })
+                  } catch (err) {
+                    if (!isDirectUploadCanceled(err)) {
+                      setVideoError(getUploadErrorMessage(err, "Video upload failed"))
+                    }
+                  } finally {
+                    videoAbortRef.current = null
+                    setVideoBusy(false)
+                  }
                 }}
               />
-              <button
-                onClick={() => videoInputRef.current?.click()}
-                disabled={videoBusy}
-                className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0 whitespace-nowrap disabled:opacity-50"
-              >
-                {videoBusy ? "Uploading…" : item.guideline_video_uploaded ? "Replace video" : "Upload video"}
-              </button>
+              {videoBusy ? (
+                <div className="inline-flex items-center gap-2">
+                  <span className="text-xs font-medium text-primary tabular-nums">
+                    Uploading {videoProgress}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => videoAbortRef.current?.abort()}
+                    className="text-xs font-medium text-red-600 hover:underline cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => videoInputRef.current?.click()}
+                  disabled={videoBusy}
+                  className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0 whitespace-nowrap disabled:opacity-50"
+                >
+                  {item.guideline_video_uploaded ? "Replace video" : "Upload video"}
+                </button>
+              )}
+              {videoError && (
+                <span className="text-xs text-red-500">{videoError}</span>
+              )}
               {item.guideline_video_uploaded && (
                 <>
                   <button

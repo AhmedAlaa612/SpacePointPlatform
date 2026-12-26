@@ -33,6 +33,8 @@ import storage_supabase/storage_local directly (the /files route is the one
 exception — it always serves from local disk).
 """
 
+from pathlib import Path
+
 from app.core.config import settings
 
 
@@ -87,6 +89,20 @@ async def get_signed_url(
 
 async def download_file(bucket: str, path: str, *, backend: str | None = None) -> bytes:
     return await _impl(backend).download_file(bucket, path)
+
+
+async def download_to_path(
+    bucket: str, path: str, dest: Path, *, backend: str | None = None,
+) -> Path:
+    """Download directly into `dest` on disk (streaming on R2)."""
+    return await _impl(backend).download_to_path(bucket, path, dest)
+
+
+async def upload_from_path(
+    bucket: str, path: str, src: Path, content_type: str, *, backend: str | None = None,
+) -> str:
+    """Upload directly from `src` on disk (streaming on R2)."""
+    return await _impl(backend).upload_from_path(bucket, path, src, content_type)
 
 
 async def list_files(bucket: str, path: str = "", *, backend: str | None = None) -> list[dict]:

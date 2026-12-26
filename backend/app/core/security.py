@@ -81,6 +81,34 @@ def decode_video_token(token: str) -> tuple[str, str]:
     return payload["sub"], payload["video_id"]
 
 
+def create_video_upload_token(
+    user_id: Any,
+    claims: dict[str, Any],
+    expires_delta: timedelta | None = None,
+) -> str:
+    """Short-lived signed session token binding a browser's direct-to-R2
+    upload (key, upload_id, owner_type, owner_id, size) to the authenticated
+    user who initiated it, so /part-urls, /complete, and /abort cannot be
+    tampered with or pointed at another object/owner."""
+    payload: dict[str, Any] = {
+        **claims,
+        "sub": str(user_id),
+        "exp": datetime.now(timezone.utc) + (expires_delta or timedelta(hours=4)),
+        "type": "video_upload",
+    }
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def decode_video_upload_token(token: str) -> dict[str, Any]:
+    """Validates and returns a direct-to-R2 video upload session payload."""
+    payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    if payload.get("type") != "video_upload":
+        raise JWTError("Not a video upload token")
+    if not payload.get("sub") or not payload.get("key") or not payload.get("owner_type"):
+        raise JWTError("Malformed video upload token")
+    return payload
+
+
 def create_book_token(
     user_id: Any,
     book_id: Any,

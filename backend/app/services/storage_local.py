@@ -127,6 +127,31 @@ async def download_file(bucket: str, path: str) -> bytes:
     return await anyio.to_thread.run_sync(_do)
 
 
+async def download_to_path(bucket: str, path: str, dest: Path) -> Path:
+    """Decrypt a local Fernet blob directly into `dest`."""
+
+    def _do() -> Path:
+        data = _fernet().decrypt(_safe_path(bucket, path).read_bytes())
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        return dest
+
+    return await anyio.to_thread.run_sync(_do)
+
+
+async def upload_from_path(bucket: str, path: str, src: Path, content_type: str) -> str:
+    """Encrypt a local file on disk and write to storage."""
+
+    def _do() -> None:
+        token = _fernet().encrypt(src.read_bytes())
+        full = _safe_path(bucket, path)
+        full.parent.mkdir(parents=True, exist_ok=True)
+        full.write_bytes(token)
+
+    await anyio.to_thread.run_sync(_do)
+    return path
+
+
 async def list_files(bucket: str, path: str = "") -> list[dict]:
     """List immediate children of STORAGE_ROOT/{bucket}/{path}, in the same dict
     shape the supabase-py storage client returns (the admin Storage Browser and

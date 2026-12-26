@@ -1,6 +1,7 @@
 /** LMS authoring API (LM1-13) — thin wrappers over `/lms/admin/*` (LM1-5) +
  * the video upload route (LM1-6). Types mirror `schemas/lms_admin.py`. */
 import { api } from "@/api/client";
+import { uploadVideoDirect, type VideoUploadPhase } from "@/lib/directVideoUpload";
 import type { PaginatedResponse } from "@/types/pagination";
 import type { VideoPlaybackInfo } from "@/components/video/VideoPlayer";
 import type { LmsTableConfig } from "./lms";
@@ -394,19 +395,16 @@ export interface VideoUploadResult {
 export const uploadVideoApi = (
   itemId: string,
   file: File,
-  opts?: { onProgress?: (pct: number) => void; signal?: AbortSignal },
-) => {
-  const form = new FormData();
-  form.append("file", file);
-  return api
-    .post<VideoUploadResult>(`/lms/admin/items/${itemId}/video`, form, {
-      signal: opts?.signal,
-      onUploadProgress: (evt) => {
-        if (opts?.onProgress && evt.total) opts.onProgress(Math.round((evt.loaded / evt.total) * 100));
-      },
-    })
-    .then((r) => r.data);
-};
+  opts?: { onProgress?: (pct: number) => void; onPhase?: (phase: VideoUploadPhase) => void; signal?: AbortSignal },
+) =>
+  uploadVideoDirect({
+    file,
+    ownerType: "module_item",
+    ownerId: itemId,
+    onProgress: opts?.onProgress,
+    onPhase: opts?.onPhase,
+    signal: opts?.signal,
+  });
 
 // ── attachment (PDF reader, 2026-08-09) ─────────────────────────────────────
 
@@ -801,11 +799,19 @@ export const getLmsProgramItemPdfUrlApi = (itemId: string) =>
 
 export const attachLmsProgramItemGuidelineVideoEmbedApi = (itemId: string, url: string) =>
   api.post<LmsProgramItem>(`/lms/admin/items/${itemId}/guideline/video/embed`, { url }).then((r) => r.data);
-export const uploadLmsProgramItemGuidelineVideoApi = (itemId: string, file: File) => {
-  const form = new FormData();
-  form.append("file", file);
-  return api.post<LmsProgramItem>(`/lms/admin/items/${itemId}/guideline/video/upload`, form).then((r) => r.data);
-};
+export const uploadLmsProgramItemGuidelineVideoApi = (
+  itemId: string,
+  file: File,
+  opts?: { onProgress?: (pct: number) => void; onPhase?: (phase: VideoUploadPhase) => void; signal?: AbortSignal },
+) =>
+  uploadVideoDirect({
+    file,
+    ownerType: "program_item_guideline",
+    ownerId: itemId,
+    onProgress: opts?.onProgress,
+    onPhase: opts?.onPhase,
+    signal: opts?.signal,
+  });
 export const deleteLmsProgramItemGuidelineVideoApi = (itemId: string) =>
   api.delete<LmsProgramItem>(`/lms/admin/items/${itemId}/guideline/video`).then((r) => r.data);
 export const getLmsProgramItemGuidelineVideoUrlApi = (itemId: string) =>

@@ -158,6 +158,7 @@ async def _engine():
         await conn.execute(text("ALTER TABLE cohorts ADD COLUMN IF NOT EXISTS variation_id UUID REFERENCES program_variations(id) ON DELETE SET NULL;"))
         await conn.execute(text("ALTER TABLE cohorts ADD COLUMN IF NOT EXISTS is_template_legacy BOOLEAN NOT NULL DEFAULT FALSE;"))
         await conn.execute(text("ALTER TABLE cohorts ADD COLUMN IF NOT EXISTS pricing_model VARCHAR(24);"))
+        await conn.execute(text("ALTER TABLE videos ADD COLUMN IF NOT EXISTS source_storage_backend VARCHAR(16);"))
         await conn.execute(text("ALTER TABLE cohorts ADD COLUMN IF NOT EXISTS price NUMERIC(10, 2);"))
         await conn.execute(text("ALTER TABLE cohorts ADD COLUMN IF NOT EXISTS completion_rule_type VARCHAR(16);"))
         await conn.execute(text("ALTER TABLE cohorts ADD COLUMN IF NOT EXISTS completion_rule_value NUMERIC(6, 2);"))

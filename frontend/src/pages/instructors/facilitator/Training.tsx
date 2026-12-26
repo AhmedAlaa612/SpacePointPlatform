@@ -12,6 +12,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState, PageHeader, Spinner } from "@/pages/instructors/components/common"
 import { PdfViewer } from "@/components/documents/PdfViewer"
+import { UploadProgressBar } from "@/components/ui/UploadProgressBar"
+import { getUploadErrorMessage, isDirectUploadCanceled, type VideoUploadPhase } from "@/lib/directVideoUpload"
 
 const isPdf = (v: TrainingVideo) => (v.format ?? "").toUpperCase() === "PDF"
 
@@ -50,6 +52,10 @@ export default function FacilitatorTraining() {
 
   const [editModule, setEditModule] = useState<TrainingModule | null>(null)
   const [editModuleTitle, setEditModuleTitle] = useState("")
+  const [uploadProgress, setUploadProgress] = useState(0)
+  const [uploadPhase, setUploadPhase] = useState<VideoUploadPhase>("preparing")
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
 
   const { data: modules, isLoading } = useQuery({ queryKey: ["facilitator-training"], queryFn: facilitatorListTrainingApi })
 
@@ -82,20 +88,44 @@ export default function FacilitatorTraining() {
   const addVideo = useMutation({
     mutationFn: async () => {
       const isEmbed = addMode === "link" || (addMode === "video" && videoSource === "embed")
+      setUploadError(null)
       const created = await addTrainingVideoApi({
         moduleId: addVideoModuleId!, title: videoTitle, url: isEmbed ? videoUrl : undefined,
       })
       if (!isEmbed) {
         const file = addFileRef.current?.files?.[0]
         if (file) {
-          if (addMode === "video") await uploadTrainingVideoApi(created.id, file)
-          else await uploadTrainingFileApi(created.id, file)
+          if (addMode === "video") {
+            const controller = new AbortController()
+            uploadAbortRef.current = controller
+            setUploadProgress(0)
+            setUploadPhase("preparing")
+            try {
+              await uploadTrainingVideoApi(created.id, file, {
+                onProgress: setUploadProgress,
+                onPhase: setUploadPhase,
+                signal: controller.signal,
+              })
+            } catch (err) {
+              // Avoid leaving an empty training row behind if upload was cancelled/failed.
+              await deleteTrainingVideoApi(created.id).catch(() => {})
+              throw err
+            }
+          } else {
+            await uploadTrainingFileApi(created.id, file)
+          }
         }
       }
     },
     onSuccess: () => {
+      uploadAbortRef.current = null
       qc.invalidateQueries({ queryKey: ["facilitator-training"] })
       closeAddDialog()
+    },
+    onError: (err: unknown) => {
+      uploadAbortRef.current = null
+      if (isDirectUploadCanceled(err)) { setUploadError(null); return }
+      setUploadError(getUploadErrorMessage(err, "Upload failed"))
     },
   })
 
@@ -113,10 +143,27 @@ export default function FacilitatorTraining() {
   })
 
   const uploadVideo = useMutation({
-    mutationFn: (file: File) => uploadTrainingVideoApi(editVideo!.id, file),
+    mutationFn: (file: File) => {
+      const controller = new AbortController()
+      uploadAbortRef.current = controller
+      setUploadError(null)
+      setUploadProgress(0)
+      setUploadPhase("preparing")
+      return uploadTrainingVideoApi(editVideo!.id, file, {
+        onProgress: setUploadProgress,
+        onPhase: setUploadPhase,
+        signal: controller.signal,
+      })
+    },
     onSuccess: () => {
+      uploadAbortRef.current = null
       qc.invalidateQueries({ queryKey: ["facilitator-training"] })
       setEditVideo(null)
+    },
+    onError: (err: unknown) => {
+      uploadAbortRef.current = null
+      if (isDirectUploadCanceled(err)) { setUploadError(null); return }
+      setUploadError(getUploadErrorMessage(err, "Upload failed"))
     },
   })
 
@@ -137,6 +184,9 @@ export default function FacilitatorTraining() {
   }
 
   function closeAddDialog() {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
+    setUploadError(null)
     setAddVideoModuleId(null)
     setVideoSource("upload")
     setVideoTitle("")
@@ -144,6 +194,7 @@ export default function FacilitatorTraining() {
   }
 
   function openEditVideo(v: TrainingVideo) {
+    setUploadError(null)
     setEditVideo(v)
     setEditTitle(v.title)
     setEditUrl(v.video_url)
@@ -351,6 +402,17 @@ export default function FacilitatorTraining() {
             />
           )}
 
+          {addVideo.isPending && addMode === "video" && videoSource === "upload" && (
+            <div className="mb-3">
+              <UploadProgressBar
+                label={uploadPhase === "preparing" ? "Preparing direct upload…" : uploadPhase === "finalizing" ? "Finalizing upload…" : "Uploading video"}
+                percent={uploadProgress}
+                onCancel={() => uploadAbortRef.current?.abort()}
+              />
+            </div>
+          )}
+          {uploadError && <p className="text-xs text-red-500 mb-3">{uploadError}</p>}
+
           <Button
             onClick={() => addVideo.mutate()}
             disabled={
@@ -370,7 +432,7 @@ export default function FacilitatorTraining() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!editVideo} onOpenChange={(open) => !open && setEditVideo(null)}>
+      <Dialog open={!!editVideo} onOpenChange={(open) => { if (!open) { uploadAbortRef.current?.abort(); setUploadError(null); setEditVideo(null) } }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Edit resource</DialogTitle></DialogHeader>
           <input
@@ -399,6 +461,16 @@ export default function FacilitatorTraining() {
           </div>
 
           <input ref={uploadFileRef} type="file" accept="video/*" className="input mb-3" />
+          {uploadVideo.isPending && (
+            <div className="mb-3">
+              <UploadProgressBar
+                label={uploadPhase === "preparing" ? "Preparing direct upload…" : uploadPhase === "finalizing" ? "Finalizing upload…" : "Uploading video"}
+                percent={uploadProgress}
+                onCancel={() => uploadAbortRef.current?.abort()}
+              />
+            </div>
+          )}
+          {uploadError && <p className="text-xs text-red-500 mb-3">{uploadError}</p>}
           <Button
             variant="outline"
             onClick={() => { const f = uploadFileRef.current?.files?.[0]; if (f) uploadVideo.mutate(f) }}

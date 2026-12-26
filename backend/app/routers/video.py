@@ -18,29 +18,66 @@ Keyed by `video_id` throughout (the Video's own primary key), not by
 whatever id the owning row happens to use — the one thing every owner_type
 has in common."""
 
+import logging
+import math
 import re
 import uuid
 from datetime import timedelta
+from pathlib import Path
+from typing import Literal
 
+from arq.connections import ArqRedis
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from jose import JWTError
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_current_active_user, require_instructor, require_lms_content
-from app.core.security import create_video_token, decode_video_token
+from app.core.dependencies import (
+    get_current_active_user,
+    require_facilitator,
+    require_instructor,
+    require_lms_content,
+)
+from app.core.security import (
+    create_video_token,
+    create_video_upload_token,
+    decode_video_token,
+    decode_video_upload_token,
+)
 from app.db.session import get_db
+from app.models.instructors.library import LibraryModule, LibraryResource
+from app.models.instructors.training import TrainingVideo
 from app.models.lms import Course, CourseModule, Enrollment, ModuleItem
-from app.models.lms.program import LmsProgramAssignment, LmsProgramItemProgress
+from app.models.lms.program import LmsProgramAssignment, LmsProgramItem, LmsProgramItemProgress
 from app.models.user import User
 from app.models.videos import Video
-from app.services import storage
-from app.services.lms.author_access import is_course_author_or_staff
+from app.services import storage, storage_r2
+from app.services.lms.author_access import check_item_access, is_course_author_or_staff
 from app.services.lms.enrollment import enrollment_is_active
-from app.services.video_service import HLS_BUCKET, _hls_backend
+from app.services.video_service import (
+    HLS_BUCKET,
+    SOURCE_BUCKET,
+    _content_type_for,
+    _hls_backend,
+    attach_uploaded_source,
+    enqueue_transcode,
+)
+from app.workers.settings import get_arq_redis
+
+logger = logging.getLogger("routers.video")
 
 router = APIRouter(prefix="/videos", tags=["video"])
+
+# Direct-to-R2 presigned upload constants — keeps raw video bytes completely off
+# Cloudflare proxy (100 MB cap) and off spacepoint-api RAM.
+MAX_VIDEO_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024  # 4 GB
+MULTIPART_PART_SIZE = 16 * 1024 * 1024  # 16 MB -> max 256 parts for 4 GB
+PRESIGN_EXPIRES_SECONDS = 2 * 3600  # 2h per part URL (refreshable via /part-urls)
+UPLOAD_TOKEN_HOURS = 4
+_SAFE_EXT_RE = re.compile(r"^\.[a-z0-9]{1,8}$")
+_LIB_VIDEO_SENTINEL_PREFIX = "video-service:"
 
 # Must cover the longest lecture plus a mid-lesson pause — see create_video_token.
 # Passed explicitly rather than relying on its default: this constant is what
@@ -154,6 +191,422 @@ async def _load_and_check(db: AsyncSession, video_id: uuid.UUID, user: User) -> 
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Video not found")
     await check(db, video, user)
     return video
+
+
+# ── Direct-to-R2 presigned multipart uploads ──────────────────────────────
+# Registered BEFORE `/{video_id}/*` so literal `/uploads/*` paths can never be
+# shadowed. Only tiny JSON metadata hits the API; raw video bytes go straight
+# from the browser to Cloudflare R2 (`spacepoint-videos`).
+
+UploadOwnerType = Literal[
+    "module_item",
+    "program_item_guideline",
+    "library_resource",
+    "training_video",
+]
+
+
+class VideoUploadInitIn(BaseModel):
+    owner_type: UploadOwnerType
+    owner_id: uuid.UUID | None = None
+    library_module_id: uuid.UUID | None = None
+    filename: str = Field(min_length=1, max_length=255)
+    size_bytes: int = Field(gt=0)
+    content_type: str | None = None
+
+
+class VideoUploadPartUrlsIn(BaseModel):
+    upload_token: str = Field(min_length=1)
+    part_numbers: list[int] = Field(min_length=1, max_length=256)
+
+
+class CompletedPartIn(BaseModel):
+    part_number: int = Field(ge=1)
+    etag: str = Field(min_length=1)
+
+
+class LibraryMetaIn(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    is_published: bool | None = None
+
+
+class VideoUploadCompleteIn(BaseModel):
+    upload_token: str = Field(min_length=1)
+    parts: list[CompletedPartIn] | None = None
+    library_meta: LibraryMetaIn | None = None
+
+
+class VideoUploadAbortIn(BaseModel):
+    upload_token: str = Field(min_length=1)
+
+
+def _safe_video_ext(filename: str) -> str:
+    raw = Path(filename or "video.mp4").suffix.lower()
+    if raw and _SAFE_EXT_RE.match(raw):
+        return raw
+    return ".mp4"
+
+
+async def _authorize_upload_target(
+    db: AsyncSession,
+    *,
+    owner_type: UploadOwnerType,
+    owner_id: uuid.UUID | None,
+    library_module_id: uuid.UUID | None,
+    user: User,
+) -> None:
+    """Enforce the exact same write permission each legacy upload route uses."""
+    if owner_type == "module_item":
+        await require_lms_content(current_user=user)
+        if owner_id is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="owner_id is required")
+        item = await db.get(ModuleItem, owner_id)
+        if item is None or item.kind != "video":
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Video item not found")
+        await check_item_access(db, user, item)
+        return
+
+    if owner_type == "program_item_guideline":
+        if owner_id is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="owner_id is required")
+        item = await db.get(LmsProgramItem, owner_id)
+        if item is None or item.guideline_kind != "video":
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Video guideline item not found")
+        from app.routers.lms.admin import _assert_lms_program_item_access
+
+        await _assert_lms_program_item_access(db, item, user, read_only=False)
+        return
+
+    if owner_type == "training_video":
+        await require_facilitator(current_user=user)
+        if owner_id is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="owner_id is required")
+        tv = await db.get(TrainingVideo, owner_id)
+        if tv is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Video not found")
+        return
+
+    if owner_type == "library_resource":
+        await require_facilitator(current_user=user)
+        if owner_id is not None:
+            res = await db.get(LibraryResource, owner_id)
+            if res is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Resource not found")
+            if res.resource_type != "file":
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Resource is not a file")
+            return
+        if library_module_id is None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail="owner_id or library_module_id is required for library_resource uploads",
+            )
+        mod = await db.get(LibraryModule, library_module_id)
+        if mod is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Library module not found")
+        return
+
+    raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Unsupported owner_type")
+
+
+def _decode_upload_session(token: str, user: User) -> dict:
+    try:
+        claims = decode_video_upload_token(token)
+    except JWTError:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Invalid or expired upload session")
+    if claims.get("sub") != str(user.id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Upload session belongs to another user")
+    return claims
+
+
+@router.post("/uploads/init")
+async def init_direct_video_upload(
+    body: VideoUploadInitIn,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_active_user),
+):
+    if body.size_bytes > MAX_VIDEO_UPLOAD_BYTES:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Video exceeds the 4GB limit",
+        )
+
+    await _authorize_upload_target(
+        db,
+        owner_type=body.owner_type,
+        owner_id=body.owner_id,
+        library_module_id=body.library_module_id,
+        user=current,
+    )
+
+    ext = _safe_video_ext(body.filename)
+    key = f"uploads/{uuid.uuid4()}/source{ext}"
+    content_type = _content_type_for(key)
+
+    if body.size_bytes <= MULTIPART_PART_SIZE:
+        mode = "single"
+        upload_id = None
+        total_parts = 1
+        put_url = await storage_r2.presign_put_object(
+            SOURCE_BUCKET, key, content_type, expires_in=PRESIGN_EXPIRES_SECONDS,
+        )
+        parts = [{"part_number": 1, "url": put_url}]
+    else:
+        mode = "multipart"
+        total_parts = math.ceil(body.size_bytes / MULTIPART_PART_SIZE)
+        upload_id = await storage_r2.create_multipart_upload(SOURCE_BUCKET, key, content_type)
+        parts = [
+            {
+                "part_number": part_num,
+                "url": await storage_r2.presign_upload_part(
+                    SOURCE_BUCKET, key, upload_id, part_num, expires_in=PRESIGN_EXPIRES_SECONDS,
+                ),
+            }
+            for part_num in range(1, total_parts + 1)
+        ]
+
+    upload_token = create_video_upload_token(
+        current.id,
+        {
+            "owner_type": body.owner_type,
+            "owner_id": str(body.owner_id) if body.owner_id else None,
+            "library_module_id": str(body.library_module_id) if body.library_module_id else None,
+            "key": key,
+            "ext": ext,
+            "content_type": content_type,
+            "mode": mode,
+            "upload_id": upload_id,
+            "expected_size": body.size_bytes,
+            "part_size": MULTIPART_PART_SIZE,
+            "total_parts": total_parts,
+        },
+        expires_delta=timedelta(hours=UPLOAD_TOKEN_HOURS),
+    )
+
+    return {
+        "upload_token": upload_token,
+        "mode": mode,
+        "content_type": content_type,
+        "part_size": MULTIPART_PART_SIZE,
+        "total_parts": total_parts,
+        "parts": parts,
+        "expires_in_seconds": PRESIGN_EXPIRES_SECONDS,
+    }
+
+
+@router.post("/uploads/part-urls")
+async def refresh_direct_video_upload_part_urls(
+    body: VideoUploadPartUrlsIn,
+    current: User = Depends(get_current_active_user),
+):
+    claims = _decode_upload_session(body.upload_token, current)
+    key = claims["key"]
+    mode = claims.get("mode", "multipart")
+    total_parts = int(claims.get("total_parts", 1))
+
+    if mode == "single":
+        put_url = await storage_r2.presign_put_object(
+            SOURCE_BUCKET, key, claims["content_type"], expires_in=PRESIGN_EXPIRES_SECONDS,
+        )
+        return {"parts": [{"part_number": 1, "url": put_url}]}
+
+    upload_id = claims.get("upload_id")
+    if not upload_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Missing upload_id in session")
+
+    parts = []
+    for part_num in body.part_numbers:
+        if part_num < 1 or part_num > total_parts:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid part_number {part_num} (expected 1..{total_parts})",
+            )
+        parts.append({
+            "part_number": part_num,
+            "url": await storage_r2.presign_upload_part(
+                SOURCE_BUCKET, key, upload_id, part_num, expires_in=PRESIGN_EXPIRES_SECONDS,
+            ),
+        })
+    return {"parts": parts}
+
+
+@router.post("/uploads/complete", status_code=status.HTTP_202_ACCEPTED)
+async def complete_direct_video_upload(
+    body: VideoUploadCompleteIn,
+    db: AsyncSession = Depends(get_db),
+    arq_redis: ArqRedis | None = Depends(get_arq_redis),
+    current: User = Depends(get_current_active_user),
+):
+    claims = _decode_upload_session(body.upload_token, current)
+    owner_type: UploadOwnerType = claims["owner_type"]
+    owner_id = uuid.UUID(claims["owner_id"]) if claims.get("owner_id") else None
+    library_module_id = (
+        uuid.UUID(claims["library_module_id"]) if claims.get("library_module_id") else None
+    )
+    key: str = claims["key"]
+    ext: str = claims.get("ext") or ".mp4"
+    mode: str = claims.get("mode", "multipart")
+    total_parts = int(claims.get("total_parts", 1))
+
+    await _authorize_upload_target(
+        db,
+        owner_type=owner_type,
+        owner_id=owner_id,
+        library_module_id=library_module_id,
+        user=current,
+    )
+
+    if owner_type == "library_resource" and owner_id is None:
+        new_lib_title = (body.library_meta.title or "").strip() if body.library_meta else ""
+        if not new_lib_title:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail="Title is required for new library video",
+            )
+
+    if mode == "multipart":
+        upload_id = claims.get("upload_id")
+        if not upload_id:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Missing upload_id in session")
+        if not body.parts or len(body.parts) != total_parts:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail=f"Expected {total_parts} uploaded parts",
+            )
+        part_nums = {p.part_number for p in body.parts}
+        if part_nums != set(range(1, total_parts + 1)):
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail="Part numbers must cover 1..total_parts with no duplicates",
+            )
+        try:
+            await storage_r2.complete_multipart_upload(
+                SOURCE_BUCKET,
+                key,
+                upload_id,
+                [{"part_number": p.part_number, "etag": p.etag} for p in body.parts],
+            )
+        except Exception as exc:
+            logger.exception("R2 complete_multipart_upload failed for %s", key)
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail=f"Could not finalize uploaded parts in storage: {exc}",
+            )
+
+    try:
+        meta = await storage_r2.head_object(SOURCE_BUCKET, key)
+    except FileNotFoundError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Uploaded file not found in storage")
+
+    if meta["size"] <= 0:
+        await storage_r2.delete_file(SOURCE_BUCKET, key)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Empty upload")
+    if meta["size"] > MAX_VIDEO_UPLOAD_BYTES:
+        await storage_r2.delete_file(SOURCE_BUCKET, key)
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Video exceeds the 4GB limit")
+
+    # Owner-specific pre/post bookkeeping so all 4 features behave identically
+    # to their legacy multipart routes.
+    fmt = ext.lstrip(".").upper() or "MP4"
+    created_lib_resource: LibraryResource | None = None
+    target_owner_id = owner_id
+
+    if owner_type == "library_resource":
+        if owner_id is None:
+            title = (body.library_meta.title or "").strip() if body.library_meta else ""
+            if not title:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Title is required for new library video")
+            created_lib_resource = LibraryResource(
+                title=title,
+                description=body.library_meta.description if body.library_meta else None,
+                format=fmt,
+                file_url="",
+                module_id=library_module_id,
+                resource_type="file",
+                is_published=True if (body.library_meta is None or body.library_meta.is_published is None) else body.library_meta.is_published,
+            )
+            db.add(created_lib_resource)
+            await db.flush()
+            target_owner_id = created_lib_resource.id
+        else:
+            existing_res = await db.get(LibraryResource, owner_id)
+            if existing_res and not (existing_res.file_url or "").startswith(_LIB_VIDEO_SENTINEL_PREFIX):
+                old_url = existing_res.file_url or ""
+                old_path = (
+                    old_url.split("library-resources/")[-1].split("?")[0]
+                    if old_url.startswith("http") else old_url
+                )
+                if old_path and not old_path.startswith("http"):
+                    try:
+                        await storage.delete_file("library-resources", old_path)
+                    except Exception:
+                        logger.exception("Failed deleting previous library file %s", old_path)
+
+    assert target_owner_id is not None
+    video = await attach_uploaded_source(
+        db,
+        owner_type=owner_type,
+        owner_id=target_owner_id,
+        source_bucket=SOURCE_BUCKET,
+        source_path=key,
+        source_backend="r2",
+        mode="hls_encrypted",
+        created_by=current.id,
+    )
+
+    if owner_type == "library_resource":
+        res_row = created_lib_resource or await db.get(LibraryResource, target_owner_id)
+        if res_row is not None:
+            res_row.file_url = f"{_LIB_VIDEO_SENTINEL_PREFIX}{video.id}"
+            res_row.format = fmt
+            if body.library_meta is not None:
+                if body.library_meta.title is not None:
+                    res_row.title = body.library_meta.title
+                if body.library_meta.description is not None:
+                    res_row.description = body.library_meta.description
+                if body.library_meta.is_published is not None:
+                    res_row.is_published = body.library_meta.is_published
+            await db.commit()
+    elif owner_type == "training_video":
+        tv = await db.get(TrainingVideo, target_owner_id)
+        if tv is not None:
+            if tv.file_path:
+                try:
+                    await storage.delete_file("library-resources", tv.file_path)
+                except Exception:
+                    logger.exception("Failed deleting previous training file %s", tv.file_path)
+            tv.format = None
+            tv.file_path = None
+            tv.video_path = None
+            await db.commit()
+
+    dispatch = await enqueue_transcode(arq_redis, video.id)
+    return {
+        "video_id": str(video.id),
+        "owner_type": owner_type,
+        "owner_id": str(target_owner_id),
+        "item_id": str(target_owner_id),
+        "transcode_status": video.status,
+        "dispatch": dispatch,
+    }
+
+
+@router.post("/uploads/abort")
+async def abort_direct_video_upload(
+    body: VideoUploadAbortIn,
+    current: User = Depends(get_current_active_user),
+):
+    claims = _decode_upload_session(body.upload_token, current)
+    key = claims["key"]
+    mode = claims.get("mode", "multipart")
+    try:
+        if mode == "multipart" and claims.get("upload_id"):
+            await storage_r2.abort_multipart_upload(SOURCE_BUCKET, key, claims["upload_id"])
+        else:
+            await storage_r2.delete_file(SOURCE_BUCKET, key)
+    except Exception:
+        logger.exception("Best-effort abort failed for %s", key)
+    return {"aborted": True}
 
 
 @router.get("/{video_id}/token")

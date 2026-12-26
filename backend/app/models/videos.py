@@ -75,6 +75,11 @@ class Video(Base):
     # served file itself (direct).
     source_bucket = Column(String(64), nullable=True)
     source_path = Column(String(512), nullable=True)
+    # Which backend the pre-transcode source lives on while awaiting transcode.
+    # NULL = deployment default (local VPS disk, all legacy uploads); "r2" =
+    # direct-to-R2 presigned multipart upload. Cleared once transcode succeeds
+    # and deletes the raw source.
+    source_storage_backend = Column(String(16), nullable=True)
     # provider=upload, upload_mode=hls_encrypted only.
     playlist_path = Column(String(512), nullable=True)
     key_path = Column(String(512), nullable=True)

@@ -35,6 +35,7 @@ segment URL yields ciphertext, not content.
 import mimetypes
 from datetime import timezone
 from functools import lru_cache
+from pathlib import Path
 
 import anyio
 import anyio.to_thread  # noqa: F401 — bind the submodule; `import anyio` alone does not
@@ -224,11 +225,203 @@ async def list_files(bucket: str, path: str = "") -> list[dict]:
     return await anyio.to_thread.run_sync(_do)
 
 
+async def download_to_path(bucket: str, path: str, dest: Path, r2_bucket: str | None = None) -> Path:
+    """Stream an R2 object directly to `dest` on disk without loading the
+    entire blob into RAM (critical for multi-GB .mov/.mp4 transcodes)."""
+    target_bucket = r2_bucket or settings.R2_BUCKET
+
+    def _do() -> Path:
+        from botocore.exceptions import ClientError
+
+        client = _client()
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            client.download_file(target_bucket, _key(bucket, path), str(dest))
+        except ClientError as exc:
+            code = (exc.response.get("Error") or {}).get("Code", "")
+            status_code = (exc.response.get("ResponseMetadata") or {}).get("HTTPStatusCode")
+            if code in ("404", "NoSuchKey", "NotFound") or status_code == 404:
+                raise FileNotFoundError(f"{bucket}/{path}") from exc
+            raise
+        return dest
+
+    return await anyio.to_thread.run_sync(_do)
+
+
+async def upload_from_path(
+    bucket: str, path: str, src: Path, content_type: str, r2_bucket: str | None = None,
+) -> str:
+    """Stream a file on disk directly to R2 without loading it into RAM."""
+    target_bucket = r2_bucket or settings.R2_BUCKET
+    ct = content_type or mimetypes.guess_type(path)[0] or "application/octet-stream"
+
+    def _do() -> None:
+        _client().upload_file(
+            str(src),
+            target_bucket,
+            _key(bucket, path),
+            ExtraArgs={"ContentType": ct},
+        )
+
+    await anyio.to_thread.run_sync(_do)
+    return path
+
+
+async def presign_put_object(
+    bucket: str,
+    path: str,
+    content_type: str,
+    expires_in: int = 7200,
+    r2_bucket: str | None = None,
+) -> str:
+    """Generate a presigned single-shot PUT URL for direct browser uploads."""
+    expires_in = min(int(expires_in), _MAX_PRESIGN_SECONDS)
+    target_bucket = r2_bucket or settings.R2_BUCKET
+    ct = content_type or mimetypes.guess_type(path)[0] or "application/octet-stream"
+
+    def _do() -> str:
+        return _client().generate_presigned_url(
+            "put_object",
+            Params={"Bucket": target_bucket, "Key": _key(bucket, path), "ContentType": ct},
+            ExpiresIn=expires_in,
+        )
+
+    return await anyio.to_thread.run_sync(_do)
+
+
+async def create_multipart_upload(
+    bucket: str, path: str, content_type: str, r2_bucket: str | None = None,
+) -> str:
+    """Start an S3/R2 multipart upload and return its UploadId."""
+    target_bucket = r2_bucket or settings.R2_BUCKET
+    ct = content_type or mimetypes.guess_type(path)[0] or "application/octet-stream"
+
+    def _do() -> str:
+        resp = _client().create_multipart_upload(
+            Bucket=target_bucket,
+            Key=_key(bucket, path),
+            ContentType=ct,
+        )
+        return resp["UploadId"]
+
+    return await anyio.to_thread.run_sync(_do)
+
+
+async def presign_upload_part(
+    bucket: str,
+    path: str,
+    upload_id: str,
+    part_number: int,
+    expires_in: int = 7200,
+    r2_bucket: str | None = None,
+) -> str:
+    """Presign one UploadPart PUT URL (local HMAC, no network call)."""
+    expires_in = min(int(expires_in), _MAX_PRESIGN_SECONDS)
+    target_bucket = r2_bucket or settings.R2_BUCKET
+
+    def _do() -> str:
+        return _client().generate_presigned_url(
+            "upload_part",
+            Params={
+                "Bucket": target_bucket,
+                "Key": _key(bucket, path),
+                "UploadId": upload_id,
+                "PartNumber": int(part_number),
+            },
+            ExpiresIn=expires_in,
+        )
+
+    return await anyio.to_thread.run_sync(_do)
+
+
+async def complete_multipart_upload(
+    bucket: str,
+    path: str,
+    upload_id: str,
+    parts: list[dict],
+    r2_bucket: str | None = None,
+) -> None:
+    """Assemble uploaded parts in R2. `parts` items carry part_number & etag."""
+    target_bucket = r2_bucket or settings.R2_BUCKET
+    ordered = sorted(
+        [{"PartNumber": int(p["part_number"]), "ETag": str(p["etag"])} for p in parts],
+        key=lambda p: p["PartNumber"],
+    )
+
+    def _do() -> None:
+        _client().complete_multipart_upload(
+            Bucket=target_bucket,
+            Key=_key(bucket, path),
+            UploadId=upload_id,
+            MultipartUpload={"Parts": ordered},
+        )
+
+    await anyio.to_thread.run_sync(_do)
+
+
+async def abort_multipart_upload(
+    bucket: str, path: str, upload_id: str, r2_bucket: str | None = None,
+) -> None:
+    """Best-effort abort of an in-progress multipart upload."""
+    target_bucket = r2_bucket or settings.R2_BUCKET
+
+    def _do() -> None:
+        from botocore.exceptions import ClientError
+
+        try:
+            _client().abort_multipart_upload(
+                Bucket=target_bucket,
+                Key=_key(bucket, path),
+                UploadId=upload_id,
+            )
+        except ClientError as exc:
+            code = (exc.response.get("Error") or {}).get("Code", "")
+            status_code = (exc.response.get("ResponseMetadata") or {}).get("HTTPStatusCode")
+            if code in ("NoSuchUpload", "404") or status_code == 404:
+                return
+            raise
+
+    await anyio.to_thread.run_sync(_do)
+
+
+async def head_object(bucket: str, path: str, r2_bucket: str | None = None) -> dict:
+    """Return object metadata (`size`, `content_type`, `etag`). Raises
+    FileNotFoundError if the object does not exist."""
+    target_bucket = r2_bucket or settings.R2_BUCKET
+
+    def _do() -> dict:
+        from botocore.exceptions import ClientError
+
+        try:
+            resp = _client().head_object(Bucket=target_bucket, Key=_key(bucket, path))
+        except ClientError as exc:
+            code = (exc.response.get("Error") or {}).get("Code", "")
+            status_code = (exc.response.get("ResponseMetadata") or {}).get("HTTPStatusCode")
+            if code in ("404", "NoSuchKey", "NotFound") or status_code == 404:
+                raise FileNotFoundError(f"{bucket}/{path}") from exc
+            raise
+        return {
+            "size": int(resp["ContentLength"]),
+            "content_type": resp.get("ContentType"),
+            "etag": resp.get("ETag"),
+        }
+
+    return await anyio.to_thread.run_sync(_do)
+
+
 __all__ = [
     "upload_file",
     "upload_to_path",
+    "upload_from_path",
     "delete_file",
     "get_signed_url",
     "download_file",
+    "download_to_path",
     "list_files",
+    "presign_put_object",
+    "create_multipart_upload",
+    "presign_upload_part",
+    "complete_multipart_upload",
+    "abort_multipart_upload",
+    "head_object",
 ]
