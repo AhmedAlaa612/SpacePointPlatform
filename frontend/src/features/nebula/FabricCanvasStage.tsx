@@ -21,9 +21,10 @@ import {
   type NebulaCanvasElement,
   type NebulaSlide,
 } from "@/types/nebula";
-import spLogoBlack from "@/assets/icons/spacepoint-logo-black.png";
-import spLogoWhite from "@/assets/icons/spacepoint-logo-white.png";
+import spLogoOriginal from "@/assets/icons/spacepoint-logo-original.png";
 import { isDarkHex, resolveTheme } from "@/features/nebula/SlideRenderer";
+import { buildIconDataUrl } from "@/features/nebula/iconUtils";
+import { buildChartDataUrl } from "@/features/nebula/chartUtils";
 
 export interface FabricStageHandle {
   exportDataUrl: (format: "png" | "jpeg", multiplier?: number) => string | null;
@@ -79,7 +80,8 @@ async function buildFabricObject(
     cornerColor: "#A880FF",
     cornerStrokeColor: "#140D21",
     borderColor: "#A880FF",
-    cornerSize: 10,
+    cornerSize: 12,
+    touchCornerSize: 20,
     cornerStyle: "rect" as const,
   };
 
@@ -371,6 +373,86 @@ async function buildFabricObject(
       });
       obj = new Group([box, lbl], commonProps);
     }
+  } else if (el.k === "icon") {
+    const iconSrc = el.svg
+      ? buildIconDataUrl(el.svg, el.color, el.colorable !== false)
+      : el.src || "";
+    if (iconSrc) {
+      let img: FabricImage | null = null;
+      try {
+        img = await FabricImage.fromURL(iconSrc, el.svg ? undefined : { crossOrigin: "anonymous" });
+      } catch {
+        try {
+          img = await FabricImage.fromURL(iconSrc);
+        } catch {
+          img = null;
+        }
+      }
+      if (img) {
+        const iw = img.width || el.w || 120;
+        const ih = img.height || el.h || 120;
+        const fit = Math.min(el.w / Math.max(1, iw), el.h / Math.max(1, ih));
+        const drawW = iw * fit;
+        const drawH = ih * fit;
+        img.set({
+          ...commonProps,
+          left: el.x + (el.w - drawW) / 2,
+          top: el.y + (el.h - drawH) / 2,
+          scaleX: fit,
+          scaleY: fit,
+          objectCaching: false,
+          lockScalingX: locked,
+          lockScalingY: locked,
+          hasControls: !locked,
+          hasBorders: canEdit,
+        });
+        img.setControlsVisibility({
+          tl: true,
+          tr: true,
+          bl: true,
+          br: true,
+          ml: true,
+          mr: true,
+          mt: true,
+          mb: true,
+          mtr: true,
+        });
+        img.setCoords();
+        obj = img;
+      }
+    }
+  } else if (el.k === "chart") {
+    const chartSrc = buildChartDataUrl(el, th);
+    try {
+      const img = await FabricImage.fromURL(chartSrc);
+      const iw = img.width || el.w || 680;
+      const ih = img.height || el.h || 400;
+      img.set({
+        ...commonProps,
+        scaleX: el.w / Math.max(1, iw),
+        scaleY: el.h / Math.max(1, ih),
+        objectCaching: false,
+        lockScalingX: locked,
+        lockScalingY: locked,
+        hasControls: !locked,
+        hasBorders: canEdit,
+      });
+      img.setControlsVisibility({
+        tl: true,
+        tr: true,
+        bl: true,
+        br: true,
+        ml: true,
+        mr: true,
+        mt: true,
+        mb: true,
+        mtr: true,
+      });
+      img.setCoords();
+      obj = img;
+    } catch {
+      obj = null;
+    }
   }
 
   if (obj) {
@@ -378,6 +460,33 @@ async function buildFabricObject(
     (obj as TaggedFabricObject).nebulaKind = el.k;
   }
   return obj;
+}
+
+async function loadCoverBgImage(url: string, fmtW: number, fmtH: number): Promise<FabricImage | null> {
+  let img: FabricImage | null = null;
+  try {
+    img = await FabricImage.fromURL(url, { crossOrigin: "anonymous" });
+  } catch {
+    try {
+      img = await FabricImage.fromURL(url);
+    } catch {
+      return null;
+    }
+  }
+  const iw = img.width || fmtW;
+  const ih = img.height || fmtH;
+  const s = Math.max(fmtW / Math.max(1, iw), fmtH / Math.max(1, ih));
+  img.set({
+    left: (fmtW - iw * s) / 2,
+    top: (fmtH - ih * s) / 2,
+    scaleX: s,
+    scaleY: s,
+    originX: "left",
+    originY: "top",
+    selectable: false,
+    evented: false,
+  });
+  return img;
 }
 
 /**
@@ -407,6 +516,10 @@ export async function renderCanvasSlideToDataUrl(opts: {
   sc.backgroundColor = bgColor;
 
   try {
+    if (opts.slide.bgImage) {
+      const bgImg = await loadCoverBgImage(opts.slide.bgImage, fmt.w, fmt.h);
+      if (bgImg) sc.backgroundImage = bgImg;
+    }
     for (const el of opts.slide.els ?? []) {
       const obj = await buildFabricObject(el, th, false);
       if (obj) sc.add(obj);
@@ -414,8 +527,11 @@ export async function renderCanvasSlideToDataUrl(opts: {
 
     if (opts.showLogo !== false) {
       const hasCustomLogo = Boolean(opts.brandKit?.logo_url);
-      const logoSrc = opts.brandKit?.logo_url || (isDarkHex(bgColor) ? spLogoWhite : spLogoBlack);
-      const targetH = hasCustomLogo ? 42 : 28;
+      const logoSrc = opts.brandKit?.logo_url || spLogoOriginal;
+      const targetH = hasCustomLogo
+        ? Math.max(16, Math.min(160, Number(opts.brandKit?.tokens_json?.logo_size) || 42))
+        : 28;
+      const logoMode = hasCustomLogo ? String(opts.brandKit?.tokens_json?.logo_color || "original") : "original";
       let logoImg: FabricImage | null = null;
       try {
         logoImg = await FabricImage.fromURL(logoSrc, { crossOrigin: "anonymous" });
@@ -427,6 +543,22 @@ export async function renderCanvasSlideToDataUrl(opts: {
         }
       }
       if (logoImg) {
+        if (logoMode === "white" || logoMode === "black") {
+          const tintCanvas = document.createElement("canvas");
+          const iw = logoImg.width || targetH;
+          const ih = logoImg.height || targetH;
+          tintCanvas.width = iw;
+          tintCanvas.height = ih;
+          const tctx = tintCanvas.getContext("2d");
+          if (tctx) {
+            tctx.drawImage(logoImg.getElement() as CanvasImageSource, 0, 0, iw, ih);
+            tctx.globalCompositeOperation = "source-in";
+            tctx.fillStyle = logoMode === "white" ? "#FFFFFF" : "#000000";
+            tctx.fillRect(0, 0, iw, ih);
+            const tinted = await FabricImage.fromURL(tintCanvas.toDataURL("image/png"));
+            logoImg = tinted;
+          }
+        }
         const scaleFactor = targetH / Math.max(1, logoImg.height || targetH);
         const drawW = (logoImg.width || targetH) * scaleFactor;
         const drawH = targetH;
@@ -495,6 +627,10 @@ export const FabricCanvasStage = forwardRef<FabricStageHandle, FabricCanvasStage
     const canvasElRef = useRef<HTMLCanvasElement | null>(null);
     const fabricRef = useRef<Canvas | null>(null);
     const elsRef = useRef<NebulaCanvasElement[]>(slide.els ?? []);
+    const bgRef = useRef<{ bgImage: string | null; bg: string }>({
+      bgImage: slide.bgImage || null,
+      bg: bgColor,
+    });
     const lastSyncedJsonRef = useRef<string>("");
     const guidesRef = useRef<{ x: number | null; y: number | null }>({ x: null, y: null });
     const [scale, setScale] = useState(0.5);
@@ -520,6 +656,10 @@ export const FabricCanvasStage = forwardRef<FabricStageHandle, FabricCanvasStage
       fmt,
     };
     elsRef.current = slide.els ?? [];
+    bgRef.current = {
+      bgImage: slide.bgImage || null,
+      bg: bgColor,
+    };
 
     useImperativeHandle(ref, () => ({
       exportDataUrl: (imgFmt: "png" | "jpeg", multiplier = 2) => {
@@ -612,7 +752,11 @@ export const FabricCanvasStage = forwardRef<FabricStageHandle, FabricCanvasStage
           return { ...el, x, y, w: nextW, h: nextH, angle };
         });
 
-        lastSyncedJsonRef.current = JSON.stringify(nextEls);
+        lastSyncedJsonRef.current = JSON.stringify({
+          els: nextEls,
+          bgImage: bgRef.current.bgImage,
+          bg: bgRef.current.bg,
+        });
         callbacksRef.current.onChangeEls(nextEls);
 
         if (activeIds.length > 1) {
@@ -806,7 +950,11 @@ export const FabricCanvasStage = forwardRef<FabricStageHandle, FabricCanvasStage
         return;
       }
 
-      const incomingJson = JSON.stringify(slide.els ?? []);
+      const incomingJson = JSON.stringify({
+        els: slide.els ?? [],
+        bgImage: slide.bgImage || null,
+        bg: bgColor,
+      });
       if (incomingJson === lastSyncedJsonRef.current && fc.getObjects().length === (slide.els ?? []).length) {
         fc.requestRenderAll();
         return;
@@ -814,6 +962,9 @@ export const FabricCanvasStage = forwardRef<FabricStageHandle, FabricCanvasStage
 
       let cancelled = false;
       (async () => {
+        const bgImg = slide.bgImage
+          ? await loadCoverBgImage(slide.bgImage, fmt.w, fmt.h)
+          : null;
         const built: FabricObject[] = [];
         for (const el of slide.els ?? []) {
           const obj = await buildFabricObject(el, th, canEdit);
@@ -827,6 +978,7 @@ export const FabricCanvasStage = forwardRef<FabricStageHandle, FabricCanvasStage
         guidesRef.current = { x: null, y: null };
         fc.clear();
         fc.backgroundColor = bgColor;
+        fc.backgroundImage = bgImg ?? undefined;
         fc.selection = canEdit;
         built.forEach((o) => fc.add(o));
         if (selectedElId && canEdit) {
@@ -840,7 +992,7 @@ export const FabricCanvasStage = forwardRef<FabricStageHandle, FabricCanvasStage
       return () => {
         cancelled = true;
       };
-    }, [slide.id, slide.els, bgColor, themeKey, brandKit, canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [slide.id, slide.els, slide.bgImage, bgColor, themeKey, brandKit, canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Keep selection highlight synced when user picks element externally (e.g., inspector/toolbar)
     useEffect(() => {
@@ -943,11 +1095,24 @@ export const FabricCanvasStage = forwardRef<FabricStageHandle, FabricCanvasStage
                 src={brandKit.logo_url}
                 alt={brandKit.name}
                 className="pointer-events-none absolute object-contain opacity-90"
-                style={{ height: Math.max(12, Math.round(42 * scale)), width: "auto", ...logoPosStyle[logoPos] }}
+                style={{
+                  height: Math.max(
+                    12,
+                    Math.round((Number(brandKit.tokens_json?.logo_size) || 42) * scale),
+                  ),
+                  width: "auto",
+                  filter:
+                    String(brandKit.tokens_json?.logo_color || "original") === "white"
+                      ? "brightness(0) invert(1)"
+                      : String(brandKit.tokens_json?.logo_color || "original") === "black"
+                        ? "brightness(0)"
+                        : undefined,
+                  ...logoPosStyle[logoPos],
+                }}
               />
             ) : (
               <img
-                src={isDarkHex(bgColor) ? spLogoWhite : spLogoBlack}
+                src={spLogoOriginal}
                 alt="SpacePoint"
                 className="pointer-events-none absolute object-contain opacity-85"
                 style={{

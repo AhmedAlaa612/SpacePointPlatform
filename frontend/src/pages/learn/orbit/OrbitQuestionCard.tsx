@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { parseLocalizedNumber, type OrbitResolvedQuestion } from "./orbitData";
 import { OrbitHotspotSvg } from "./OrbitHotspotSvg";
 import { OrbitSimulatorWidget } from "./OrbitSims";
+import { orbitSfx } from "./orbitSound";
 
 export function OrbitQuestionCard({
   question,
@@ -130,6 +131,14 @@ export function OrbitQuestionCard({
     const durationSec = Math.min(900, Math.max(1, Math.round((Date.now() - questionStartRef.current) / 1000)));
 
     setChecked(ok);
+    if (ok) {
+      orbitSfx.correct();
+    } else {
+      orbitSfx.wrong();
+      if (spendsFuel) {
+        orbitSfx.fuel();
+      }
+    }
     onResult(ok, { choiceIndex, durationSec });
   };
 
@@ -183,7 +192,10 @@ export function OrbitQuestionCard({
                 key={`${question.id}-opt-${idx}`}
                 type="button"
                 disabled={checked !== null || disabledFuel}
-                onClick={() => setSelectedIdx(idx)}
+                onClick={() => {
+                  orbitSfx.tap();
+                  setSelectedIdx(idx);
+                }}
                 className={cn(
                   "flex cursor-pointer items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left text-sm font-medium transition-colors disabled:cursor-default",
                   isRight

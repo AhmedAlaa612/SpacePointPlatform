@@ -31,9 +31,11 @@ from app.models.nebula.deck import (
     NebulaDeck,
     NebulaDeckAttachment,
     NebulaFolder,
+    NebulaIcon,
     NebulaLayout,
     NebulaPollSession,
     NebulaPollVote,
+    NebulaTheme,
 )
 from app.models.sessions.cohort import Cohort
 from app.models.sessions.program import Program
@@ -63,6 +65,8 @@ from app.schemas.nebula import (
     NebulaFolderIn,
     NebulaFolderOut,
     NebulaFolderUpdateIn,
+    NebulaIconOut,
+    NebulaIconUpdateIn,
     NebulaJsonImportIn,
     NebulaLayoutIn,
     NebulaLayoutOut,
@@ -72,6 +76,9 @@ from app.schemas.nebula import (
     NebulaPollUpdateIn,
     NebulaPollVoteIn,
     NebulaPublicPollOut,
+    NebulaThemeIn,
+    NebulaThemeOut,
+    NebulaThemeUpdateIn,
 )
 from app.schemas.pagination import DEFAULT_PAGE_SIZE, PaginatedResponse, build_page, clamp_pagination
 from app.services import storage
@@ -89,13 +96,17 @@ from app.services.nebula import (
     can_delete_deck,
     can_edit_deck,
     can_manage_attachment_target,
+    can_manage_brand_resource,
     can_read_deck,
     can_student_read_deck,
     hydrate_deck_summaries,
     normalize_slide,
     parse_nebula_json_slides,
     resolve_brand_kit_out,
+    resolve_icon_out,
     resolve_nebula_actor,
+    resolve_theme_out,
+    sanitize_svg,
     user_assigned_scopes,
 )
 
@@ -1136,17 +1147,92 @@ async def delete_folder(
 
 # ── Brand Kits ───────────────────────────────────────────────────────────────
 
+def _slugify_org(name: str | None) -> str:
+    import re as _re
+    s = _re.sub(r"[^a-z0-9]+", "-", (name or "").strip().lower()).strip("-")
+    return s or "spacepoint"
+
+
+@router.get("/brand-kit/context")
+async def get_brand_kit_context(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    ctx = await resolve_nebula_actor(db, current_user)
+    if ctx.org is not None and not ctx.is_ops_admin:
+        slug = _slugify_org(ctx.org.name_latin)
+        return {
+            "scope": "organization",
+            "organization_id": str(ctx.org.id),
+            "organization_name": ctx.org.name_latin,
+            "slug": slug,
+            "kit_name": f"brand-kit-{slug}",
+            "can_manage": bool(ctx.is_org_owner_or_coordinator),
+        }
+    if ctx.org is not None:
+        slug = _slugify_org(ctx.org.name_latin)
+        return {
+            "scope": "organization",
+            "organization_id": str(ctx.org.id),
+            "organization_name": ctx.org.name_latin,
+            "slug": slug,
+            "kit_name": f"brand-kit-{slug}",
+            "can_manage": True,
+        }
+    return {
+        "scope": "spacepoint",
+        "organization_id": None,
+        "organization_name": "SpacePoint",
+        "slug": "spacepoint",
+        "kit_name": "brand-kit-spacepoint",
+        "can_manage": bool(ctx.is_sp_brand_manager),
+    }
+
+
+_SP_BUILTIN_LOGOS = [
+    (uuid.UUID("00000000-0000-0000-0000-000000005001"), "SpacePoint Original", "/nebula-logos/spacepoint-original.png", True),
+    (uuid.UUID("00000000-0000-0000-0000-000000005002"), "SpacePoint Light", "/nebula-logos/spacepoint-light.png", False),
+    (uuid.UUID("00000000-0000-0000-0000-000000005003"), "SpacePoint Dark", "/nebula-logos/spacepoint-dark.png", False),
+]
+
+
+async def _ensure_builtin_sp_logos(db: AsyncSession) -> None:
+    ids = [row[0] for row in _SP_BUILTIN_LOGOS]
+    existing_ids = set(
+        (await db.execute(select(NebulaBrandKit.id).where(NebulaBrandKit.id.in_(ids)))).scalars().all()
+    )
+    missing = [row for row in _SP_BUILTIN_LOGOS if row[0] not in existing_ids]
+    if not missing:
+        return
+    for lid, name, url, is_def in missing:
+        db.add(
+            NebulaBrandKit(
+                id=lid,
+                organization_id=None,
+                name=name,
+                logo_url=url,
+                tokens_json={"logo_size": 30, "logo_color": "original", "builtin_sp": True},
+                is_default=is_def,
+            )
+        )
+    await db.flush()
+    await db.commit()
+
+
 @router.get("/brand-kits", response_model=list[NebulaBrandKitOut])
 async def list_brand_kits(
     organization_id: uuid.UUID | None = Query(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
+    await _ensure_builtin_sp_logos(db)
     ctx = await resolve_nebula_actor(db, current_user)
     stmt = select(NebulaBrandKit).order_by(NebulaBrandKit.is_default.desc(), NebulaBrandKit.name.asc())
     if ctx.is_ops_admin:
         if organization_id is not None:
             stmt = stmt.where(or_(NebulaBrandKit.organization_id == organization_id, NebulaBrandKit.organization_id.is_(None)))
+        elif ctx.org is not None:
+            stmt = stmt.where(or_(NebulaBrandKit.organization_id == ctx.org.id, NebulaBrandKit.organization_id.is_(None)))
         else:
             stmt = stmt.where(NebulaBrandKit.organization_id.is_(None))
     elif ctx.org is not None:
@@ -1154,7 +1240,7 @@ async def list_brand_kits(
     else:
         stmt = stmt.where(NebulaBrandKit.organization_id.is_(None))
     kits = list((await db.execute(stmt)).scalars().all())
-    return [await resolve_brand_kit_out(k) for k in kits]
+    return [await resolve_brand_kit_out(k, ctx) for k in kits]
 
 
 @router.post("/brand-kits", response_model=NebulaBrandKitOut, status_code=201)
@@ -1164,9 +1250,18 @@ async def create_brand_kit(
     current_user: User = Depends(get_current_active_user),
 ):
     ctx = await resolve_nebula_actor(db, current_user)
-    if not ctx.is_ops_admin and ctx.org is not None and not ctx.is_org_owner_or_coordinator:
-        raise HTTPException(status_code=403, detail="Only organization managers can create brand kits.")
     target_org = _target_org_for_create(ctx, body.organization_id)
+    if ctx.is_ops_admin and target_org is None and ctx.org is not None:
+        target_org = ctx.org.id
+    if not can_manage_brand_resource(ctx, target_org):
+        raise HTTPException(status_code=403, detail="You do not have permission to create brand kits here.")
+    if target_org is not None:
+        org_row = await db.get(Organization, target_org)
+        auto_name = f"brand-kit-{_slugify_org(org_row.name_latin if org_row else None)}"
+    else:
+        auto_name = "brand-kit-spacepoint"
+    raw_name = (body.name or "").strip()
+    final_name = auto_name if (not raw_name or raw_name.startswith("brand-kit-")) else raw_name
     if body.is_default:
         existing = (
             await db.execute(
@@ -1179,7 +1274,7 @@ async def create_brand_kit(
             e.is_default = False
     kit = NebulaBrandKit(
         organization_id=target_org,
-        name=body.name.strip(),
+        name=final_name,
         tokens_json=body.tokens_json or {},
         logo_url=body.logo_url,
         is_default=body.is_default,
@@ -1188,7 +1283,7 @@ async def create_brand_kit(
     db.add(kit)
     await db.flush()
     await db.commit()
-    return await resolve_brand_kit_out(kit)
+    return await resolve_brand_kit_out(kit, ctx)
 
 
 @router.patch("/brand-kits/{kit_id}", response_model=NebulaBrandKitOut)
@@ -1202,7 +1297,7 @@ async def update_brand_kit(
     kit = await db.get(NebulaBrandKit, kit_id)
     if not kit:
         raise HTTPException(status_code=404, detail="Brand kit not found")
-    if not ctx.is_ops_admin and (not ctx.org or kit.organization_id != ctx.org.id or not ctx.is_org_owner_or_coordinator):
+    if not can_manage_brand_resource(ctx, kit.organization_id):
         raise HTTPException(status_code=403, detail="Forbidden")
     if body.name is not None:
         kit.name = body.name.strip()
@@ -1227,7 +1322,7 @@ async def update_brand_kit(
         kit.is_default = body.is_default
     await db.flush()
     await db.commit()
-    return await resolve_brand_kit_out(kit)
+    return await resolve_brand_kit_out(kit, ctx)
 
 
 @router.post("/brand-kits/{kit_id}/logo", response_model=NebulaBrandKitOut)
@@ -1241,7 +1336,7 @@ async def upload_brand_kit_logo(
     kit = await db.get(NebulaBrandKit, kit_id)
     if not kit:
         raise HTTPException(status_code=404, detail="Brand kit not found")
-    if not ctx.is_ops_admin and (not ctx.org or kit.organization_id != ctx.org.id or not ctx.is_org_owner_or_coordinator):
+    if not can_manage_brand_resource(ctx, kit.organization_id):
         raise HTTPException(status_code=403, detail="Forbidden")
     data = await file.read()
     if len(data) > MAX_ASSET_BYTES:
@@ -1253,7 +1348,7 @@ async def upload_brand_kit_logo(
     kit.logo_path = path
     await db.flush()
     await db.commit()
-    return await resolve_brand_kit_out(kit)
+    return await resolve_brand_kit_out(kit, ctx)
 
 
 @router.delete("/brand-kits/{kit_id}", status_code=204)
@@ -1266,9 +1361,344 @@ async def delete_brand_kit(
     kit = await db.get(NebulaBrandKit, kit_id)
     if not kit:
         raise HTTPException(status_code=404, detail="Brand kit not found")
-    if not ctx.is_ops_admin and (not ctx.org or kit.organization_id != ctx.org.id or not ctx.is_org_owner_or_coordinator):
+    if not can_manage_brand_resource(ctx, kit.organization_id):
         raise HTTPException(status_code=403, detail="Forbidden")
+    if isinstance(kit.tokens_json, dict) and kit.tokens_json.get("builtin_sp"):
+        raise HTTPException(status_code=400, detail="Built-in SpacePoint logos cannot be deleted")
     await db.delete(kit)
+    await db.flush()
+    await db.commit()
+
+
+# ── Slide Themes (SpacePoint global + Organization-scoped) ───────────────────
+
+@router.get("/themes", response_model=list[NebulaThemeOut])
+async def list_themes(
+    organization_id: uuid.UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    ctx = await resolve_nebula_actor(db, current_user)
+    stmt = select(NebulaTheme).order_by(NebulaTheme.is_default.desc(), NebulaTheme.name.asc())
+    if ctx.is_ops_admin:
+        if organization_id is not None:
+            stmt = stmt.where(or_(NebulaTheme.organization_id == organization_id, NebulaTheme.organization_id.is_(None)))
+        elif ctx.org is not None:
+            stmt = stmt.where(or_(NebulaTheme.organization_id == ctx.org.id, NebulaTheme.organization_id.is_(None)))
+        else:
+            stmt = stmt.where(NebulaTheme.organization_id.is_(None))
+    elif ctx.org is not None:
+        stmt = stmt.where(or_(NebulaTheme.organization_id == ctx.org.id, NebulaTheme.organization_id.is_(None)))
+    else:
+        stmt = stmt.where(NebulaTheme.organization_id.is_(None))
+    rows = list((await db.execute(stmt)).scalars().all())
+    return [await resolve_theme_out(t, ctx) for t in rows]
+
+
+@router.post("/themes", response_model=NebulaThemeOut, status_code=201)
+async def create_theme(
+    body: NebulaThemeIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    ctx = await resolve_nebula_actor(db, current_user)
+    target_org = _target_org_for_create(ctx, body.organization_id)
+    if ctx.is_ops_admin and target_org is None and ctx.org is not None:
+        target_org = ctx.org.id
+    if not can_manage_brand_resource(ctx, target_org):
+        raise HTTPException(status_code=403, detail="You do not have permission to create slide themes here.")
+    if body.is_default:
+        others = (
+            await db.execute(
+                select(NebulaTheme).where(
+                    NebulaTheme.organization_id == target_org if target_org else NebulaTheme.organization_id.is_(None)
+                )
+            )
+        ).scalars().all()
+        for o in others:
+            o.is_default = False
+    theme = NebulaTheme(
+        organization_id=target_org,
+        name=body.name.strip(),
+        category=(body.category or "Custom").strip()[:48],
+        tokens_json=body.tokens_json or {},
+        bg_image_url=body.bg_image_url,
+        is_default=body.is_default,
+        created_by=current_user.id,
+    )
+    db.add(theme)
+    await db.flush()
+    await db.commit()
+    return await resolve_theme_out(theme, ctx)
+
+
+@router.patch("/themes/{theme_id}", response_model=NebulaThemeOut)
+async def update_theme(
+    theme_id: uuid.UUID,
+    body: NebulaThemeUpdateIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    ctx = await resolve_nebula_actor(db, current_user)
+    theme = await db.get(NebulaTheme, theme_id)
+    if not theme:
+        raise HTTPException(status_code=404, detail="Theme not found")
+    if not can_manage_brand_resource(ctx, theme.organization_id):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    if body.name is not None:
+        theme.name = body.name.strip()
+    if body.category is not None:
+        theme.category = body.category.strip()[:48]
+    if body.tokens_json is not None:
+        theme.tokens_json = body.tokens_json
+    if body.bg_image_url is not None:
+        theme.bg_image_url = body.bg_image_url
+    if body.is_default is not None:
+        if body.is_default:
+            others = (
+                await db.execute(
+                    select(NebulaTheme).where(
+                        NebulaTheme.id != theme.id,
+                        NebulaTheme.organization_id == theme.organization_id
+                        if theme.organization_id
+                        else NebulaTheme.organization_id.is_(None),
+                    )
+                )
+            ).scalars().all()
+            for o in others:
+                o.is_default = False
+        theme.is_default = body.is_default
+    await db.flush()
+    await db.commit()
+    return await resolve_theme_out(theme, ctx)
+
+
+@router.post("/themes/{theme_id}/background", response_model=NebulaThemeOut)
+async def upload_theme_background(
+    theme_id: uuid.UUID,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    ctx = await resolve_nebula_actor(db, current_user)
+    theme = await db.get(NebulaTheme, theme_id)
+    if not theme:
+        raise HTTPException(status_code=404, detail="Theme not found")
+    if not can_manage_brand_resource(ctx, theme.organization_id):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    raw_ctype = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if raw_ctype not in ("image/png", "image/jpeg", "image/jpg", "image/webp"):
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Unsupported background image type. Allowed: PNG, JPG, or WebP.",
+        )
+    ctype = "image/jpeg" if raw_ctype == "image/jpg" else raw_ctype
+    data = await file.read()
+    if len(data) > MAX_ASSET_BYTES:
+        raise HTTPException(status_code=413, detail="File too large (max 20 MB)")
+    ext = "jpg" if ctype == "image/jpeg" else ("webp" if ctype == "image/webp" else "png")
+    path = f"themes/{theme.id}/{uuid.uuid4().hex}.{ext}"
+    await storage.upload_to_path(NEBULA_ASSET_BUCKET, path, data, ctype)
+    theme.bg_image_bucket = NEBULA_ASSET_BUCKET
+    theme.bg_image_path = path
+    await db.flush()
+    await db.commit()
+    return await resolve_theme_out(theme, ctx)
+
+
+@router.delete("/themes/{theme_id}/background", response_model=NebulaThemeOut)
+async def clear_theme_background(
+    theme_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    ctx = await resolve_nebula_actor(db, current_user)
+    theme = await db.get(NebulaTheme, theme_id)
+    if not theme:
+        raise HTTPException(status_code=404, detail="Theme not found")
+    if not can_manage_brand_resource(ctx, theme.organization_id):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    if theme.bg_image_bucket and theme.bg_image_path:
+        try:
+            await storage.delete_file(theme.bg_image_bucket, theme.bg_image_path)
+        except Exception:
+            pass
+    theme.bg_image_bucket = None
+    theme.bg_image_path = None
+    theme.bg_image_url = None
+    await db.flush()
+    await db.commit()
+    return await resolve_theme_out(theme, ctx)
+
+
+@router.delete("/themes/{theme_id}", status_code=204)
+async def delete_theme(
+    theme_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    ctx = await resolve_nebula_actor(db, current_user)
+    theme = await db.get(NebulaTheme, theme_id)
+    if not theme:
+        raise HTTPException(status_code=404, detail="Theme not found")
+    if not can_manage_brand_resource(ctx, theme.organization_id):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    if theme.bg_image_bucket and theme.bg_image_path:
+        try:
+            await storage.delete_file(theme.bg_image_bucket, theme.bg_image_path)
+        except Exception:
+            pass
+    await db.delete(theme)
+    await db.flush()
+    await db.commit()
+
+
+# ── Custom Icons (SpacePoint global + Organization-scoped) ───────────────────
+
+MAX_ICON_BYTES = 5 * 1024 * 1024  # 5 MB
+
+
+@router.get("/icons", response_model=list[NebulaIconOut])
+async def list_icons(
+    organization_id: uuid.UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    ctx = await resolve_nebula_actor(db, current_user)
+    stmt = select(NebulaIcon).order_by(NebulaIcon.category.asc(), NebulaIcon.name.asc())
+    if ctx.is_ops_admin:
+        if organization_id is not None:
+            stmt = stmt.where(or_(NebulaIcon.organization_id == organization_id, NebulaIcon.organization_id.is_(None)))
+        elif ctx.org is not None:
+            stmt = stmt.where(or_(NebulaIcon.organization_id == ctx.org.id, NebulaIcon.organization_id.is_(None)))
+        else:
+            stmt = stmt.where(NebulaIcon.organization_id.is_(None))
+    elif ctx.org is not None:
+        stmt = stmt.where(or_(NebulaIcon.organization_id == ctx.org.id, NebulaIcon.organization_id.is_(None)))
+    else:
+        stmt = stmt.where(NebulaIcon.organization_id.is_(None))
+    rows = list((await db.execute(stmt)).scalars().all())
+    return [await resolve_icon_out(ic, ctx) for ic in rows]
+
+
+@router.post("/icons", response_model=NebulaIconOut, status_code=201)
+async def upload_icon(
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    category: str = Form("Custom"),
+    tags: str = Form(""),
+    colorable: bool = Form(True),
+    organization_id: uuid.UUID | None = Form(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    ctx = await resolve_nebula_actor(db, current_user)
+    target_org = _target_org_for_create(ctx, organization_id)
+    if ctx.is_ops_admin and target_org is None and ctx.org is not None:
+        target_org = ctx.org.id
+    if not can_manage_brand_resource(ctx, target_org):
+        raise HTTPException(status_code=403, detail="You do not have permission to upload icons here.")
+
+    safe_name = (file.filename or "icon").strip()
+    ext = ("." + safe_name.rsplit(".", 1)[-1].lower()) if "." in safe_name else ""
+    raw_ctype = (file.content_type or "").split(";", 1)[0].strip().lower()
+    is_svg = raw_ctype == "image/svg+xml" or (ext == ".svg" and raw_ctype in ("", "application/octet-stream", "text/xml", "application/xml"))
+    is_png = raw_ctype == "image/png" or (ext == ".png" and raw_ctype in ("", "application/octet-stream"))
+    if not is_svg and not is_png:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Unsupported icon file type. Only SVG and PNG are allowed.",
+        )
+
+    data = await file.read()
+    if len(data) > MAX_ICON_BYTES:
+        raise HTTPException(status_code=413, detail="Icon file too large (max 5 MB)")
+
+    tag_list = [t.strip()[:32] for t in (tags or "").split(",") if t.strip()][:20]
+    clean_name = name.strip()[:120] or safe_name.rsplit(".", 1)[0][:120] or "Icon"
+    clean_cat = (category or "Custom").strip()[:48] or "Custom"
+
+    if is_svg:
+        try:
+            decoded = data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=422, detail="SVG file must be valid UTF-8 text.") from exc
+        sanitized = sanitize_svg(decoded)
+        icon = NebulaIcon(
+            organization_id=target_org,
+            name=clean_name,
+            category=clean_cat,
+            tags=tag_list,
+            mime_type="image/svg+xml",
+            svg_content=sanitized,
+            colorable=bool(colorable),
+            created_by=current_user.id,
+        )
+    else:
+        prefix = str(target_org) if target_org else "spacepoint"
+        path = f"icons/{prefix}/{uuid.uuid4().hex}.png"
+        await storage.upload_to_path(NEBULA_ASSET_BUCKET, path, data, "image/png")
+        icon = NebulaIcon(
+            organization_id=target_org,
+            name=clean_name,
+            category=clean_cat,
+            tags=tag_list,
+            mime_type="image/png",
+            file_bucket=NEBULA_ASSET_BUCKET,
+            file_path=path,
+            colorable=False,
+            created_by=current_user.id,
+        )
+    db.add(icon)
+    await db.flush()
+    await db.commit()
+    return await resolve_icon_out(icon, ctx)
+
+
+@router.patch("/icons/{icon_id}", response_model=NebulaIconOut)
+async def update_icon(
+    icon_id: uuid.UUID,
+    body: NebulaIconUpdateIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    ctx = await resolve_nebula_actor(db, current_user)
+    icon = await db.get(NebulaIcon, icon_id)
+    if not icon:
+        raise HTTPException(status_code=404, detail="Icon not found")
+    if not can_manage_brand_resource(ctx, icon.organization_id):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    if body.name is not None:
+        icon.name = body.name.strip()[:120]
+    if body.category is not None:
+        icon.category = body.category.strip()[:48]
+    if body.tags is not None:
+        icon.tags = [t.strip()[:32] for t in body.tags if t.strip()][:20]
+    if body.colorable is not None and icon.mime_type == "image/svg+xml":
+        icon.colorable = bool(body.colorable)
+    await db.flush()
+    await db.commit()
+    return await resolve_icon_out(icon, ctx)
+
+
+@router.delete("/icons/{icon_id}", status_code=204)
+async def delete_icon(
+    icon_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    ctx = await resolve_nebula_actor(db, current_user)
+    icon = await db.get(NebulaIcon, icon_id)
+    if not icon:
+        raise HTTPException(status_code=404, detail="Icon not found")
+    if not can_manage_brand_resource(ctx, icon.organization_id):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    if icon.file_bucket and icon.file_path:
+        try:
+            await storage.delete_file(icon.file_bucket, icon.file_path)
+        except Exception:
+            pass
+    await db.delete(icon)
     await db.flush()
     await db.commit()
 
@@ -1534,23 +1964,10 @@ async def create_deck(
                 "notes": "",
                 "els": [
                     {
-                        "k": "badge",
-                        "text": "SPACEPOINT",
-                        "x": 96,
-                        "y": 110,
-                        "w": 240,
-                        "h": 48,
-                        "fill": "#653F84",
-                        "color": "#FFFFFF",
-                        "size": 22,
-                        "b": True,
-                        "al": "c",
-                    },
-                    {
                         "k": "text",
                         "text": body.title.strip(),
                         "x": 96,
-                        "y": 200,
+                        "y": 180,
                         "w": 1100,
                         "h": 140,
                         "size": 76,

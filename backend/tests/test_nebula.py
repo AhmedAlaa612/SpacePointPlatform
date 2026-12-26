@@ -725,3 +725,121 @@ async def test_decks_default_private_and_share_to_team_or_public(client, db):
     pub_slides = r_pub.json()["slides_json"]
     assert [s["id"] for s in pub_slides] == ["s1"]
     assert "notes" not in pub_slides[0]
+
+
+@pytest.mark.asyncio
+async def test_brand_kit_themes_and_icons_scoping_and_permissions(client, db):
+    w = await _make_org_world(db)
+    fac, _ = await _make_user(db, roles=["facilitator"], full_name="SP Facilitator")
+
+    # Plain instructor cannot create global brand kit, theme, or icon (403)
+    assert (
+        await client.post("/nebula/brand-kits", headers=_headers(w["inst"]), json={"name": "Nope"})
+    ).status_code == 403
+    assert (
+        await client.post("/nebula/themes", headers=_headers(w["inst"]), json={"name": "Nope", "tokens_json": {"bg": "#000000"}})
+    ).status_code == 403
+    assert (
+        await client.post(
+            "/nebula/icons",
+            headers=_headers(w["inst"]),
+            data={"name": "Nope"},
+            files={"file": ("x.svg", b"<svg viewBox='0 0 24 24'></svg>", "image/svg+xml")},
+        )
+    ).status_code == 403
+
+    # SpacePoint facilitator CAN create global brand kit, theme, and sanitized SVG icon
+    r_kit = await client.post(
+        "/nebula/brand-kits",
+        headers=_headers(fac),
+        json={"name": "SpacePoint Global Kit", "tokens_json": {"bg": "#231134", "accent": "#A880FF"}},
+    )
+    assert r_kit.status_code == 201, r_kit.text
+    sp_kit_id = r_kit.json()["id"]
+    assert r_kit.json()["scope"] == "spacepoint"
+    assert r_kit.json()["can_manage"] is True
+
+    r_theme = await client.post(
+        "/nebula/themes",
+        headers=_headers(fac),
+        json={"name": "SP Workshop Official", "tokens_json": {"bg": "#231134", "ink": "#FFFFFF", "accent": "#A880FF"}},
+    )
+    assert r_theme.status_code == 201, r_theme.text
+    sp_theme_id = r_theme.json()["id"]
+    assert r_theme.json()["scope"] == "spacepoint"
+
+    dirty_svg = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+        b'<script>alert(1)</script>'
+        b'<circle cx="12" cy="12" r="10" onclick="evil()" fill="currentColor"/>'
+        b'</svg>'
+    )
+    r_icon = await client.post(
+        "/nebula/icons",
+        headers=_headers(fac),
+        data={"name": "Orbit Dot", "category": "SpacePoint", "tags": "orbit,space", "colorable": "true"},
+        files={"file": ("orbit.svg", dirty_svg, "image/svg+xml")},
+    )
+    assert r_icon.status_code == 201, r_icon.text
+    sp_icon_id = r_icon.json()["id"]
+    assert "<script" not in (r_icon.json()["svg_content"] or "").lower()
+    assert "onclick" not in (r_icon.json()["svg_content"] or "").lower()
+
+    # Disallowed icon extension returns 415
+    r_bad = await client.post(
+        "/nebula/icons",
+        headers=_headers(fac),
+        data={"name": "Bad"},
+        files={"file": ("evil.html", b"<h1>no</h1>", "text/html")},
+    )
+    assert r_bad.status_code == 415
+
+    # Org A creates its own theme and PNG icon
+    r_a_theme = await client.post(
+        "/nebula/themes",
+        headers=_headers(w["owner_a"]),
+        json={"name": "Org A Mars", "tokens_json": {"bg": "#111111", "ink": "#FFFFFF", "accent": "#E11D48"}},
+    )
+    assert r_a_theme.status_code == 201, r_a_theme.text
+    org_a_theme_id = r_a_theme.json()["id"]
+    assert r_a_theme.json()["scope"] == "organization"
+
+    tiny_png = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\rIDATx\x9cc`\x00\x00\x00"
+        b"\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    r_a_icon = await client.post(
+        "/nebula/icons",
+        headers=_headers(w["owner_a"]),
+        data={"name": "Org A Badge", "category": "Brand"},
+        files={"file": ("badge.png", tiny_png, "image/png")},
+    )
+    assert r_a_icon.status_code == 201, r_a_icon.text
+    org_a_icon_id = r_a_icon.json()["id"]
+    assert r_a_icon.json()["colorable"] is False
+
+    # Org A sees BOTH SpacePoint global AND Org A's own themes/icons/brand kits
+    a_themes = {x["id"]: x for x in (await client.get("/nebula/themes", headers=_headers(w["owner_a"]))).json()}
+    assert sp_theme_id in a_themes and a_themes[sp_theme_id]["can_manage"] is False
+    assert org_a_theme_id in a_themes and a_themes[org_a_theme_id]["can_manage"] is True
+
+    a_icons = {x["id"] for x in (await client.get("/nebula/icons", headers=_headers(w["owner_a"]))).json()}
+    assert sp_icon_id in a_icons and org_a_icon_id in a_icons
+
+    # Org A cannot delete SpacePoint global assets (403)
+    assert (await client.delete(f"/nebula/themes/{sp_theme_id}", headers=_headers(w["owner_a"]))).status_code == 403
+    assert (await client.delete(f"/nebula/icons/{sp_icon_id}", headers=_headers(w["owner_a"]))).status_code == 403
+    assert (await client.delete(f"/nebula/brand-kits/{sp_kit_id}", headers=_headers(w["owner_a"]))).status_code == 403
+
+    # Org B sees SpacePoint global items, NOT Org A's items, and cannot delete Org A's
+    b_themes = {x["id"] for x in (await client.get("/nebula/themes", headers=_headers(w["owner_b"]))).json()}
+    assert sp_theme_id in b_themes and org_a_theme_id not in b_themes
+    b_icons = {x["id"] for x in (await client.get("/nebula/icons", headers=_headers(w["owner_b"]))).json()}
+    assert sp_icon_id in b_icons and org_a_icon_id not in b_icons
+    assert (await client.delete(f"/nebula/themes/{org_a_theme_id}", headers=_headers(w["owner_b"]))).status_code == 403
+    assert (await client.delete(f"/nebula/icons/{org_a_icon_id}", headers=_headers(w["owner_b"]))).status_code == 403
+
+    # Org A CAN delete its own theme and icon
+    assert (await client.delete(f"/nebula/themes/{org_a_theme_id}", headers=_headers(w["owner_a"]))).status_code == 204
+    assert (await client.delete(f"/nebula/icons/{org_a_icon_id}", headers=_headers(w["owner_a"]))).status_code == 204

@@ -27,11 +27,10 @@ export const BUILTIN_LAYOUTS: NebulaLayoutPreset[] = [
     category: "Presentation",
     bg: "#231134",
     elements_json: [
-      { k: "badge", text: "SPACEPOINT", x: 96, y: 180, w: 230, h: 48, fill: "#653F84", color: "#FFFFFF", size: 20, b: true, al: "c" },
-      { k: "text", text: "Mission Title Goes Here", x: 96, y: 260, w: 1200, h: 190, size: 84, b: true, color: "#FFFFFF", al: "l" },
-      { k: "text", text: "Subtitle, cohort name, or session date", x: 96, y: 470, w: 960, h: 80, size: 34, b: false, color: "#D6C7E1", al: "l" },
-      { k: "shape", shape: "line", x: 96, y: 600, w: 320, h: 8, stroke: "#A880FF", sw: 6 },
-      { k: "text", text: "Instructor Name", x: 96, y: 636, w: 500, h: 48, size: 26, b: true, color: "#A880FF", al: "l" },
+      { k: "text", text: "Mission Title Goes Here", x: 96, y: 240, w: 1200, h: 190, size: 84, b: true, color: "#FFFFFF", al: "l" },
+      { k: "text", text: "Subtitle, cohort name, or session date", x: 96, y: 450, w: 960, h: 80, size: 34, b: false, color: "#D6C7E1", al: "l" },
+      { k: "shape", shape: "line", x: 96, y: 580, w: 320, h: 8, stroke: "#A880FF", sw: 6 },
+      { k: "text", text: "Instructor Name", x: 96, y: 616, w: 500, h: 48, size: 26, b: true, color: "#A880FF", al: "l" },
     ],
   },
   {

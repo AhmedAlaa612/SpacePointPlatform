@@ -24,6 +24,7 @@ export const NEBULA_FORMATS: Record<DeckFormat, NebulaFormatSpec> = {
 export interface NebulaThemeTokens {
   name: string;
   bg: string;
+  bgImage?: string;
   panel: string;
   deep: string;
   ink: string;
@@ -35,16 +36,51 @@ export interface NebulaThemeTokens {
 
 export const NEBULA_THEMES: Record<string, NebulaThemeTokens> = {
   workshop: {
-    name: "Workshop Dark",
-    bg: "#231134",
-    panel: "#2D203C",
-    deep: "#1A0F26",
+    name: "SpacePoint Workshop",
+    bg: "#26222E",
+    bgImage: "/nebula-themes/workshop-bg.webp",
+    panel: "#3A3446",
+    deep: "#292633",
     ink: "#FFFFFF",
-    muted: "#D6C7E1",
-    accent: "#A880FF",
+    muted: "#CFC6DD",
+    accent: "#B9A3F5",
     cta: "#653F84",
     border: "#653F84",
   },
+  mission: {
+    name: "Mission Blue",
+    bg: "#0A2648",
+    panel: "#11406F",
+    deep: "#0C2F55",
+    ink: "#FFFFFF",
+    muted: "#BCD3EA",
+    accent: "#8FD3FF",
+    cta: "#1F5D93",
+    border: "#2E6DA4",
+  },
+  night: {
+    name: "SpacePoint Night",
+    bg: "#1B0E2A",
+    panel: "#2A1544",
+    deep: "#24133A",
+    ink: "#F6F0FC",
+    muted: "#C9BDD8",
+    accent: "#C09BE8",
+    cta: "#653F84",
+    border: "#4A2A70",
+  },
+  day: {
+    name: "SpacePoint Day",
+    bg: "#F3F0EC",
+    panel: "#FFFFFF",
+    deep: "#EBE5F2",
+    ink: "#231134",
+    muted: "#5D5068",
+    accent: "#653F84",
+    cta: "#653F84",
+    border: "#D7D2CB",
+  },
+  // Aliases kept for existing saved decks
   light: {
     name: "SpacePoint Light",
     bg: "#FFFFFF",
@@ -71,7 +107,7 @@ export const NEBULA_THEMES: Record<string, NebulaThemeTokens> = {
 
 export interface NebulaCanvasElement {
   id: string;
-  k: "text" | "badge" | "shape" | "metric" | "image" | "qr" | "table";
+  k: "text" | "badge" | "shape" | "metric" | "image" | "qr" | "table" | "icon" | "chart";
   x: number;
   y: number;
   w: number;
@@ -100,6 +136,16 @@ export interface NebulaCanvasElement {
   ecl?: "L" | "M" | "Q" | "H";
   rows?: string[][];
   headerBg?: string;
+  iconName?: string;
+  iconId?: string;
+  svg?: string;
+  colorable?: boolean;
+  chartType?: "bar" | "line" | "area" | "pie" | "donut";
+  chartTitle?: string;
+  chartLabels?: string[];
+  chartValues?: number[];
+  chartColors?: string[];
+  chartUnit?: string;
 }
 
 export type NebulaQuestionKind =
@@ -125,6 +171,8 @@ export interface NebulaSlide {
   notes?: string;
   hidden?: boolean;
   bg?: string;
+  bgImage?: string | null;
+  themeId?: string | null;
   // canvas
   els?: NebulaCanvasElement[];
   // book
@@ -163,10 +211,42 @@ export interface NebulaSlide {
 export interface NebulaBrandKit {
   id: string;
   organization_id: string | null;
+  scope?: "spacepoint" | "organization";
   name: string;
   logo_url: string | null;
-  tokens_json: Record<string, string>;
+  tokens_json: Record<string, string | number>;
   is_default: boolean;
+  can_manage?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NebulaTheme {
+  id: string;
+  organization_id: string | null;
+  scope: "spacepoint" | "organization";
+  name: string;
+  category: string;
+  tokens_json: Record<string, string>;
+  bg_image_url: string | null;
+  is_default: boolean;
+  can_manage: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NebulaIcon {
+  id: string;
+  organization_id: string | null;
+  scope: "spacepoint" | "organization";
+  name: string;
+  category: string;
+  tags: string[];
+  mime_type: string;
+  svg_content: string | null;
+  url: string | null;
+  colorable: boolean;
+  can_manage: boolean;
   created_at: string;
   updated_at: string;
 }

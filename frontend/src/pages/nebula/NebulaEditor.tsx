@@ -20,6 +20,7 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  BarChart3,
   Bold,
   BookOpen,
   Braces,
@@ -45,6 +46,7 @@ import {
   QrCode,
   Redo2,
   Share2,
+  Shapes,
   Square,
   Table2,
   Trash2,
@@ -69,6 +71,8 @@ import {
   listNebulaCommentsApi,
   listNebulaEmbeddablesApi,
   listNebulaLayoutsApi,
+  listNebulaThemesApi,
+  updateNebulaBrandKitApi,
   updateNebulaCommentApi,
   updateNebulaDeckApi,
   uploadNebulaAssetApi,
@@ -81,6 +85,10 @@ import { SimulatorPickerModal } from "@/features/nebula/SimulatorPickerModal";
 import { LiveGamePickerModal } from "@/features/nebula/LiveGamePickerModal";
 import { EmbeddedLiveGameSlide } from "@/features/nebula/EmbeddedLiveGameSlide";
 import { ShareDeckModal } from "@/features/nebula/ShareDeckModal";
+import { BrandKitModal } from "@/features/nebula/BrandKitModal";
+import { IconPickerModal, type PickedIconPayload } from "@/features/nebula/IconPickerModal";
+import { applyThemeToSlide } from "@/features/nebula/iconUtils";
+import { CHART_PALETTE, CHART_TYPES } from "@/features/nebula/chartUtils";
 import { UploadProgressBar, isUploadCanceled } from "@/components/ui/UploadProgressBar";
 import { ScaledSlideBox } from "@/features/nebula/SlideRenderer";
 import { exportDeckPdf, exportDeckPptx, exportSlideImage } from "@/features/nebula/exporters";
@@ -318,6 +326,10 @@ export default function NebulaEditor() {
     queryKey: ["nebula-layouts"],
     queryFn: () => listNebulaLayoutsApi(),
   });
+  const themesQuery = useQuery({
+    queryKey: ["nebula-themes"],
+    queryFn: listNebulaThemesApi,
+  });
 
   const [title, setTitle] = useState("");
   const [editingDeckTitle, setEditingDeckTitle] = useState(false);
@@ -367,6 +379,27 @@ export default function NebulaEditor() {
 
   const [commentText, setCommentText] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
+  const [iconPickerTargetId, setIconPickerTargetId] = useState<string | null>(null);
+  const [brandKitOpen, setBrandKitOpen] = useState(false);
+  const [selectedThemeOption, setSelectedThemeOption] = useState<{
+    id: string;
+    name: string;
+    tokens: {
+      name: string;
+      bg: string;
+      panel: string;
+      deep: string;
+      ink: string;
+      muted: string;
+      accent: string;
+      cta: string;
+      border: string;
+    };
+    bgImage: string | null;
+    key?: string;
+    brandKitId?: string | null;
+  } | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
   const saveInFlightRef = useRef(false);
   const [version, setVersion] = useState<number>(1);
@@ -710,6 +743,21 @@ export default function NebulaEditor() {
               : { id, k: "shape", shape: sv, x: 220, y: 220, w: 380, h: 220, fill: "#2D203C", stroke: "#A880FF", sw: 3, radius: sv === "rect" ? 0 : 16 };
     } else if (k === "qr") {
       el = { id, k: "qr", x: 260, y: 220, w: 240, h: 240, data: "https://spacepoint.ae", color: "#140D21", bg: "#FFFFFF", ecl: "M" };
+    } else if (k === "chart") {
+      el = {
+        id,
+        k: "chart",
+        x: Math.round((fmtSpec.w - 680) / 2),
+        y: Math.round((fmtSpec.h - 400) / 2),
+        w: 680,
+        h: 400,
+        chartType: "bar",
+        chartTitle: "Mission Metrics",
+        chartLabels: ["Q1", "Q2", "Q3", "Q4"],
+        chartValues: [32, 48, 41, 67],
+        chartUnit: "",
+        color: "#A880FF",
+      };
     } else {
       el = { id, k: "image", x: 220, y: 180, w: 560, h: 360, label: "Upload image", fit: "cover", radius: 12 };
     }
@@ -1237,10 +1285,235 @@ export default function NebulaEditor() {
               Design
             </button>
             {designOpen && (
-              <div className="absolute left-0 top-11 w-64 p-3 rounded-[10px] bg-card border border-border z-50 space-y-3 text-xs">
+              <div className="absolute left-0 top-11 w-80 max-h-[80vh] overflow-y-auto p-3 rounded-[10px] bg-card border border-border z-50 space-y-3 text-xs">
+                {/* Slide Themes (DB + Brand Kits + Built-in) */}
+                {canEdit && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground font-medium">Slide Themes</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDesignOpen(false);
+                          setBrandKitOpen(true);
+                        }}
+                        className="text-primary font-medium hover:underline"
+                      >
+                        Manage Brand Kit
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(themesQuery.data ?? []).map((t) => {
+                        const tok = {
+                          name: t.name,
+                          bg: t.tokens_json?.bg || "#231134",
+                          panel: t.tokens_json?.panel || "#2D203C",
+                          deep: t.tokens_json?.deep || t.tokens_json?.panel || "#1A0F26",
+                          ink: t.tokens_json?.ink || "#FFFFFF",
+                          muted: t.tokens_json?.muted || "#D6C7E1",
+                          accent: t.tokens_json?.accent || "#A880FF",
+                          cta: t.tokens_json?.cta || "#653F84",
+                          border: t.tokens_json?.border || "#653F84",
+                        };
+                        const optId = `db:${t.id}`;
+                        const active = selectedThemeOption?.id === optId || activeSlide?.themeId === t.id;
+                        return (
+                          <button
+                            key={optId}
+                            type="button"
+                            onClick={() =>
+                              setSelectedThemeOption({
+                                id: optId,
+                                name: t.name,
+                                tokens: tok,
+                                bgImage: t.bg_image_url || null,
+                              })
+                            }
+                            className={`p-1.5 rounded-[8px] border text-left space-y-1 ${
+                              active ? "border-foreground bg-secondary" : "border-border bg-background hover:border-foreground/50"
+                            }`}
+                          >
+                            <div
+                              className="h-7 rounded-[6px] flex items-center px-1.5"
+                              style={{
+                                backgroundColor: tok.bg,
+                                backgroundImage: t.bg_image_url ? `url(${t.bg_image_url})` : undefined,
+                                backgroundSize: "cover",
+                                backgroundPosition: "center",
+                              }}
+                            >
+                              <span className="text-[10px] font-bold" style={{ color: tok.ink }}>
+                                Aa
+                              </span>
+                              <span className="ml-auto w-2.5 h-2.5 rounded-full" style={{ backgroundColor: tok.accent }} />
+                            </div>
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[10px] font-medium break-words">{t.name}</span>
+                              <span className="text-[9px] text-muted-foreground">
+                                {t.scope === "organization" ? "Org" : "SP"}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                      {(brandsQuery.data ?? [])
+                        .filter((k) => Boolean(k.tokens_json?.bg))
+                        .map((k) => {
+                          const tok = {
+                            name: k.name,
+                            bg: String(k.tokens_json?.bg || "#231134"),
+                            panel: String(k.tokens_json?.panel || "#2D203C"),
+                            deep: String(k.tokens_json?.deep || "#1A0F26"),
+                            ink: String(k.tokens_json?.ink || "#FFFFFF"),
+                            muted: String(k.tokens_json?.muted || "#D6C7E1"),
+                            accent: String(k.tokens_json?.accent || "#A880FF"),
+                            cta: String(k.tokens_json?.cta || "#653F84"),
+                            border: String(k.tokens_json?.border || "#653F84"),
+                          };
+                          const optId = `kit:${k.id}`;
+                          const active = selectedThemeOption?.id === optId;
+                          return (
+                            <button
+                              key={optId}
+                              type="button"
+                              onClick={() =>
+                                setSelectedThemeOption({
+                                  id: optId,
+                                  name: k.name,
+                                  tokens: tok,
+                                  bgImage: null,
+                                  brandKitId: k.id,
+                                })
+                              }
+                              className={`p-1.5 rounded-[8px] border text-left space-y-1 ${
+                                active ? "border-foreground bg-secondary" : "border-border bg-background hover:border-foreground/50"
+                              }`}
+                            >
+                              <div
+                                className="h-7 rounded-[6px] flex items-center px-1.5"
+                                style={{ backgroundColor: tok.bg }}
+                              >
+                                <span className="text-[10px] font-bold" style={{ color: tok.ink }}>
+                                  Aa
+                                </span>
+                                <span className="ml-auto w-2.5 h-2.5 rounded-full" style={{ backgroundColor: tok.accent }} />
+                              </div>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[10px] font-medium break-words">{k.name}</span>
+                                <span className="text-[9px] text-muted-foreground">Kit</span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      {(["workshop", "night", "mission", "day"] as const).map((k) => {
+                        const tok = NEBULA_THEMES[k];
+                        const optId = `builtin:${k}`;
+                        const active = selectedThemeOption?.id === optId;
+                        return (
+                          <button
+                            key={optId}
+                            type="button"
+                            onClick={() =>
+                              setSelectedThemeOption({
+                                id: optId,
+                                name: tok.name,
+                                tokens: tok,
+                                bgImage: tok.bgImage || null,
+                                key: k,
+                              })
+                            }
+                            className={`p-1.5 rounded-[8px] border text-left space-y-1 ${
+                              active ? "border-foreground bg-secondary" : "border-border bg-background hover:border-foreground/50"
+                            }`}
+                          >
+                            <div
+                              className="h-7 rounded-[6px] flex items-center px-1.5 border border-black/10"
+                              style={{
+                                backgroundColor: tok.bg,
+                                backgroundImage: tok.bgImage ? `url(${tok.bgImage})` : undefined,
+                                backgroundSize: tok.bgImage ? "cover" : undefined,
+                                backgroundPosition: tok.bgImage ? "center" : undefined,
+                              }}
+                            >
+                              <span className="text-[10px] font-bold" style={{ color: tok.ink }}>
+                                Aa
+                              </span>
+                              <span className="ml-auto w-2.5 h-2.5 rounded-full" style={{ backgroundColor: tok.accent }} />
+                            </div>
+                            <span className="text-[10px] font-medium block">{tok.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {selectedThemeOption && (
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!activeSlide) return;
+                            const prevTok = NEBULA_THEMES[themeKey] ?? NEBULA_THEMES.workshop;
+                            patchSlide(
+                              applyThemeToSlide(
+                                activeSlide,
+                                selectedThemeOption.tokens,
+                                selectedThemeOption.bgImage,
+                                prevTok,
+                                selectedThemeOption.id.startsWith("db:") ? selectedThemeOption.id.slice(3) : null,
+                              ),
+                            );
+                            toast.success(`Applied "${selectedThemeOption.name}" to slide`);
+                          }}
+                          className="flex-1 h-7 rounded-[8px] border border-border bg-secondary text-[11px] font-semibold hover:border-foreground/50"
+                        >
+                          Apply to slide
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const prevTok = NEBULA_THEMES[themeKey] ?? NEBULA_THEMES.workshop;
+                            const tid = selectedThemeOption.id.startsWith("db:") ? selectedThemeOption.id.slice(3) : null;
+                            commitSlides(
+                              slides.map((s) =>
+                                applyThemeToSlide(
+                                  s,
+                                  selectedThemeOption.tokens,
+                                  selectedThemeOption.bgImage,
+                                  prevTok,
+                                  tid,
+                                ),
+                              ),
+                            );
+                            if (selectedThemeOption.key) setThemeKey(selectedThemeOption.key);
+                            if (selectedThemeOption.brandKitId) {
+                              setBrandKitId(selectedThemeOption.brandKitId);
+                              setShowLogo(true);
+                            }
+                            setSaveState("dirty");
+                            toast.success(`Applied "${selectedThemeOption.name}" to all slides`);
+                          }}
+                          className="flex-1 h-7 rounded-[8px] bg-affair text-white text-[11px] font-semibold"
+                        >
+                          Apply to all
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {activeSlide?.type === "canvas" && canEdit && (
-                  <div className="space-y-1.5">
-                    <span className="text-muted-foreground font-medium block">Slide Background</span>
+                  <div className="space-y-1.5 pt-2 border-t border-border">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground font-medium block">Slide Background</span>
+                      {activeSlide.bgImage && (
+                        <button
+                          type="button"
+                          onClick={() => patchSlide({ bgImage: null })}
+                          className="text-[10px] text-rose-400 hover:underline"
+                        >
+                          Clear image
+                        </button>
+                      )}
+                    </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {COLOR_SWATCHES.map((c) => (
                         <button
@@ -1249,7 +1522,7 @@ export default function NebulaEditor() {
                           onClick={() => patchSlide({ bg: c })}
                           className={`w-6 h-6 rounded-[10px] border ${
                             (activeSlide.bg || NEBULA_THEMES[themeKey]?.bg) === c
-                              ? "border-primary ring-2 ring-primary/40"
+                              ? "border-foreground ring-2 ring-primary/40"
                               : "border-border"
                           }`}
                           style={{ backgroundColor: c }}
@@ -1280,14 +1553,17 @@ export default function NebulaEditor() {
                   <span className="text-muted-foreground font-medium">Branding</span>
                   <select
                     disabled={!canEdit}
-                    value={!showLogo ? "none" : brandKitId ? brandKitId : "default"}
+                    value={
+                      !showLogo
+                        ? "none"
+                        : brandKitId
+                          ? brandKitId
+                          : "00000000-0000-0000-0000-000000005001"
+                    }
                     onChange={(e) => {
                       const val = e.target.value;
                       if (val === "none") {
                         setShowLogo(false);
-                        setBrandKitId(null);
-                      } else if (val === "default") {
-                        setShowLogo(true);
                         setBrandKitId(null);
                       } else {
                         setShowLogo(true);
@@ -1297,15 +1573,71 @@ export default function NebulaEditor() {
                     }}
                     className="w-full h-8 px-2 text-xs"
                   >
-                    <option value="default">Default (SpacePoint)</option>
+                    <option value="00000000-0000-0000-0000-000000005001">SpacePoint Original</option>
+                    <option value="00000000-0000-0000-0000-000000005002">SpacePoint Light</option>
+                    <option value="00000000-0000-0000-0000-000000005003">SpacePoint Dark</option>
                     <option value="none">None</option>
-                    {(brandsQuery.data ?? []).map((k) => (
-                      <option key={k.id} value={k.id}>
-                        Custom: {k.name}
-                      </option>
-                    ))}
+                    {(brandsQuery.data ?? [])
+                      .filter(
+                        (k) =>
+                          !Boolean(k.tokens_json?.builtin_sp) &&
+                          k.id !== "00000000-0000-0000-0000-000000005001" &&
+                          k.id !== "00000000-0000-0000-0000-000000005002" &&
+                          k.id !== "00000000-0000-0000-0000-000000005003",
+                      )
+                      .map((k) => (
+                        <option key={k.id} value={k.id}>
+                          {k.name}
+                        </option>
+                      ))}
                   </select>
                 </label>
+
+                {showLogo && activeBrandKit && activeBrandKit.can_manage !== false && (
+                  <label className="block space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground font-medium">Logo size</span>
+                      <span className="font-mono tabular-nums text-[11px] text-muted-foreground">
+                        {Math.max(16, Math.min(140, Number(activeBrandKit.tokens_json?.logo_size) || 42))}px
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={20}
+                      max={140}
+                      step={2}
+                      disabled={!canEdit}
+                      value={Math.max(20, Math.min(140, Number(activeBrandKit.tokens_json?.logo_size) || 42))}
+                      onChange={(e) => {
+                        const nextSize = Number(e.target.value);
+                        qc.setQueryData<NebulaBrandKit[]>(["nebula-brand-kits"], (old) =>
+                          (old ?? []).map((k) =>
+                            k.id === activeBrandKit.id
+                              ? { ...k, tokens_json: { ...(k.tokens_json || {}), logo_size: nextSize } }
+                              : k,
+                          ),
+                        );
+                      }}
+                      onMouseUp={(e) => {
+                        const nextSize = Number((e.target as HTMLInputElement).value);
+                        void updateNebulaBrandKitApi(activeBrandKit.id, {
+                          tokens_json: { ...(activeBrandKit.tokens_json || {}), logo_size: nextSize },
+                        })
+                          .then(() => qc.invalidateQueries({ queryKey: ["nebula-brand-kits"] }))
+                          .catch((err) => toast.error(getErrorMessage(err)));
+                      }}
+                      onTouchEnd={(e) => {
+                        const nextSize = Number((e.target as HTMLInputElement).value);
+                        void updateNebulaBrandKitApi(activeBrandKit.id, {
+                          tokens_json: { ...(activeBrandKit.tokens_json || {}), logo_size: nextSize },
+                        })
+                          .then(() => qc.invalidateQueries({ queryKey: ["nebula-brand-kits"] }))
+                          .catch((err) => toast.error(getErrorMessage(err)));
+                      }}
+                      className="w-full accent-primary"
+                    />
+                  </label>
+                )}
 
                 <label className="block space-y-1">
                   <span className="text-muted-foreground font-medium">Format</span>
@@ -1736,6 +2068,25 @@ export default function NebulaEditor() {
                   </div>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIconPickerTargetId(null);
+                  setIconPickerOpen(true);
+                }}
+                className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-[8px] hover:bg-secondary"
+              >
+                <Shapes className="w-3.5 h-3.5" /> Icons
+              </button>
+
+              <button
+                type="button"
+                onClick={() => addElement("chart")}
+                className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-[8px] hover:bg-secondary"
+              >
+                <BarChart3 className="w-3.5 h-3.5" /> Chart
+              </button>
 
               <button
                 type="button"
@@ -2237,6 +2588,188 @@ export default function NebulaEditor() {
                                 className="w-full h-8 px-2 rounded-[10px] border border-border bg-background font-mono tabular-nums"
                               />
                             </label>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Chart specifics */}
+                      {selectedEl.k === "chart" && (
+                        <div className="space-y-3">
+                          <label className="block space-y-1">
+                            <span className="text-muted-foreground">Chart title</span>
+                            <input
+                              type="text"
+                              value={selectedEl.chartTitle ?? ""}
+                              onChange={(e) => patchEl(selectedEl.id, { chartTitle: e.target.value })}
+                              placeholder="Optional title"
+                              className="w-full h-8 px-2 rounded-[8px] border border-border bg-background"
+                            />
+                          </label>
+                          <div className="space-y-1">
+                            <span className="text-muted-foreground">Type</span>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {CHART_TYPES.map((ct) => (
+                                <button
+                                  key={ct.id}
+                                  type="button"
+                                  onClick={() => patchEl(selectedEl.id, { chartType: ct.id })}
+                                  className={`h-8 px-2 rounded-[8px] border text-[11px] font-medium ${
+                                    (selectedEl.chartType || "bar") === ct.id
+                                      ? "bg-affair text-white border-affair"
+                                      : "bg-background text-muted-foreground border-border hover:text-foreground"
+                                  }`}
+                                >
+                                  {ct.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="block space-y-1">
+                              <span className="text-muted-foreground">Unit</span>
+                              <input
+                                type="text"
+                                value={selectedEl.chartUnit ?? ""}
+                                onChange={(e) => patchEl(selectedEl.id, { chartUnit: e.target.value })}
+                                placeholder="e.g. %, km"
+                                className="w-full h-8 px-2 rounded-[8px] border border-border bg-background"
+                              />
+                            </label>
+                            {selectedEl.chartType !== "pie" && selectedEl.chartType !== "donut" && (
+                              <label className="block space-y-1">
+                                <span className="text-muted-foreground">Color</span>
+                                <input
+                                  type="color"
+                                  value={selectedEl.color || "#A880FF"}
+                                  onChange={(e) => patchEl(selectedEl.id, { color: e.target.value })}
+                                  className="w-full h-8 p-0.5 rounded-[8px] border border-border bg-background cursor-pointer"
+                                />
+                              </label>
+                            )}
+                          </div>
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-muted-foreground">Data rows</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextLabels = [...(selectedEl.chartLabels ?? ["Q1", "Q2", "Q3", "Q4"]), `Item ${(selectedEl.chartLabels?.length ?? 4) + 1}`];
+                                  const nextVals = [...(selectedEl.chartValues ?? [32, 48, 41, 67]), 25];
+                                  const nextColors = [...(selectedEl.chartColors ?? CHART_PALETTE.slice(0, (selectedEl.chartLabels?.length ?? 4))), CHART_PALETTE[(selectedEl.chartLabels?.length ?? 4) % CHART_PALETTE.length]];
+                                  patchEl(selectedEl.id, { chartLabels: nextLabels, chartValues: nextVals, chartColors: nextColors });
+                                }}
+                                className="text-[11px] font-medium text-primary hover:underline"
+                              >
+                                + Add row
+                              </button>
+                            </div>
+                            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                              {(selectedEl.chartLabels ?? ["Q1", "Q2", "Q3", "Q4"]).map((lbl, idx) => {
+                                const vals = selectedEl.chartValues ?? [32, 48, 41, 67];
+                                const isMulti = selectedEl.chartType === "pie" || selectedEl.chartType === "donut";
+                                const sliceColor = selectedEl.chartColors?.[idx] || CHART_PALETTE[idx % CHART_PALETTE.length];
+                                return (
+                                  <div key={idx} className="flex items-center gap-1.5">
+                                    {isMulti && (
+                                      <input
+                                        type="color"
+                                        value={sliceColor}
+                                        onChange={(e) => {
+                                          const len = (selectedEl.chartLabels ?? ["Q1", "Q2", "Q3", "Q4"]).length;
+                                          const nextColors = Array.from({ length: len }, (_, i) => selectedEl.chartColors?.[i] || CHART_PALETTE[i % CHART_PALETTE.length]);
+                                          nextColors[idx] = e.target.value;
+                                          patchEl(selectedEl.id, { chartColors: nextColors });
+                                        }}
+                                        className="w-7 h-8 p-0.5 rounded-[6px] border border-border bg-background cursor-pointer shrink-0"
+                                        aria-label={`Color for ${lbl}`}
+                                      />
+                                    )}
+                                    <input
+                                      type="text"
+                                      value={lbl}
+                                      onChange={(e) => {
+                                        const nextLabels = [...(selectedEl.chartLabels ?? ["Q1", "Q2", "Q3", "Q4"])];
+                                        nextLabels[idx] = e.target.value;
+                                        patchEl(selectedEl.id, { chartLabels: nextLabels });
+                                      }}
+                                      className="flex-1 min-w-0 h-8 px-2 rounded-[8px] border border-border bg-background text-xs"
+                                    />
+                                    <input
+                                      type="number"
+                                      value={vals[idx] ?? 0}
+                                      onChange={(e) => {
+                                        const nextVals = [...vals];
+                                        nextVals[idx] = Number(e.target.value) || 0;
+                                        patchEl(selectedEl.id, { chartValues: nextVals });
+                                      }}
+                                      className="w-16 h-8 px-2 rounded-[8px] border border-border bg-background text-xs font-mono tabular-nums"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const nextLabels = (selectedEl.chartLabels ?? ["Q1", "Q2", "Q3", "Q4"]).filter((_, i) => i !== idx);
+                                        const nextVals = vals.filter((_, i) => i !== idx);
+                                        const nextColors = (selectedEl.chartColors ?? []).filter((_, i) => i !== idx);
+                                        patchEl(selectedEl.id, { chartLabels: nextLabels, chartValues: nextVals, chartColors: nextColors });
+                                      }}
+                                      className="h-8 w-7 inline-flex items-center justify-center rounded-[8px] border border-border text-rose-500 hover:border-rose-500 shrink-0"
+                                      aria-label="Remove row"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Icon specifics */}
+                      {selectedEl.k === "icon" && (
+                        <div className="space-y-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIconPickerTargetId(selectedEl.id);
+                              setIconPickerOpen(true);
+                            }}
+                            className="w-full h-9 inline-flex items-center justify-center gap-1.5 rounded-[10px] border border-border bg-background hover:border-foreground/50 font-semibold"
+                          >
+                            <Shapes className="w-3.5 h-3.5" /> Change icon
+                          </button>
+                          {selectedEl.svg && selectedEl.colorable !== false && (
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Icon color</span>
+                                <button
+                                  type="button"
+                                  onClick={() => patchEl(selectedEl.id, { color: undefined })}
+                                  className="text-[10px] text-primary hover:underline"
+                                >
+                                  Original
+                                </button>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {COLOR_SWATCHES.map((c) => (
+                                  <button
+                                    key={c}
+                                    type="button"
+                                    onClick={() => patchEl(selectedEl.id, { color: c })}
+                                    className={`w-6 h-6 rounded-[8px] border ${
+                                      selectedEl.color === c ? "border-foreground ring-2 ring-primary/40" : "border-border"
+                                    }`}
+                                    style={{ backgroundColor: c }}
+                                  />
+                                ))}
+                                <input
+                                  type="color"
+                                  value={selectedEl.color || "#FFFFFF"}
+                                  onChange={(e) => patchEl(selectedEl.id, { color: e.target.value })}
+                                  className="w-7 h-6 rounded-[8px] border border-border cursor-pointer bg-transparent"
+                                />
+                              </div>
+                            </div>
                           )}
                         </div>
                       )}
@@ -3442,6 +3975,51 @@ export default function NebulaEditor() {
             prev ? { ...prev, ...updated } : prev,
           );
         }}
+      />
+      <IconPickerModal
+        open={iconPickerOpen}
+        onClose={() => {
+          setIconPickerOpen(false);
+          setIconPickerTargetId(null);
+        }}
+        isOrgUser={activeRole === "organization"}
+        onPick={(picked: PickedIconPayload) => {
+          if (!activeSlide || activeSlide.type !== "canvas") return;
+          if (iconPickerTargetId) {
+            patchEl(iconPickerTargetId, {
+              iconName: picked.iconName || picked.name,
+              iconId: picked.iconId,
+              svg: picked.svg,
+              src: picked.src,
+              colorable: picked.colorable,
+            });
+            return;
+          }
+          const aspect = (picked.width || 1) / Math.max(1, picked.height || 1);
+          const base = 180;
+          const w = aspect >= 1 ? base : Math.round(base * aspect);
+          const h = aspect >= 1 ? Math.round(base / aspect) : base;
+          insertCanvasElement({
+            id: uid("el"),
+            k: "icon",
+            x: Math.round((fmtSpec.w - w) / 2),
+            y: Math.round((fmtSpec.h - h) / 2),
+            w: Math.max(48, w),
+            h: Math.max(48, h),
+            iconName: picked.iconName || picked.name,
+            iconId: picked.iconId,
+            svg: picked.svg,
+            src: picked.src,
+            colorable: picked.colorable,
+            color: picked.colorable ? (NEBULA_THEMES[themeKey]?.accent || "#A880FF") : undefined,
+          });
+        }}
+      />
+      <BrandKitModal
+        open={brandKitOpen}
+        onClose={() => setBrandKitOpen(false)}
+        initialTab="themes"
+        scopeLabel={activeRole === "organization" ? "Organization Kit" : "SpacePoint Global"}
       />
     </div>
   );

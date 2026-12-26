@@ -16,11 +16,13 @@ import type {
   NebulaEmbeddables,
   NebulaEmbedGameRun,
   NebulaFolder,
+  NebulaIcon,
   NebulaLayout,
   NebulaPoll,
   NebulaPollStatus,
   NebulaPublicPoll,
   NebulaSlide,
+  NebulaTheme,
   ScopeType,
   TeamAccess,
 } from "@/types/nebula";
@@ -153,6 +155,20 @@ export async function deleteNebulaFolderApi(folderId: string): Promise<void> {
   await api.delete(`/nebula/folders/${folderId}`);
 }
 
+export interface NebulaBrandKitContext {
+  scope: "spacepoint" | "organization";
+  organization_id: string | null;
+  organization_name: string;
+  slug: string;
+  kit_name: string;
+  can_manage: boolean;
+}
+
+export async function getNebulaBrandKitContextApi(): Promise<NebulaBrandKitContext> {
+  const { data } = await api.get<NebulaBrandKitContext>("/nebula/brand-kit/context");
+  return data;
+}
+
 export async function listNebulaBrandKitsApi(): Promise<NebulaBrandKit[]> {
   const { data } = await api.get<NebulaBrandKit[]>("/nebula/brand-kits");
   return data;
@@ -203,8 +219,121 @@ export async function uploadNebulaBrandKitLogoApi(
   return data;
 }
 
+export async function updateNebulaBrandKitApi(
+  kitId: string,
+  payload: {
+    name?: string;
+    tokens_json?: Record<string, string | number>;
+    is_default?: boolean;
+    logo_url?: string | null;
+  },
+): Promise<NebulaBrandKit> {
+  const { data } = await api.patch<NebulaBrandKit>(`/nebula/brand-kits/${kitId}`, payload);
+  return data;
+}
+
 export async function deleteNebulaBrandKitApi(kitId: string): Promise<void> {
   await api.delete(`/nebula/brand-kits/${kitId}`);
+}
+
+export async function listNebulaThemesApi(): Promise<NebulaTheme[]> {
+  const { data } = await api.get<NebulaTheme[]>("/nebula/themes");
+  return data;
+}
+
+export async function createNebulaThemeApi(payload: {
+  name: string;
+  category?: string;
+  tokens_json: Record<string, string>;
+  bg_image_url?: string | null;
+  is_default?: boolean;
+}): Promise<NebulaTheme> {
+  const { data } = await api.post<NebulaTheme>("/nebula/themes", payload);
+  return data;
+}
+
+export async function updateNebulaThemeApi(
+  themeId: string,
+  payload: {
+    name?: string;
+    category?: string;
+    tokens_json?: Record<string, string>;
+    bg_image_url?: string | null;
+    is_default?: boolean;
+  },
+): Promise<NebulaTheme> {
+  const { data } = await api.patch<NebulaTheme>(`/nebula/themes/${themeId}`, payload);
+  return data;
+}
+
+export async function uploadNebulaThemeBgApi(
+  themeId: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
+): Promise<NebulaTheme> {
+  const fd = new FormData();
+  fd.append("file", file);
+  const { data } = await api.post<NebulaTheme>(
+    `/nebula/themes/${themeId}/background`,
+    fd,
+    buildUploadConfig(file.size, onProgress, signal),
+  );
+  return data;
+}
+
+export async function clearNebulaThemeBgApi(themeId: string): Promise<NebulaTheme> {
+  const { data } = await api.delete<NebulaTheme>(`/nebula/themes/${themeId}/background`);
+  return data;
+}
+
+export async function deleteNebulaThemeApi(themeId: string): Promise<void> {
+  await api.delete(`/nebula/themes/${themeId}`);
+}
+
+export async function listNebulaIconsApi(): Promise<NebulaIcon[]> {
+  const { data } = await api.get<NebulaIcon[]>("/nebula/icons");
+  return data;
+}
+
+export async function uploadNebulaIconApi(payload: {
+  file: File;
+  name: string;
+  category?: string;
+  tags?: string;
+  colorable?: boolean;
+  onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
+}): Promise<NebulaIcon> {
+  const fd = new FormData();
+  fd.append("file", payload.file);
+  fd.append("name", payload.name);
+  fd.append("category", payload.category || "Custom");
+  fd.append("tags", payload.tags || "");
+  fd.append("colorable", payload.colorable === false ? "false" : "true");
+  const { data } = await api.post<NebulaIcon>(
+    "/nebula/icons",
+    fd,
+    buildUploadConfig(payload.file.size, payload.onProgress, payload.signal),
+  );
+  return data;
+}
+
+export async function updateNebulaIconApi(
+  iconId: string,
+  payload: {
+    name?: string;
+    category?: string;
+    tags?: string[];
+    colorable?: boolean;
+  },
+): Promise<NebulaIcon> {
+  const { data } = await api.patch<NebulaIcon>(`/nebula/icons/${iconId}`, payload);
+  return data;
+}
+
+export async function deleteNebulaIconApi(iconId: string): Promise<void> {
+  await api.delete(`/nebula/icons/${iconId}`);
 }
 
 export async function uploadNebulaAssetApi(

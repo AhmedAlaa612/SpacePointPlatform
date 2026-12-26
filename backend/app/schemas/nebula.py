@@ -34,10 +34,66 @@ class NebulaBrandKitUpdateIn(BaseModel):
 class NebulaBrandKitOut(BaseModel):
     id: uuid.UUID
     organization_id: uuid.UUID | None
+    scope: Literal["spacepoint", "organization"] = "spacepoint"
     name: str
     logo_url: str | None
     tokens_json: dict[str, Any]
     is_default: bool
+    can_manage: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class NebulaThemeIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    category: str = Field("Custom", min_length=1, max_length=48)
+    tokens_json: dict[str, Any] = Field(default_factory=dict)
+    bg_image_url: str | None = None
+    is_default: bool = False
+    organization_id: uuid.UUID | None = None
+
+
+class NebulaThemeUpdateIn(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=120)
+    category: str | None = Field(None, min_length=1, max_length=48)
+    tokens_json: dict[str, Any] | None = None
+    bg_image_url: str | None = None
+    is_default: bool | None = None
+
+
+class NebulaThemeOut(BaseModel):
+    id: uuid.UUID
+    organization_id: uuid.UUID | None
+    scope: Literal["spacepoint", "organization"] = "spacepoint"
+    name: str
+    category: str
+    tokens_json: dict[str, Any] = Field(default_factory=dict)
+    bg_image_url: str | None = None
+    is_default: bool = False
+    can_manage: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class NebulaIconUpdateIn(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=120)
+    category: str | None = Field(None, min_length=1, max_length=48)
+    tags: list[str] | None = None
+    colorable: bool | None = None
+
+
+class NebulaIconOut(BaseModel):
+    id: uuid.UUID
+    organization_id: uuid.UUID | None
+    scope: Literal["spacepoint", "organization"] = "spacepoint"
+    name: str
+    category: str
+    tags: list[str] = Field(default_factory=list)
+    mime_type: str
+    svg_content: str | None = None
+    url: str | None = None
+    colorable: bool = True
+    can_manage: bool = False
     created_at: datetime
     updated_at: datetime
 

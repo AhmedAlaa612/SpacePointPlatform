@@ -5,6 +5,7 @@ AI JSON slide normalization, and zero-N+1 hydrators.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -20,6 +21,8 @@ from app.models.nebula.deck import (
     NebulaDeck,
     NebulaDeckAttachment,
     NebulaFolder,
+    NebulaIcon,
+    NebulaTheme,
 )
 from app.models.sessions.cohort import Cohort
 from app.models.sessions.program import Program
@@ -49,6 +52,7 @@ class NebulaActorContext:
     org_id: uuid.UUID | None
     is_org_owner_or_coordinator: bool
     is_instructor: bool
+    is_sp_brand_manager: bool = False
 
 
 async def resolve_nebula_actor(db: AsyncSession, user: User) -> NebulaActorContext:
@@ -77,6 +81,7 @@ async def resolve_nebula_actor(db: AsyncSession, user: User) -> NebulaActorConte
             detail="You do not have access to Nebula Studio.",
         )
 
+    sp_brand_mgr = ops or ("facilitator" in roles and org is None)
     return NebulaActorContext(
         user=user,
         is_ops_admin=ops,
@@ -84,7 +89,40 @@ async def resolve_nebula_actor(db: AsyncSession, user: User) -> NebulaActorConte
         org_id=org.id if org is not None and not ops else None,
         is_org_owner_or_coordinator=org_mgr,
         is_instructor=is_inst,
+        is_sp_brand_manager=sp_brand_mgr,
     )
+
+
+def can_manage_brand_resource(ctx: NebulaActorContext, resource_org_id: uuid.UUID | None) -> bool:
+    """SpacePoint team (ops/admin/facilitator) manages global assets (org=NULL).
+    Organization owners/coordinators manage their own org's assets.
+    """
+    if ctx.is_ops_admin:
+        return True
+    if resource_org_id is None:
+        return ctx.is_sp_brand_manager
+    if ctx.org is not None:
+        return resource_org_id == ctx.org.id and ctx.is_org_owner_or_coordinator
+    return False
+
+
+_SVG_DANGEROUS_BLOCKS_RE = re.compile(
+    r"<\s*(script|foreignObject|iframe|object|embed)\b[^>]*>[\s\S]*?<\s*/\s*\1\s*>|"
+    r"<\s*(script|foreignObject|iframe|object|embed)\b[^>]*/\s*>",
+    re.IGNORECASE,
+)
+_SVG_EVENT_ATTR_RE = re.compile(r"\s+on[a-zA-Z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
+_SVG_JS_URI_RE = re.compile(r"(href|xlink:href)\s*=\s*([\"'])\s*javascript:[\s\S]*?\2", re.IGNORECASE)
+
+
+def sanitize_svg(raw_svg: str) -> str:
+    text = (raw_svg or "").strip()
+    if not text or not re.search(r"<\s*svg\b", text, re.IGNORECASE):
+        raise HTTPException(status_code=422, detail="Invalid SVG file: missing <svg> root element.")
+    text = _SVG_DANGEROUS_BLOCKS_RE.sub("", text)
+    text = _SVG_EVENT_ATTR_RE.sub("", text)
+    text = _SVG_JS_URI_RE.sub("", text)
+    return text
 
 
 async def user_assigned_scopes(
@@ -493,19 +531,70 @@ def parse_nebula_json_slides(payload: dict[str, Any] | str) -> tuple[str | None,
     return title, fmt, slides
 
 
-async def resolve_brand_kit_out(kit: NebulaBrandKit) -> dict[str, Any]:
+async def resolve_brand_kit_out(
+    kit: NebulaBrandKit,
+    ctx: NebulaActorContext | None = None,
+) -> dict[str, Any]:
     logo_url = kit.logo_url
     if kit.logo_bucket and kit.logo_path:
         logo_url = await storage.resolve_url(kit.logo_bucket, kit.logo_path, kit.logo_url)
     return {
         "id": kit.id,
         "organization_id": kit.organization_id,
+        "scope": "organization" if kit.organization_id else "spacepoint",
         "name": kit.name,
         "logo_url": logo_url,
         "tokens_json": kit.tokens_json or {},
         "is_default": bool(kit.is_default),
+        "can_manage": can_manage_brand_resource(ctx, kit.organization_id) if ctx is not None else False,
         "created_at": kit.created_at,
         "updated_at": kit.updated_at,
+    }
+
+
+async def resolve_theme_out(
+    theme: NebulaTheme,
+    ctx: NebulaActorContext | None = None,
+) -> dict[str, Any]:
+    bg_image_url = theme.bg_image_url
+    if theme.bg_image_bucket and theme.bg_image_path:
+        bg_image_url = await storage.resolve_url(theme.bg_image_bucket, theme.bg_image_path, theme.bg_image_url)
+    return {
+        "id": theme.id,
+        "organization_id": theme.organization_id,
+        "scope": "organization" if theme.organization_id else "spacepoint",
+        "name": theme.name,
+        "category": theme.category or "Custom",
+        "tokens_json": theme.tokens_json or {},
+        "bg_image_url": bg_image_url,
+        "is_default": bool(theme.is_default),
+        "can_manage": can_manage_brand_resource(ctx, theme.organization_id) if ctx is not None else False,
+        "created_at": theme.created_at,
+        "updated_at": theme.updated_at,
+    }
+
+
+async def resolve_icon_out(
+    icon: NebulaIcon,
+    ctx: NebulaActorContext | None = None,
+) -> dict[str, Any]:
+    url: str | None = None
+    if icon.file_bucket and icon.file_path:
+        url = await storage.resolve_url(icon.file_bucket, icon.file_path)
+    return {
+        "id": icon.id,
+        "organization_id": icon.organization_id,
+        "scope": "organization" if icon.organization_id else "spacepoint",
+        "name": icon.name,
+        "category": icon.category or "SpacePoint",
+        "tags": list(icon.tags or []),
+        "mime_type": icon.mime_type,
+        "svg_content": icon.svg_content,
+        "url": url,
+        "colorable": bool(icon.colorable),
+        "can_manage": can_manage_brand_resource(ctx, icon.organization_id) if ctx is not None else False,
+        "created_at": icon.created_at,
+        "updated_at": icon.updated_at,
     }
 
 

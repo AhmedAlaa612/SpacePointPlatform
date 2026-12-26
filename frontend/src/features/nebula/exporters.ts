@@ -6,6 +6,8 @@ import PptxGenJS from "pptxgenjs";
 import QRCode from "qrcode";
 import { SlideRenderer, resolveTheme } from "@/features/nebula/SlideRenderer";
 import { renderCanvasSlideToDataUrl } from "@/features/nebula/FabricCanvasStage";
+import { buildIconDataUrl, svgDataUrlToPngDataUrl } from "@/features/nebula/iconUtils";
+import { normalizeChartData } from "@/features/nebula/chartUtils";
 import {
   NEBULA_FORMATS,
   type DeckFormat,
@@ -226,7 +228,15 @@ export async function exportDeckPptx(opts: {
 
   for (const slide of visible) {
     const pSlide = pptx.addSlide();
-    pSlide.background = { color: stripHash(slide.bg || th.bg, "231134") };
+    if (slide.bgImage) {
+      try {
+        pSlide.background = { path: slide.bgImage };
+      } catch {
+        pSlide.background = { color: stripHash(slide.bg || th.bg, "231134") };
+      }
+    } else {
+      pSlide.background = { color: stripHash(slide.bg || th.bg, "231134") };
+    }
     if (slide.notes) pSlide.addNotes(slide.notes);
 
     if (slide.type === "canvas") {
@@ -355,6 +365,18 @@ export async function exportDeckPptx(opts: {
           } catch {
             // Skip invalid QR payload gracefully
           }
+        } else if (el.k === "icon") {
+          try {
+            if (el.svg) {
+              const svgUrl = buildIconDataUrl(el.svg, el.color, el.colorable !== false);
+              const pngData = await svgDataUrlToPngDataUrl(svgUrl, 512);
+              pSlide.addImage({ data: pngData, x, y, w, h, rotate });
+            } else if (el.src) {
+              pSlide.addImage({ path: el.src, x, y, w, h, rotate });
+            }
+          } catch {
+            // Skip icon if rasterization fails
+          }
         } else if (el.k === "image" && el.src) {
           try {
             pSlide.addImage({ path: el.src, x, y, w, h });
@@ -375,6 +397,51 @@ export async function exportDeckPptx(opts: {
             })),
           );
           pSlide.addTable(tableData, { x, y, w, h });
+        } else if (el.k === "chart") {
+          try {
+            const ct = el.chartType || "bar";
+            const accent = stripHash(el.color, th.accent);
+            const data = normalizeChartData(el, el.color || th.accent);
+            const chartTypeMap: Record<string, PptxGenJS.CHART_NAME> = {
+              bar: pptx.ChartType.bar,
+              line: pptx.ChartType.line,
+              area: pptx.ChartType.area,
+              pie: pptx.ChartType.pie,
+              donut: pptx.ChartType.doughnut,
+            };
+            const chartColors =
+              ct === "pie" || ct === "donut"
+                ? data.map((d) => stripHash(d.fill, th.accent))
+                : [accent];
+            pSlide.addChart(
+              chartTypeMap[ct] ?? pptx.ChartType.bar,
+              [
+                {
+                  name: el.chartUnit || el.chartTitle || "Value",
+                  labels: data.map((d) => d.name),
+                  values: data.map((d) => d.value),
+                },
+              ],
+              {
+                x,
+                y,
+                w,
+                h,
+                chartColors,
+                showTitle: Boolean(el.chartTitle),
+                title: el.chartTitle || undefined,
+                titleColor: stripHash(th.ink, "FFFFFF"),
+                showLegend: ct === "pie" || ct === "donut",
+                legendPos: "r",
+                showValue: true,
+                dataLabelColor: stripHash(th.ink, "FFFFFF"),
+                catAxisLabelColor: stripHash(th.muted, "D6C7E1"),
+                valAxisLabelColor: stripHash(th.muted, "D6C7E1"),
+              },
+            );
+          } catch {
+            // Skip chart if PPTX serialization fails
+          }
         }
       }
       continue;

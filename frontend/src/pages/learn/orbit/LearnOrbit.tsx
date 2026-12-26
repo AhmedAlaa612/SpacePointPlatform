@@ -18,6 +18,8 @@ import {
   Shield,
   Star,
   Target,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import {
   completeOrbitDailyMission,
@@ -45,6 +47,7 @@ import {
 } from "./orbitData";
 import { OrbitGamesLab } from "./OrbitGamesLab";
 import { OrbitQuestionCard } from "./OrbitQuestionCard";
+import { isOrbitSoundEnabled, orbitSfx, setOrbitSoundEnabled } from "./orbitSound";
 
 type OrbitTab = "today" | "tracks" | "daily-mission" | "games-lab";
 
@@ -79,6 +82,7 @@ export default function LearnOrbit() {
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<OrbitTab>("today");
+  const [soundOn, setSoundOn] = useState<boolean>(() => isOrbitSoundEnabled());
 
   const { data: orbitState } = useQuery({
     queryKey: ["orbit-state"],
@@ -122,6 +126,9 @@ export default function LearnOrbit() {
     onSuccess: (res) => {
       syncState(res);
       setLessonResult(res);
+      if (res.passed) {
+        orbitSfx.complete();
+      }
       void queryClient.invalidateQueries({ queryKey: ["lms-leaderboard"] });
     },
   });
@@ -134,6 +141,11 @@ export default function LearnOrbit() {
       if (res.already_used_today) {
         setRewardNotice("Today's Daily Mission was already completed.");
       } else if (res.passed) {
+        if (res.fuel_refilled > 0) {
+          orbitSfx.refuel();
+        } else {
+          orbitSfx.complete();
+        }
         const parts: string[] = [];
         if (res.awarded_points > 0) parts.push(`+${res.awarded_points} LMS pts`);
         if (res.fuel_refilled > 0) parts.push(`+${res.fuel_refilled} energy restored (${res.fuel}/${res.max_fuel})`);
@@ -368,6 +380,22 @@ export default function LearnOrbit() {
               <Flame className="size-4 text-[var(--orbit-streak)]" />
               {streak}d streak
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundOn;
+                setOrbitSoundEnabled(next);
+                setSoundOn(next);
+                if (next) orbitSfx.correct();
+              }}
+              title={soundOn ? "Mute sounds" : "Enable sounds"}
+              aria-label={soundOn ? "Mute Orbit sounds" : "Enable Orbit sounds"}
+              aria-pressed={soundOn}
+              className="flex size-9 cursor-pointer items-center justify-center rounded-2xl bg-[var(--orbit-card)] px-0 text-[var(--orbit-muted)] transition-colors hover:bg-[var(--orbit-card-high)] hover:text-[var(--orbit-ink)]"
+            >
+              {soundOn ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+            </button>
           </div>
         </div>
 
@@ -576,6 +604,9 @@ export default function LearnOrbit() {
                 onNext={() => {
                   setQuestionAnswered(false);
                   if (quizIdx + 1 < lessonQuestions.length) {
+                    if (fuel <= 0 && !isObserver) {
+                      orbitSfx.empty();
+                    }
                     setQuizIdx((i) => i + 1);
                   } else {
                     const correctCount = quizOutcomes.filter((o) => o.correct).length;

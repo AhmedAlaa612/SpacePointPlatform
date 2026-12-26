@@ -4,8 +4,9 @@ import { BookOpen, Cpu, ExternalLink, Image as ImageIcon, PlayCircle, QrCode } f
 import { apiBaseUrl } from "@/api/client";
 import { createBookReaderSession } from "@/api/lms_books";
 import { getStandaloneSimPath, getStandaloneSimUrl, type ArcadeMode } from "./simUrls";
-import spLogoBlack from "@/assets/icons/spacepoint-logo-black.png";
-import spLogoWhite from "@/assets/icons/spacepoint-logo-white.png";
+import { buildIconDataUrl } from "./iconUtils";
+import { NebulaChart } from "./NebulaChart";
+import spLogoOriginal from "@/assets/icons/spacepoint-logo-original.png";
 import {
   NEBULA_FORMATS,
   NEBULA_THEMES,
@@ -34,14 +35,14 @@ export function resolveTheme(themeKey: string, brandKit?: NebulaBrandKit | null)
   if (!tok) return base;
   return {
     name: brandKit?.name ?? base.name,
-    bg: tok.bg || base.bg,
-    panel: tok.panel || base.panel,
-    deep: tok.deep || base.deep,
-    ink: tok.ink || base.ink,
-    muted: tok.muted || base.muted,
-    accent: tok.accent || base.accent,
-    cta: tok.cta || base.cta,
-    border: tok.border || base.border,
+    bg: String(tok.bg || base.bg),
+    panel: String(tok.panel || base.panel),
+    deep: String(tok.deep || base.deep),
+    ink: String(tok.ink || base.ink),
+    muted: String(tok.muted || base.muted),
+    accent: String(tok.accent || base.accent),
+    cta: String(tok.cta || base.cta),
+    border: String(tok.border || base.border),
   };
 }
 
@@ -894,15 +895,32 @@ export function SlideRenderer({
   const renderLogo = (bgHex?: string | null) => {
     if (!showLogo) return null;
     if (brandKit?.logo_url) {
+      const customH = Math.max(16, Math.min(160, Number(brandKit.tokens_json?.logo_size) || 42));
+      const mode = String(brandKit.tokens_json?.logo_color || "original");
+      const filter =
+        mode === "white"
+          ? "brightness(0) invert(1)"
+          : mode === "black"
+            ? "brightness(0)"
+            : undefined;
       return (
         <img
           src={brandKit.logo_url}
           alt={brandKit.name}
-          style={{ position: "absolute", height: 42, width: "auto", objectFit: "contain", opacity: 0.9, pointerEvents: "none", ...logoPosStyle[logoPos] }}
+          style={{
+            position: "absolute",
+            height: customH,
+            width: "auto",
+            objectFit: "contain",
+            opacity: 0.92,
+            filter,
+            pointerEvents: "none",
+            ...logoPosStyle[logoPos],
+          }}
         />
       );
     }
-    const logoSrc = isDarkHex(bgHex || th.bg) ? spLogoWhite : spLogoBlack;
+    const logoSrc = spLogoOriginal;
     return (
       <img
         src={logoSrc}
@@ -930,6 +948,9 @@ export function SlideRenderer({
           width: fmt.w,
           height: fmt.h,
           backgroundColor: slide.bg || th.bg,
+          backgroundImage: slide.bgImage ? `url(${slide.bgImage})` : undefined,
+          backgroundSize: slide.bgImage ? "cover" : undefined,
+          backgroundPosition: slide.bgImage ? "center" : undefined,
           overflow: "hidden",
         }}
       >
@@ -1030,6 +1051,19 @@ export function SlideRenderer({
                 />
               );
             }
+          } else if (el.k === "icon") {
+            const iconSrc = el.svg
+              ? buildIconDataUrl(el.svg, el.color, el.colorable !== false)
+              : el.src || "";
+            content = iconSrc ? (
+              <img
+                src={iconSrc}
+                alt={el.iconName || el.label || "Icon"}
+                style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none" }}
+              />
+            ) : null;
+          } else if (el.k === "chart") {
+            content = <NebulaChart el={el} th={th} />;
           } else if (el.k === "metric") {
             content = (
               <div

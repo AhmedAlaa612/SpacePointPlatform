@@ -279,3 +279,56 @@ class NebulaLayout(Base):
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+
+class NebulaTheme(Base):
+    """Reusable slide theme (palette + optional background image) owned by SpacePoint (org=NULL) or an Organization."""
+
+    __tablename__ = "nebula_themes"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id = Column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True,
+    )
+    name = Column(String(120), nullable=False)
+    category = Column(String(48), nullable=False, default="Custom", server_default="Custom")
+    tokens_json = Column(JSONB, nullable=False, default=dict, server_default="{}")
+    bg_image_bucket = Column(String(64), nullable=True)
+    bg_image_path = Column(String(512), nullable=True)
+    bg_image_url = Column(Text, nullable=True)
+    is_default = Column(Boolean, nullable=False, default=False, server_default="false")
+    created_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class NebulaIcon(Base):
+    """Custom SVG or PNG icon owned by SpacePoint (org=NULL, everyone) or an Organization (org-only)."""
+
+    __tablename__ = "nebula_icons"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id = Column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True,
+    )
+    name = Column(String(120), nullable=False)
+    category = Column(String(48), nullable=False, default="SpacePoint", server_default="SpacePoint")
+    tags = Column(JSONB, nullable=False, default=list, server_default="[]")
+    mime_type = Column(String(64), nullable=False)
+    svg_content = Column(Text, nullable=True)
+    file_bucket = Column(String(64), nullable=True)
+    file_path = Column(String(512), nullable=True)
+    colorable = Column(Boolean, nullable=False, default=True, server_default="true")
+    created_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )

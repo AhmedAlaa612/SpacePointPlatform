@@ -21,10 +21,8 @@ import {
   X,
 } from "lucide-react";
 import {
-  createNebulaBrandKitApi,
   createNebulaDeckApi,
   createNebulaFolderApi,
-  deleteNebulaBrandKitApi,
   deleteNebulaDeckApi,
   duplicateNebulaDeckApi,
   importNebulaJsonApi,
@@ -33,12 +31,12 @@ import {
   listNebulaBrandKitsApi,
   listNebulaDecksPagedApi,
   listNebulaFoldersApi,
-  uploadNebulaBrandKitLogoApi,
 } from "@/api/nebula";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { BUILTIN_LAYOUTS, cloneLayoutElements } from "@/features/nebula/layouts";
 import { QrBuilderModal } from "@/features/nebula/QrBuilderModal";
 import { ShareDeckModal } from "@/features/nebula/ShareDeckModal";
+import { BrandKitModal } from "@/features/nebula/BrandKitModal";
 import { ScaledSlideBox } from "@/features/nebula/SlideRenderer";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useToast } from "@/components/ui/toast";
@@ -47,7 +45,6 @@ import { DEFAULT_PAGE_SIZE } from "@/types/pagination";
 import {
   NEBULA_FORMATS,
   type DeckFormat,
-  type NebulaBrandKit,
   type NebulaDeckSummary,
 } from "@/types/nebula";
 import { getErrorMessage } from "@/lib/utils";
@@ -108,6 +105,7 @@ export default function NebulaHome() {
   const canManageBrandKits = Boolean(
     activeRole === "admin" ||
       activeRole === "operations" ||
+      activeRole === "facilitator" ||
       (activeRole === "organization" &&
         (user?.org_role === "owner" ||
           user?.org_role === "coordinator" ||
@@ -139,10 +137,6 @@ export default function NebulaHome() {
   const [importUploadPct, setImportUploadPct] = useState<number | null>(null);
   const importAbortRef = useRef<AbortController | null>(null);
   const [brandModalOpen, setBrandModalOpen] = useState(false);
-  const [newBrandName, setNewBrandName] = useState("");
-  const [newBrandBg, setNewBrandBg] = useState("#231134");
-  const [newBrandAccent, setNewBrandAccent] = useState("#A880FF");
-  const [newBrandDefault, setNewBrandDefault] = useState(false);
   const [shareDeck, setShareDeck] = useState<NebulaDeckSummary | null>(null);
   const [dupTarget, setDupTarget] = useState<NebulaDeckSummary | null>(null);
   const [dupTitle, setDupTitle] = useState("");
@@ -298,31 +292,6 @@ export default function NebulaHome() {
     onError: (err) => toast.error(getErrorMessage(err)),
   });
 
-  const brandCreateMut = useMutation({
-    mutationFn: () =>
-      createNebulaBrandKitApi({
-        name: newBrandName.trim(),
-        is_default: newBrandDefault,
-        tokens_json: {
-          bg: newBrandBg,
-          panel: "#2D203C",
-          deep: "#1A0F26",
-          ink: "#FFFFFF",
-          muted: "#D6C7E1",
-          accent: newBrandAccent,
-          cta: "#653F84",
-          border: "#653F84",
-        },
-      }),
-    onSuccess: () => {
-      setNewBrandName("");
-      setNewBrandDefault(false);
-      qc.invalidateQueries({ queryKey: ["nebula-brand-kits"] });
-      toast.success("Brand kit saved");
-    },
-    onError: (err) => toast.error(getErrorMessage(err)),
-  });
-
   const items = decksQuery.data?.items ?? [];
   const folders = foldersQuery.data ?? [];
   const brandKits = brandsQuery.data ?? [];
@@ -460,16 +429,14 @@ export default function NebulaHome() {
               <span>Folder</span>
             </button>
 
-            {canManageBrandKits && (
-              <button
-                type="button"
-                onClick={() => setBrandModalOpen(true)}
-                className="h-9 px-3 inline-flex items-center gap-1.5 rounded-[10px] border border-border bg-card text-xs font-medium hover:border-primary"
-              >
-                <Palette className="w-4 h-4" />
-                <span>Brand Kits</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setBrandModalOpen(true)}
+              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-[10px] border border-border bg-card text-xs font-medium hover:border-foreground/50"
+            >
+              <Palette className="w-4 h-4 text-primary" />
+              <span>Brand Kit</span>
+            </button>
           </div>
         </div>
 
@@ -970,130 +937,18 @@ export default function NebulaHome() {
         </div>
       )}
 
-      {/* Brand Kits Modal (Ops/Admin/Org Managers only) */}
-      {brandModalOpen && canManageBrandKits && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="w-full max-w-xl max-h-[85vh] overflow-y-auto rounded-[10px] bg-card border border-border p-5 space-y-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold">Brand Kits</h2>
-              <button type="button" onClick={() => setBrandModalOpen(false)}>
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-2.5">
-              {brandKits.map((kit: NebulaBrandKit) => (
-                <div
-                  key={kit.id}
-                  className="p-3.5 rounded-[10px] border border-border bg-background flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3">
-                    {kit.logo_url ? (
-                      <img src={kit.logo_url} alt={kit.name} className="h-8 w-auto object-contain" />
-                    ) : (
-                      <div
-                        className="w-8 h-8 rounded-[10px] border border-border"
-                        style={{ backgroundColor: kit.tokens_json?.bg || "#231134" }}
-                      />
-                    )}
-                    <div>
-                      <div className="text-xs font-semibold">{kit.name}</div>
-                      {kit.is_default && (
-                        <span className="text-xs text-green-600 font-medium">Default</span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <label className="h-8 px-2.5 inline-flex items-center rounded-[10px] border border-border bg-card text-xs cursor-pointer hover:border-primary">
-                      Upload Logo
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const f = e.target.files?.[0];
-                          if (!f) return;
-                          try {
-                            await uploadNebulaBrandKitLogoApi(kit.id, f);
-                            qc.invalidateQueries({ queryKey: ["nebula-brand-kits"] });
-                            toast.success("Logo updated");
-                          } catch (err) {
-                            toast.error(getErrorMessage(err));
-                          }
-                        }}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await deleteNebulaBrandKitApi(kit.id);
-                          qc.invalidateQueries({ queryKey: ["nebula-brand-kits"] });
-                        } catch (err) {
-                          toast.error(getErrorMessage(err));
-                        }
-                      }}
-                      className="h-8 px-2 rounded-[10px] border border-border text-rose-500 hover:border-rose-500"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="pt-4 border-t border-border space-y-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Add Brand Kit
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <input
-                  type="text"
-                  value={newBrandName}
-                  onChange={(e) => setNewBrandName(e.target.value)}
-                  placeholder="Kit name"
-                  className="sm:col-span-3 h-9 px-3 text-xs"
-                />
-                <label className="flex items-center gap-2 text-xs">
-                  <span className="text-muted-foreground">Background</span>
-                  <input
-                    type="color"
-                    value={newBrandBg}
-                    onChange={(e) => setNewBrandBg(e.target.value)}
-                    className="w-9 h-8 rounded-[10px] border border-border cursor-pointer"
-                  />
-                </label>
-                <label className="flex items-center gap-2 text-xs">
-                  <span className="text-muted-foreground">Accent</span>
-                  <input
-                    type="color"
-                    value={newBrandAccent}
-                    onChange={(e) => setNewBrandAccent(e.target.value)}
-                    className="w-9 h-8 rounded-[10px] border border-border cursor-pointer"
-                  />
-                </label>
-                <label className="flex items-center gap-2 text-xs cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newBrandDefault}
-                    onChange={(e) => setNewBrandDefault(e.target.checked)}
-                    className="accent-primary"
-                  />
-                  <span>Default</span>
-                </label>
-              </div>
-              <button
-                type="button"
-                disabled={!newBrandName.trim() || brandCreateMut.isPending}
-                onClick={() => brandCreateMut.mutate()}
-                className="h-9 px-4 rounded-[10px] bg-affair text-white text-xs font-semibold disabled:opacity-40"
-              >
-                Save Brand Kit
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Unified Brand Kit Modal (Brands & Logos, Slide Themes, Icons) */}
+      <BrandKitModal
+        open={brandModalOpen}
+        onClose={() => setBrandModalOpen(false)}
+        scopeLabel={
+          activeRole === "organization"
+            ? "Organization Kit"
+            : canManageBrandKits
+              ? "SpacePoint Global"
+              : "View Only"
+        }
+      />
 
       {/* Duplicate Modal */}
       {dupTarget && (
