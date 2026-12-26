@@ -6,6 +6,7 @@ import { createBookReaderSession } from "@/api/lms_books";
 import { getStandaloneSimPath, getStandaloneSimUrl, type ArcadeMode } from "./simUrls";
 import { buildIconDataUrl } from "./iconUtils";
 import { NebulaChart } from "./NebulaChart";
+import { buildPolygonPathD } from "./shapeUtils";
 import spLogoOriginal from "@/assets/icons/spacepoint-logo-original.png";
 import {
   NEBULA_FORMATS,
@@ -196,6 +197,9 @@ function BookSlideView({
           width: fmt.w,
           height: fmt.h,
           backgroundColor: slide.bg || th.bg,
+          backgroundImage: slide.bgImage ? `url(${slide.bgImage})` : undefined,
+          backgroundSize: slide.bgImage ? "cover" : undefined,
+          backgroundPosition: slide.bgImage ? "center" : undefined,
           display: "flex",
           flexDirection: "column",
         }}
@@ -356,6 +360,9 @@ function BookSlideView({
         width: fmt.w,
         height: fmt.h,
         backgroundColor: slide.bg || th.bg,
+        backgroundImage: slide.bgImage ? `url(${slide.bgImage})` : undefined,
+        backgroundSize: slide.bgImage ? "cover" : undefined,
+        backgroundPosition: slide.bgImage ? "center" : undefined,
         padding: "70px 84px",
         display: "flex",
         flexDirection: "column",
@@ -578,6 +585,9 @@ function SimulationSlideView({
           width: fmt.w,
           height: fmt.h,
           backgroundColor: slide.bg || th.bg,
+          backgroundImage: slide.bgImage ? `url(${slide.bgImage})` : undefined,
+          backgroundSize: slide.bgImage ? "cover" : undefined,
+          backgroundPosition: slide.bgImage ? "center" : undefined,
           display: "flex",
           flexDirection: "column",
         }}
@@ -748,6 +758,9 @@ function SimulationSlideView({
         width: fmt.w,
         height: fmt.h,
         backgroundColor: slide.bg || th.bg,
+        backgroundImage: slide.bgImage ? `url(${slide.bgImage})` : undefined,
+        backgroundSize: slide.bgImage ? "cover" : undefined,
+        backgroundPosition: slide.bgImage ? "center" : undefined,
         padding: "70px 84px",
         display: "flex",
         flexDirection: "column",
@@ -1035,9 +1048,31 @@ export function SlideRenderer({
                   />
                 </svg>
               );
+            } else if (variant === "triangle" || variant === "polygon") {
+              const sides = variant === "triangle" ? 3 : Math.max(3, Math.min(12, Math.round(el.sides ?? 3)));
+              const d = buildPolygonPathD(el.w, el.h, sides, el.radius ?? 0);
+              const fillColor = el.fill === "transparent" ? "none" : (el.fill || th.panel);
+              const strokeColor = el.sw === 0 ? "none" : (el.stroke || th.border);
+              content = (
+                <svg
+                  width="100%"
+                  height="100%"
+                  viewBox={`0 0 ${Math.max(16, el.w)} ${Math.max(16, el.h)}`}
+                  preserveAspectRatio="none"
+                  style={{ display: "block", overflow: "visible" }}
+                >
+                  <path
+                    d={d}
+                    fill={fillColor}
+                    stroke={strokeColor}
+                    strokeWidth={el.sw ?? 2}
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              );
             } else {
               const radius =
-                variant === "rect" ? 0 : variant === "circle" ? "9999px" : (el.radius ?? 16);
+                variant === "circle" ? "9999px" : (el.radius ?? (variant === "rect" ? 0 : 16));
               const fillColor = el.fill === "transparent" ? "transparent" : (el.fill || th.panel);
               content = (
                 <div
@@ -1249,6 +1284,9 @@ export function SlideRenderer({
           width: fmt.w,
           height: fmt.h,
           backgroundColor: slide.bg || th.bg,
+          backgroundImage: slide.bgImage ? `url(${slide.bgImage})` : undefined,
+          backgroundSize: slide.bgImage ? "cover" : undefined,
+          backgroundPosition: slide.bgImage ? "center" : undefined,
           padding: "70px 84px",
           display: "flex",
           flexDirection: "column",

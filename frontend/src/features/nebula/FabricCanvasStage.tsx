@@ -25,6 +25,7 @@ import spLogoOriginal from "@/assets/icons/spacepoint-logo-original.png";
 import { isDarkHex, resolveTheme } from "@/features/nebula/SlideRenderer";
 import { buildIconDataUrl } from "@/features/nebula/iconUtils";
 import { buildChartDataUrl } from "@/features/nebula/chartUtils";
+import { buildPolygonPathD } from "@/features/nebula/shapeUtils";
 
 export interface FabricStageHandle {
   exportDataUrl: (format: "png" | "jpeg", multiplier?: number) => string | null;
@@ -131,6 +132,16 @@ async function buildFabricObject(
         stroke: el.sw === 0 ? undefined : el.stroke || th.border,
         strokeWidth: el.sw ?? 2,
       });
+    } else if (variant === "triangle" || variant === "polygon") {
+      const sides = variant === "triangle" ? 3 : Math.max(3, Math.min(12, Math.round(el.sides ?? 3)));
+      const d = buildPolygonPathD(el.w, el.h, sides, el.radius ?? 0);
+      obj = new Path(d, {
+        ...commonProps,
+        fill: shapeFill,
+        stroke: el.sw === 0 ? undefined : el.stroke || th.border,
+        strokeWidth: el.sw ?? 2,
+        strokeLineJoin: "round",
+      });
     } else if (variant === "line") {
       obj = new Line([0, 0, Math.max(20, el.w), 0], {
         ...commonProps,
@@ -157,7 +168,7 @@ async function buildFabricObject(
       const sy = h / Math.max(1, obj.height || h);
       obj.set({ scaleX: sx, scaleY: sy });
     } else {
-      const rad = variant === "rect" ? 0 : (el.radius ?? 16);
+      const rad = el.radius ?? (variant === "rect" ? 0 : 16);
       obj = new Rect({
         ...commonProps,
         width: Math.max(16, el.w),

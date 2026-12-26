@@ -130,7 +130,8 @@ export interface NebulaCanvasElement {
   lock?: boolean;
   angle?: number;
   opacity?: number;
-  shape?: "rect" | "round" | "circle" | "line" | "arrow";
+  shape?: "rect" | "round" | "circle" | "triangle" | "polygon" | "line" | "arrow";
+  sides?: number;
   radius?: number;
   fit?: "cover" | "contain";
   ecl?: "L" | "M" | "Q" | "H";

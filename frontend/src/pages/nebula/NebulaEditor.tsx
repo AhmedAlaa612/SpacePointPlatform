@@ -740,7 +740,9 @@ export default function NebulaEditor() {
             ? { id, k: "shape", shape: "arrow", x: 200, y: 280, w: 360, h: 64, stroke: "#A880FF", sw: 5 }
             : sv === "circle"
               ? { id, k: "shape", shape: "circle", x: 240, y: 200, w: 240, h: 240, fill: "#2D203C", stroke: "#A880FF", sw: 3 }
-              : { id, k: "shape", shape: sv, x: 220, y: 220, w: 380, h: 220, fill: "#2D203C", stroke: "#A880FF", sw: 3, radius: sv === "rect" ? 0 : 16 };
+              : sv === "triangle" || sv === "polygon"
+                ? { id, k: "shape", shape: "polygon", sides: 3, x: 240, y: 200, w: 260, h: 240, fill: "#2D203C", stroke: "#A880FF", sw: 3, radius: 0 }
+                : { id, k: "shape", shape: sv, x: 220, y: 220, w: 380, h: 220, fill: "#2D203C", stroke: "#A880FF", sw: 3, radius: sv === "rect" ? 0 : 16 };
     } else if (k === "qr") {
       el = { id, k: "qr", x: 260, y: 220, w: 240, h: 240, data: "https://spacepoint.ae", color: "#140D21", bg: "#FFFFFF", ecl: "M" };
     } else if (k === "chart") {
@@ -2049,9 +2051,9 @@ export default function NebulaEditor() {
                   <div className="absolute left-0 top-9 w-36 p-1 rounded-[10px] bg-card border border-border z-50 space-y-0.5">
                     {(
                       [
-                        ["round", "Rounded"],
                         ["rect", "Rectangle"],
                         ["circle", "Circle"],
+                        ["polygon", "Polygon"],
                         ["line", "Line"],
                         ["arrow", "Arrow"],
                       ] as const
@@ -2575,13 +2577,44 @@ export default function NebulaEditor() {
                               />
                             </label>
                           </div>
+                          {(selectedEl.shape === "triangle" || selectedEl.shape === "polygon") && (
+                            <label className="block space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Sides</span>
+                                <span className="font-mono tabular-nums text-[11px] text-muted-foreground">
+                                  {Math.max(3, Math.min(12, Math.round(selectedEl.sides ?? 3)))}
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={3}
+                                max={12}
+                                step={1}
+                                value={Math.max(3, Math.min(12, Math.round(selectedEl.sides ?? 3)))}
+                                onChange={(e) =>
+                                  patchEl(selectedEl.id, {
+                                    shape: "polygon",
+                                    sides: Number(e.target.value),
+                                  })
+                                }
+                                className="w-full accent-primary"
+                              />
+                            </label>
+                          )}
                           {selectedEl.shape !== "line" && selectedEl.shape !== "arrow" && selectedEl.shape !== "circle" && (
                             <label className="block space-y-1">
                               <span className="text-muted-foreground">Corner radius</span>
                               <input
                                 type="number"
                                 min={0}
-                                value={selectedEl.radius ?? 16}
+                                value={
+                                  selectedEl.radius ??
+                                  (selectedEl.shape === "rect" ||
+                                  selectedEl.shape === "triangle" ||
+                                  selectedEl.shape === "polygon"
+                                    ? 0
+                                    : 16)
+                                }
                                 onChange={(e) =>
                                   patchEl(selectedEl.id, { radius: Math.max(0, Number(e.target.value) || 0) })
                                 }

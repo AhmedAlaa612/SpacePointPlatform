@@ -509,7 +509,7 @@ async def create_nebula_live_game_run(
             )
         await db.flush()
 
-    run = await get_or_create_open_run(db, assignment=assignment, created_by=current_user.id)
+    run = await get_or_create_open_run(db, assignment=assignment, actor_id=current_user.id)
     await db.commit()
     await db.refresh(run)
     return {

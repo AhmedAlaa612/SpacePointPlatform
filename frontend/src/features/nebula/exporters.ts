@@ -8,6 +8,7 @@ import { SlideRenderer, resolveTheme } from "@/features/nebula/SlideRenderer";
 import { renderCanvasSlideToDataUrl } from "@/features/nebula/FabricCanvasStage";
 import { buildIconDataUrl, svgDataUrlToPngDataUrl } from "@/features/nebula/iconUtils";
 import { normalizeChartData } from "@/features/nebula/chartUtils";
+import { buildPolygonPathD } from "@/features/nebula/shapeUtils";
 import {
   NEBULA_FORMATS,
   type DeckFormat,
@@ -296,17 +297,42 @@ export async function exportDeckPptx(opts: {
             rotate,
           });
         } else if (el.k === "shape") {
-          const rad = el.shape === "rect" ? 0 : (el.radius ?? 16);
+          const isPoly = el.shape === "triangle" || el.shape === "polygon";
+          const sides = el.shape === "triangle" ? 3 : Math.max(3, Math.min(12, Math.round(el.sides ?? 3)));
+          const rad = el.radius ?? (el.shape === "rect" || isPoly ? 0 : 16);
+          if (isPoly && (rad > 0 || ![3, 4, 5, 6, 8].includes(sides))) {
+            try {
+              const d = buildPolygonPathD(el.w, el.h, sides, rad);
+              const fill = el.fill === "transparent" ? "none" : (el.fill || th.panel);
+              const stroke = el.sw === 0 ? "none" : (el.stroke || th.border);
+              const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.max(16, el.w)}" height="${Math.max(16, el.h)}" viewBox="0 0 ${Math.max(16, el.w)} ${Math.max(16, el.h)}"><path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${el.sw ?? 2}" stroke-linejoin="round"/></svg>`;
+              const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+              const pngData = await svgDataUrlToPngDataUrl(svgUrl, 512);
+              pSlide.addImage({ data: pngData, x, y, w, h, rotate });
+              continue;
+            } catch {
+              // Fallback to native sharp shape below
+            }
+          }
+          const polyShapeMap: Record<number, PptxGenJS.SHAPE_NAME> = {
+            3: pptx.ShapeType.triangle,
+            4: pptx.ShapeType.diamond,
+            5: pptx.ShapeType.pentagon,
+            6: pptx.ShapeType.hexagon,
+            8: pptx.ShapeType.octagon,
+          };
           const st =
             el.shape === "circle"
               ? pptx.ShapeType.ellipse
-              : el.shape === "line"
-                ? pptx.ShapeType.line
-                : el.shape === "arrow"
-                  ? pptx.ShapeType.rightArrow
-                  : rad > 0
-                    ? pptx.ShapeType.roundRect
-                    : pptx.ShapeType.rect;
+              : isPoly
+                ? (polyShapeMap[sides] ?? pptx.ShapeType.triangle)
+                : el.shape === "line"
+                  ? pptx.ShapeType.line
+                  : el.shape === "arrow"
+                    ? pptx.ShapeType.rightArrow
+                    : rad > 0
+                      ? pptx.ShapeType.roundRect
+                      : pptx.ShapeType.rect;
           pSlide.addShape(st, {
             x,
             y: el.shape === "line" ? y + h / 2 : y,

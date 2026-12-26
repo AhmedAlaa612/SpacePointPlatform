@@ -24,6 +24,7 @@ import {
   createNebulaDeckApi,
   createNebulaFolderApi,
   deleteNebulaDeckApi,
+  deleteNebulaFolderApi,
   duplicateNebulaDeckApi,
   importNebulaJsonApi,
   importNebulaPdfApi,
@@ -457,21 +458,48 @@ export default function NebulaHome() {
               All folders
             </button>
             {folders.map((f) => (
-              <button
+              <div
                 key={f.id}
-                type="button"
-                onClick={() => {
-                  setFolderId(f.id);
-                  setPage(1);
-                }}
-                className={`px-2.5 py-1 rounded-[10px] border text-xs tabular-nums ${
+                className={`inline-flex items-center rounded-[10px] border text-xs tabular-nums ${
                   folderId === f.id
                     ? "bg-secondary border-primary font-medium"
                     : "bg-card border-border text-muted-foreground hover:border-primary"
                 }`}
               >
-                {f.name} ({f.deck_count})
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFolderId(f.id);
+                    setPage(1);
+                  }}
+                  className="pl-2.5 pr-1.5 py-1"
+                >
+                  {f.name} ({f.deck_count})
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm(`Delete folder "${f.name}"? Designs inside will not be deleted.`)) return;
+                    try {
+                      await deleteNebulaFolderApi(f.id);
+                      if (folderId === f.id) {
+                        setFolderId("");
+                        setPage(1);
+                      }
+                      qc.invalidateQueries({ queryKey: ["nebula-folders"] });
+                      qc.invalidateQueries({ queryKey: ["nebula-decks"] });
+                      toast.success("Folder deleted");
+                    } catch (err) {
+                      toast.error(getErrorMessage(err));
+                    }
+                  }}
+                  className="pr-2 pl-1 py-1 text-muted-foreground hover:text-rose-500"
+                  aria-label={`Delete folder ${f.name}`}
+                  title={`Delete folder ${f.name}`}
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
             ))}
           </div>
         )}
