@@ -18,9 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import require_inventory_manage, require_session_delivery, require_storekeeper
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.inventory.custody import HeldItemOut, IssueMerchIn, ReturnMerchIn, StockHeldOut
+from app.schemas.inventory.custody import AdjustHeldStockIn, HeldItemOut, IssueMerchIn, ReturnMerchIn, StockHeldOut
 from app.schemas.inventory.kits import MovementOut
-from app.services.inventory import all_held_items, held_by_user, issue_merch, return_merch
+from app.services.inventory import adjust_held_stock, all_held_items, held_by_user, issue_merch, return_merch
 
 router = APIRouter(prefix="/inventory", tags=["inventory-custody"])
 
@@ -81,6 +81,28 @@ async def list_held_stock(
     """All bulk stock currently held by people, optionally filtered by item or user."""
     rows = await all_held_items(db, item_id=item_id, user_id=user_id)
     return [StockHeldOut(**r) for r in rows]
+
+
+@router.patch("/stock/held", response_model=StockHeldOut | None)
+async def update_held_stock(
+    body: AdjustHeldStockIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_storekeeper),
+):
+    """Adjust the quantity and/or due-back date of stock currently held by a person."""
+    updated = await adjust_held_stock(
+        db,
+        actor_user_id=current_user.id,
+        user_id=body.user_id,
+        item_id=body.item_id,
+        new_qty=body.new_qty,
+        warehouse_id=body.warehouse_id,
+        due_back_on=body.due_back_on,
+        update_due_back=body.update_due_back,
+        note=body.note,
+    )
+    await db.commit()
+    return StockHeldOut(**updated) if updated else None
 
 
 @router.get("/merch/held/{user_id}", response_model=list[HeldItemOut])

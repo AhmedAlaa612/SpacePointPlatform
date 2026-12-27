@@ -418,6 +418,16 @@ export const returnHeldStockApi = (body: {
   note?: string | null
 }) => api.post<Movement>("/inventory/merch/return", body).then((r) => r.data)
 
+export const adjustHeldStockApi = (body: {
+  user_id: string
+  item_id: string
+  new_qty: number
+  warehouse_id?: string | null
+  due_back_on?: string | null
+  update_due_back?: boolean
+  note?: string | null
+}) => api.patch<StockHeld | null>("/inventory/stock/held", body).then((r) => r.data)
+
 export const moveStockApi = (body: {
   item_id: string
   qty: number

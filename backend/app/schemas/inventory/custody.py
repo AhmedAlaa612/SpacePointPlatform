@@ -3,7 +3,7 @@ schemas/inventory/checks.py for how a session's kits are received and
 returned."""
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -46,5 +46,16 @@ class StockHeldOut(BaseModel):
     variant_label: str | None = None
     qty: int
     due_back_on: date | None = None
+    assigned_at: datetime | None = None
     last_from_warehouse_id: uuid.UUID | None = None
     last_from_warehouse_name: str | None = None
+
+
+class AdjustHeldStockIn(BaseModel):
+    user_id: uuid.UUID
+    item_id: uuid.UUID
+    new_qty: int = Field(ge=0)
+    warehouse_id: uuid.UUID | None = None
+    due_back_on: date | None = None
+    update_due_back: bool = True
+    note: str | None = None

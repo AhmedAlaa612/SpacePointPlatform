@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { RotateCcw, Users } from "lucide-react"
+import { Pencil, RotateCcw, Users } from "lucide-react"
 import type { StockHeld, StockLevel, Warehouse } from "@/types/inventory"
 import {
   adjustStockBulkApi,
@@ -12,6 +12,7 @@ import {
 } from "@/api/inventory"
 import { useAuth } from "@/context/AuthContext"
 import { Field, Modal, ModalActions } from "@/pages/admin/components/common"
+import { EditHeldStockModal } from "@/pages/operations/inventory/EditHeldStockModal"
 import { ReturnHeldStockModal } from "@/pages/operations/inventory/ReturnHeldStockModal"
 
 /** One item, active warehouse(s), one save.
@@ -42,6 +43,7 @@ export function StockCountModal({
   const [expectedValues, setExpectedValues] = useState<Record<string, string>>({})
   const [reason, setReason] = useState("")
   const [error, setError] = useState("")
+  const [editingHolding, setEditingHolding] = useState<StockHeld | null>(null)
   const [returningHolding, setReturningHolding] = useState<StockHeld | null>(null)
 
   const { data: items } = useQuery({
@@ -243,16 +245,21 @@ export function StockCountModal({
             <div className="rounded-[10px] border border-border divide-y divide-border max-h-48 overflow-y-auto">
               {heldByPeople.map((h) => {
                 const isOverdue = !!h.due_back_on && h.due_back_on < new Date().toISOString().slice(0, 10)
+                const assignedLabel = h.assigned_at
+                  ? new Date(h.assigned_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })
+                  : null
                 return (
                   <div
                     key={`${h.user_id}-${h.item_id}`}
-                    className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm"
+                    onClick={() => setEditingHolding(h)}
+                    className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm hover:bg-muted/30 transition-colors cursor-pointer"
                   >
                     <div className="min-w-0">
                       <p className="font-medium text-foreground truncate">{h.user_name}</p>
                       <p className="text-xs text-muted-foreground">
                         {h.qty} unit{h.qty === 1 ? "" : "s"}
                         {h.last_from_warehouse_name ? ` · from ${h.last_from_warehouse_name}` : ""}
+                        {assignedLabel ? ` · assigned ${assignedLabel}` : ""}
                         {h.due_back_on && (
                           <span className={isOverdue ? " text-rose-700 dark:text-rose-400 font-semibold" : ""}>
                             {" "}· due {h.due_back_on}
@@ -260,13 +267,28 @@ export function StockCountModal({
                         )}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setReturningHolding(h)}
-                      className="inline-flex items-center gap-1.5 h-8 px-2.5 border border-border bg-background text-foreground text-xs font-medium rounded-lg hover:bg-muted/60 transition-colors shrink-0 cursor-pointer"
-                    >
-                      <RotateCcw size={12} /> Return
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setEditingHolding(h)
+                        }}
+                        className="inline-flex items-center gap-1.5 h-8 px-2.5 border border-border bg-background text-foreground text-xs font-medium rounded-lg hover:bg-muted/60 transition-colors cursor-pointer"
+                      >
+                        <Pencil size={12} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setReturningHolding(h)
+                        }}
+                        className="inline-flex items-center gap-1.5 h-8 px-2.5 border border-border bg-background text-foreground text-xs font-medium rounded-lg hover:bg-muted/60 transition-colors cursor-pointer"
+                      >
+                        <RotateCcw size={12} /> Return
+                      </button>
+                    </div>
                   </div>
                 )
               })}
@@ -303,6 +325,12 @@ export function StockCountModal({
           label={changedLevels.length || changedExpected.length ? "Save changes" : "Save"}
         />
       </div>
+      {editingHolding && (
+        <EditHeldStockModal
+          holding={editingHolding}
+          onClose={() => setEditingHolding(null)}
+        />
+      )}
       {returningHolding && (
         <ReturnHeldStockModal
           holding={returningHolding}

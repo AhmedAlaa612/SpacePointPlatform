@@ -792,6 +792,7 @@ export interface StockHeld {
   variant_label: string | null
   qty: number
   due_back_on: string | null
+  assigned_at: string | null
   last_from_warehouse_id: string | null
   last_from_warehouse_name: string | null
 }

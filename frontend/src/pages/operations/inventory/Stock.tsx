@@ -23,6 +23,7 @@ import { PdfViewer } from "@/components/documents/PdfViewer"
 import { ExpectedLevelsImportModal } from "@/pages/operations/inventory/ExpectedLevelsImportModal"
 import { ItemCabinsModal } from "@/pages/operations/inventory/ItemCabinsModal"
 import { MoveStockModal } from "@/pages/operations/inventory/MoveStockModal"
+import { EditHeldStockModal } from "@/pages/operations/inventory/EditHeldStockModal"
 import { ReturnHeldStockModal } from "@/pages/operations/inventory/ReturnHeldStockModal"
 import { StockCountModal } from "@/pages/operations/inventory/StockCountModal"
 import { StockDamageModal } from "@/pages/operations/inventory/StockDamageModal"
@@ -52,6 +53,7 @@ export default function Stock() {
   const [view, setView] = useState<"shelves" | "people">("shelves")
   const [peopleSearch, setPeopleSearch] = useState("")
   const [peopleOverdueOnly, setPeopleOverdueOnly] = useState(false)
+  const [editingHolding, setEditingHolding] = useState<StockHeld | null>(null)
   const [returningHolding, setReturningHolding] = useState<StockHeld | null>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
@@ -458,8 +460,15 @@ export default function Stock() {
                   <div className="divide-y divide-border">
                     {group.items.map((h) => {
                       const isOverdue = !!h.due_back_on && h.due_back_on < new Date().toISOString().slice(0, 10)
+                      const assignedLabel = h.assigned_at
+                        ? new Date(h.assigned_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })
+                        : null
                       return (
-                        <div key={`${h.user_id}-${h.item_id}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                        <div
+                          key={`${h.user_id}-${h.item_id}`}
+                          onClick={() => setEditingHolding(h)}
+                          className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm hover:bg-muted/30 transition-colors cursor-pointer"
+                        >
                           <div className="min-w-0">
                             <p className="font-medium text-foreground truncate">
                               {h.item_name}
@@ -472,6 +481,7 @@ export default function Stock() {
                             <p className="text-xs text-muted-foreground mt-0.5">
                               <span className="font-semibold text-foreground tabular-nums">{h.qty}</span> unit{h.qty === 1 ? "" : "s"}
                               {h.last_from_warehouse_name ? ` · from ${h.last_from_warehouse_name}` : ""}
+                              {assignedLabel ? ` · assigned ${assignedLabel}` : ""}
                               {h.due_back_on && (
                                 <span className={isOverdue ? " text-rose-700 dark:text-rose-400 font-semibold" : ""}>
                                   {" "}· due {h.due_back_on}{isOverdue ? " (overdue)" : ""}
@@ -479,13 +489,28 @@ export default function Stock() {
                               )}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => setReturningHolding(h)}
-                            className="inline-flex items-center gap-1.5 h-8 px-3 border border-border bg-background text-foreground text-xs font-medium rounded-[10px] hover:bg-muted/60 transition-colors shrink-0 cursor-pointer"
-                          >
-                            <RotateCcw size={12} /> Return
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setEditingHolding(h)
+                              }}
+                              className="inline-flex items-center gap-1.5 h-8 px-2.5 border border-border bg-background text-foreground text-xs font-medium rounded-[10px] hover:bg-muted/60 transition-colors cursor-pointer"
+                            >
+                              <Pencil size={12} /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setReturningHolding(h)
+                              }}
+                              className="inline-flex items-center gap-1.5 h-8 px-3 border border-border bg-background text-foreground text-xs font-medium rounded-[10px] hover:bg-muted/60 transition-colors cursor-pointer"
+                            >
+                              <RotateCcw size={12} /> Return
+                            </button>
+                          </div>
                         </div>
                       )
                     })}
@@ -744,6 +769,12 @@ export default function Stock() {
       )}
       {importExpectedOpen && (
         <ExpectedLevelsImportModal onClose={() => setImportExpectedOpen(false)} />
+      )}
+      {editingHolding && (
+        <EditHeldStockModal
+          holding={editingHolding}
+          onClose={() => setEditingHolding(null)}
+        />
       )}
       {returningHolding && (
         <ReturnHeldStockModal

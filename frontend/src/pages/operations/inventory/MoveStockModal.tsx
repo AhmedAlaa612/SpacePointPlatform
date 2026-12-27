@@ -1,7 +1,8 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Plus, Trash2 } from "lucide-react"
+import { Check, ChevronDown, Plus, Search, Trash2, X } from "lucide-react"
 import { getHoldersApi, getItemsApi, getWarehousesApi, moveStockApi } from "@/api/inventory"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Field, Modal, ModalActions } from "@/pages/admin/components/common"
 
 type Mode = "transfer" | "receive"
@@ -42,6 +43,26 @@ export function MoveStockModal({ onClose }: { onClose: () => void }) {
     queryFn: getHoldersApi,
     enabled: mode === "transfer" && transferTarget === "person",
   })
+
+  const holderOptions = useMemo(
+    () =>
+      holders.map((h) => ({
+        id: h.id,
+        label: h.full_name,
+        sublabel: h.roles.length > 0 ? h.roles.join(" · ") : undefined,
+      })),
+    [holders],
+  )
+
+  const itemOptions = useMemo(
+    () =>
+      items.map((it) => ({
+        id: it.id,
+        label: it.name,
+        sublabel: [it.category, it.subcategory].filter(Boolean).join(" · ") || undefined,
+      })),
+    [items],
+  )
 
   const validLines = lines.filter((l) => l.itemId && l.qty > 0)
   const destinationsChosen = mode === "transfer"
@@ -161,15 +182,14 @@ export function MoveStockModal({ onClose }: { onClose: () => void }) {
                 </Field>
               ) : (
                 <Field label="To person">
-                  <select
-                    value={toUserId} onChange={(e) => setToUserId(e.target.value)}
-                    className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm"
-                  >
-                    <option value="">Choose a person…</option>
-                    {holders.map((h) => (
-                      <option key={h.id} value={h.id}>{h.full_name}</option>
-                    ))}
-                  </select>
+                  <SearchableSelect
+                    options={holderOptions}
+                    value={toUserId}
+                    onChange={setToUserId}
+                    placeholder="Choose a person…"
+                    searchPlaceholder="Search by name or role…"
+                    emptyText="No matching people"
+                  />
                 </Field>
               )}
             </div>
@@ -203,14 +223,16 @@ export function MoveStockModal({ onClose }: { onClose: () => void }) {
           <label className="text-xs text-muted-foreground font-medium uppercase tracking-wider">Item & Quantity</label>
           {lines.map((line, i) => (
             <div key={line.id} className="flex items-center gap-2">
-              <select
-                value={line.itemId}
-                onChange={(e) => setLines((ls) => ls.map((l) => l.id === line.id ? { ...l, itemId: e.target.value } : l))}
-                className="flex-1 shrink min-w-0 h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm"
-              >
-                <option value="">Choose an item…</option>
-                {items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
-              </select>
+              <div className="flex-1 shrink min-w-0">
+                <SearchableSelect
+                  options={itemOptions}
+                  value={line.itemId}
+                  onChange={(itemId) => setLines((ls) => ls.map((l) => l.id === line.id ? { ...l, itemId } : l))}
+                  placeholder="Choose an item…"
+                  searchPlaceholder="Search by item or category…"
+                  emptyText="No matching items"
+                />
+              </div>
               <input
                 type="number" min={1} value={line.qty}
                 onChange={(e) => setLines((ls) => ls.map((l) => l.id === line.id ? { ...l, qty: Math.max(1, Number(e.target.value) || 1) } : l))}
@@ -255,5 +277,118 @@ export function MoveStockModal({ onClose }: { onClose: () => void }) {
         />
       </div>
     </Modal>
+  )
+}
+
+function SearchableSelect({
+  options,
+  value,
+  onChange,
+  placeholder,
+  searchPlaceholder,
+  emptyText,
+}: {
+  options: { id: string; label: string; sublabel?: string }[]
+  value: string
+  onChange: (id: string) => void
+  placeholder: string
+  searchPlaceholder: string
+  emptyText: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+
+  const selected = useMemo(() => options.find((o) => o.id === value) ?? null, [options, value])
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return options
+    return options.filter(
+      (o) =>
+        o.label.toLowerCase().includes(q) ||
+        (o.sublabel && o.sublabel.toLowerCase().includes(q)),
+    )
+  }, [options, query])
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) setQuery("")
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm flex items-center justify-between gap-2 text-left hover:bg-muted/30 transition-colors cursor-pointer"
+        >
+          <span className={`truncate ${selected ? "text-foreground" : "text-muted-foreground"}`}>
+            {selected ? selected.label : placeholder}
+          </span>
+          <span className="flex items-center gap-1 shrink-0 text-muted-foreground">
+            {selected && (
+              <span
+                role="button"
+                tabIndex={-1}
+                aria-label="Clear selection"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onChange("")
+                }}
+                className="p-0.5 rounded hover:bg-muted hover:text-foreground"
+              >
+                <X size={13} />
+              </span>
+            )}
+            <ChevronDown size={14} />
+          </span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="z-[60] w-[var(--radix-popover-trigger-width)] min-w-64 p-1.5">
+        <div className="relative mb-1.5">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={searchPlaceholder}
+            className="w-full h-8 pl-8 pr-2.5 border border-border bg-background text-foreground rounded-lg text-xs focus:outline-none focus:border-primary"
+          />
+        </div>
+        <div className="max-h-56 overflow-y-auto flex flex-col gap-0.5">
+          {filtered.length === 0 ? (
+            <p className="py-4 text-center text-xs text-muted-foreground">{emptyText}</p>
+          ) : (
+            filtered.map((o) => {
+              const isSelected = o.id === value
+              return (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => {
+                    onChange(o.id)
+                    setOpen(false)
+                    setQuery("")
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left text-sm transition-colors cursor-pointer ${
+                    isSelected ? "bg-primary/10 text-primary font-medium" : "text-foreground hover:bg-muted/60"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate leading-tight">{o.label}</p>
+                    {o.sublabel && (
+                      <p className="text-[11px] text-muted-foreground truncate capitalize">
+                        {o.sublabel}
+                      </p>
+                    )}
+                  </div>
+                  {isSelected && <Check size={14} className="shrink-0 text-primary" />}
+                </button>
+              )
+            })
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }
