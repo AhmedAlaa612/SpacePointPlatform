@@ -61,6 +61,7 @@ import type {
   ProcurementSummary,
   StockDamageActionResult,
   StockDamageActionType,
+  StockHeld,
   StockLevel,
   Vendor,
   VendorCategoryDef,
@@ -406,6 +407,17 @@ export const getHoldersApi = () =>
 export const getStockApi = (params: { location_id?: string; warehouse_id?: string; item_id?: string } = {}) =>
   api.get<StockLevel[]>("/inventory/stock", { params }).then((r) => r.data)
 
+export const getHeldStockApi = (params: { item_id?: string; user_id?: string } = {}) =>
+  api.get<StockHeld[]>("/inventory/stock/held", { params }).then((r) => r.data)
+
+export const returnHeldStockApi = (body: {
+  item_id: string
+  from_user_id: string
+  to_warehouse_id: string
+  qty: number
+  note?: string | null
+}) => api.post<Movement>("/inventory/merch/return", body).then((r) => r.data)
+
 export const moveStockApi = (body: {
   item_id: string
   qty: number
@@ -415,6 +427,7 @@ export const moveStockApi = (body: {
   to_warehouse_id?: string
   to_user_id?: string
   to_kit_id?: string
+  due_back_on?: string | null
   note?: string | null
 }) => api.post<Movement>("/inventory/stock/move", body).then((r) => r.data)
 

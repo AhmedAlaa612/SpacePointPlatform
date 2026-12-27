@@ -24,6 +24,7 @@ class ReturnMerchIn(BaseModel):
     from_user_id: uuid.UUID
     to_warehouse_id: uuid.UUID
     qty: int = Field(default=1, ge=1)
+    note: str | None = None
 
 
 class HeldItemOut(BaseModel):
@@ -33,3 +34,17 @@ class HeldItemOut(BaseModel):
     variant_label: str | None = None
     qty: int
     due_back_on: date | None = None
+
+
+class StockHeldOut(BaseModel):
+    user_id: uuid.UUID
+    user_name: str
+    item_id: uuid.UUID
+    item_name: str
+    category: str | None = None
+    variant_group: str | None = None
+    variant_label: str | None = None
+    qty: int
+    due_back_on: date | None = None
+    last_from_warehouse_id: uuid.UUID | None = None
+    last_from_warehouse_name: str | None = None

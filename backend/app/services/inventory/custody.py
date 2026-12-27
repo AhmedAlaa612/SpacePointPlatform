@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.inventory.item import Item
 from app.models.inventory.movement import Movement
+from app.models.inventory.warehouse import Warehouse
+from app.models.user import User
 from app.services.inventory.movements import move
 
 
@@ -98,6 +100,84 @@ async def held_by_user(db: AsyncSession, user_id: uuid.UUID) -> list[dict]:
             entry["qty"] -= movement.qty or 0
 
     return [e for e in net.values() if e["qty"] > 0]
+
+
+async def all_held_items(
+    db: AsyncSession,
+    *,
+    item_id: uuid.UUID | None = None,
+    user_id: uuid.UUID | None = None,
+) -> list[dict]:
+    """All bulk items currently held by people, derived from the ledger.
+
+    Optional `item_id` or `user_id` narrows the query for per-item breakdowns
+    or per-person lookups. Also attaches `last_from_warehouse_id` /
+    `last_from_warehouse_name` from the most recent issue movement so returns
+    can default to the warehouse the stock came from.
+    """
+    out_stmt = (
+        select(Movement, Item, User)
+        .join(Item, Item.id == Movement.item_id)
+        .join(User, User.id == Movement.to_user_id)
+        .where(Movement.to_user_id.isnot(None), Movement.item_id.isnot(None))
+        .order_by(Movement.created_at.asc())
+    )
+    back_stmt = select(Movement).where(
+        Movement.from_user_id.isnot(None), Movement.item_id.isnot(None)
+    )
+    if item_id is not None:
+        out_stmt = out_stmt.where(Movement.item_id == item_id)
+        back_stmt = back_stmt.where(Movement.item_id == item_id)
+    if user_id is not None:
+        out_stmt = out_stmt.where(Movement.to_user_id == user_id)
+        back_stmt = back_stmt.where(Movement.from_user_id == user_id)
+
+    out_rows = (await db.execute(out_stmt)).all()
+    back_rows = (await db.execute(back_stmt)).scalars().all()
+
+    net: dict[tuple[uuid.UUID, uuid.UUID], dict] = {}
+    for movement, item, user in out_rows:
+        key = (user.id, item.id)
+        entry = net.setdefault(key, {
+            "user_id": user.id,
+            "user_name": user.full_name,
+            "item_id": item.id,
+            "item_name": item.name,
+            "category": item.category,
+            "variant_group": item.variant_group,
+            "variant_label": item.variant_label,
+            "qty": 0,
+            "due_back_on": None,
+            "last_from_warehouse_id": None,
+        })
+        entry["qty"] += movement.qty or 0
+        if movement.due_back_on and (
+            entry["due_back_on"] is None or movement.due_back_on < entry["due_back_on"]
+        ):
+            entry["due_back_on"] = movement.due_back_on
+        if movement.from_warehouse_id is not None:
+            entry["last_from_warehouse_id"] = movement.from_warehouse_id
+
+    for movement in back_rows:
+        key = (movement.from_user_id, movement.item_id)
+        entry = net.get(key)
+        if entry:
+            entry["qty"] -= movement.qty or 0
+
+    active = [e for e in net.values() if e["qty"] > 0]
+    wh_ids = {e["last_from_warehouse_id"] for e in active if e["last_from_warehouse_id"]}
+    wh_names = (
+        dict((await db.execute(select(Warehouse.id, Warehouse.name).where(Warehouse.id.in_(wh_ids)))).all())
+        if wh_ids
+        else {}
+    )
+    for e in active:
+        e["last_from_warehouse_name"] = (
+            wh_names.get(e["last_from_warehouse_id"]) if e["last_from_warehouse_id"] else None
+        )
+
+    active.sort(key=lambda e: ((e["user_name"] or "").lower(), (e["item_name"] or "").lower()))
+    return active
 
 
 async def return_merch(

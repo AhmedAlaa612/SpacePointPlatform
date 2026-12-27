@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import type { StockLevel, Warehouse } from "@/types/inventory"
+import { RotateCcw, Users } from "lucide-react"
+import type { StockHeld, StockLevel, Warehouse } from "@/types/inventory"
 import {
   adjustStockBulkApi,
+  getHeldStockApi,
   getItemsApi,
   getStockApi,
   getWarehousesApi,
@@ -10,6 +12,7 @@ import {
 } from "@/api/inventory"
 import { useAuth } from "@/context/AuthContext"
 import { Field, Modal, ModalActions } from "@/pages/admin/components/common"
+import { ReturnHeldStockModal } from "@/pages/operations/inventory/ReturnHeldStockModal"
 
 /** One item, active warehouse(s), one save.
  *
@@ -39,6 +42,7 @@ export function StockCountModal({
   const [expectedValues, setExpectedValues] = useState<Record<string, string>>({})
   const [reason, setReason] = useState("")
   const [error, setError] = useState("")
+  const [returningHolding, setReturningHolding] = useState<StockHeld | null>(null)
 
   const { data: items } = useQuery({
     queryKey: ["inv-items"],
@@ -52,6 +56,11 @@ export function StockCountModal({
   const { data: stock } = useQuery<StockLevel[]>({
     queryKey: ["inv-stock", "item", itemId],
     queryFn: () => getStockApi({ item_id: itemId }),
+    enabled: !!itemId,
+  })
+  const { data: heldByPeople = [] } = useQuery<StockHeld[]>({
+    queryKey: ["inv-stock-held", "item", itemId],
+    queryFn: () => getHeldStockApi({ item_id: itemId }),
     enabled: !!itemId,
   })
 
@@ -226,6 +235,45 @@ export function StockCountModal({
           </div>
         )}
 
+        {itemId && heldByPeople.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              <Users size={13} /> Held by people ({heldByPeople.reduce((s, h) => s + h.qty, 0)})
+            </p>
+            <div className="rounded-[10px] border border-border divide-y divide-border max-h-48 overflow-y-auto">
+              {heldByPeople.map((h) => {
+                const isOverdue = !!h.due_back_on && h.due_back_on < new Date().toISOString().slice(0, 10)
+                return (
+                  <div
+                    key={`${h.user_id}-${h.item_id}`}
+                    className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-foreground truncate">{h.user_name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {h.qty} unit{h.qty === 1 ? "" : "s"}
+                        {h.last_from_warehouse_name ? ` · from ${h.last_from_warehouse_name}` : ""}
+                        {h.due_back_on && (
+                          <span className={isOverdue ? " text-rose-700 dark:text-rose-400 font-semibold" : ""}>
+                            {" "}· due {h.due_back_on}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReturningHolding(h)}
+                      className="inline-flex items-center gap-1.5 h-8 px-2.5 border border-border bg-background text-foreground text-xs font-medium rounded-lg hover:bg-muted/60 transition-colors shrink-0 cursor-pointer"
+                    >
+                      <RotateCcw size={12} /> Return
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
         <Field label="Reason (for everything changed above)">
           <input
             value={reason} onChange={(e) => setReason(e.target.value)}
@@ -255,6 +303,12 @@ export function StockCountModal({
           label={changedLevels.length || changedExpected.length ? "Save changes" : "Save"}
         />
       </div>
+      {returningHolding && (
+        <ReturnHeldStockModal
+          holding={returningHolding}
+          onClose={() => setReturningHolding(null)}
+        />
+      )}
     </Modal>
   )
 }

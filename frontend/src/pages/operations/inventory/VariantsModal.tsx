@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { FileText, Trash2 } from "lucide-react"
-import type { Item, StockLevel } from "@/types/inventory"
-import { deleteItemApi, getItemsApi, getStockApi } from "@/api/inventory"
+import type { Item, StockHeld, StockLevel } from "@/types/inventory"
+import { deleteItemApi, getHeldStockApi, getItemsApi, getStockApi } from "@/api/inventory"
 import { ConfirmDialog, Modal } from "@/pages/admin/components/common"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { PdfViewer } from "@/components/documents/PdfViewer"
@@ -43,6 +43,13 @@ export function VariantsModal({
 
   const { data: items = [] } = useQuery({ queryKey: ["inv-items"], queryFn: () => getItemsApi() })
   const { data: stock = [] } = useQuery<StockLevel[]>({ queryKey: ["inv-stock", "all"], queryFn: () => getStockApi() })
+  const { data: held = [] } = useQuery<StockHeld[]>({ queryKey: ["inv-stock-held", "all"], queryFn: () => getHeldStockApi() })
+
+  const heldQtyByItem = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const h of held) map.set(h.item_id, (map.get(h.item_id) ?? 0) + h.qty)
+    return map
+  }, [held])
 
   const variants = useMemo(() => items
     .filter((i) => i.variant_group === groupName)
@@ -69,6 +76,7 @@ export function VariantsModal({
       <div className="flex flex-col gap-2">
         {variants.map((v) => {
           const { total, breakdown } = breakdownFor(v.id)
+          const heldQty = heldQtyByItem.get(v.id) ?? 0
           return (
             <div
               key={v.id}
@@ -80,6 +88,11 @@ export function VariantsModal({
                   {breakdown.length > 0
                     ? breakdown.map((b) => `${b.name} ${b.qty}`).join(" · ")
                     : "Not stocked here"}
+                  {heldQty > 0 && (
+                    <span className="text-amber-700 dark:text-amber-400 font-medium">
+                      {" "}· {heldQty} with people
+                    </span>
+                  )}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">

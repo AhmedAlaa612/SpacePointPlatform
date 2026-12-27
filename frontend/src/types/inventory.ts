@@ -782,6 +782,20 @@ export interface MyHeldItem {
   default_warehouse_name: string | null
 }
 
+export interface StockHeld {
+  user_id: string
+  user_name: string
+  item_id: string
+  item_name: string
+  category: string | null
+  variant_group: string | null
+  variant_label: string | null
+  qty: number
+  due_back_on: string | null
+  last_from_warehouse_id: string | null
+  last_from_warehouse_name: string | null
+}
+
 // ── M3: Clients Hub, Commercial PDFs & Logistics ──────────────────────────────
 
 export interface ClientOrderBrief {

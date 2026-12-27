@@ -18,9 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import require_inventory_manage, require_session_delivery, require_storekeeper
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.inventory.custody import HeldItemOut, IssueMerchIn, ReturnMerchIn
+from app.schemas.inventory.custody import HeldItemOut, IssueMerchIn, ReturnMerchIn, StockHeldOut
 from app.schemas.inventory.kits import MovementOut
-from app.services.inventory import held_by_user, issue_merch, return_merch
+from app.services.inventory import all_held_items, held_by_user, issue_merch, return_merch
 
 router = APIRouter(prefix="/inventory", tags=["inventory-custody"])
 
@@ -55,7 +55,7 @@ async def give_merch(
 async def take_merch_back(
     body: ReturnMerchIn,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_inventory_manage),
+    current_user: User = Depends(require_storekeeper),
 ):
     movement = await return_merch(
         db,
@@ -64,10 +64,23 @@ async def take_merch_back(
         from_user_id=body.from_user_id,
         to_warehouse_id=body.to_warehouse_id,
         qty=body.qty,
+        note=body.note,
     )
     await db.commit()
     await db.refresh(movement)
     return movement
+
+
+@router.get("/stock/held", response_model=list[StockHeldOut])
+async def list_held_stock(
+    item_id: uuid.UUID | None = None,
+    user_id: uuid.UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_storekeeper),
+):
+    """All bulk stock currently held by people, optionally filtered by item or user."""
+    rows = await all_held_items(db, item_id=item_id, user_id=user_id)
+    return [StockHeldOut(**r) for r in rows]
 
 
 @router.get("/merch/held/{user_id}", response_model=list[HeldItemOut])

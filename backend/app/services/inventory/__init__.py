@@ -29,6 +29,7 @@ from app.services.inventory.cohort_kits import (
 )
 from app.services.inventory.completeness import is_complete, kit_shortages, shortages_for_kits
 from app.services.inventory.custody import (
+    all_held_items,
     held_by_user,
     issue_merch,
     return_merch,
@@ -137,6 +138,7 @@ __all__ = [
     "issue_merch",
     "return_merch",
     "held_by_user",
+    "all_held_items",
     # equipment pickup (I2-7)
     "pickup_warehouse",
     "search_equipment",

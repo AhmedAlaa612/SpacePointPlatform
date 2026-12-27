@@ -1,10 +1,11 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Plus, Trash2 } from "lucide-react"
-import { getItemsApi, getWarehousesApi, moveStockApi } from "@/api/inventory"
+import { getHoldersApi, getItemsApi, getWarehousesApi, moveStockApi } from "@/api/inventory"
 import { Field, Modal, ModalActions } from "@/pages/admin/components/common"
 
 type Mode = "transfer" | "receive"
+type TransferTarget = "warehouse" | "person"
 
 interface Line {
   id: string
@@ -25,79 +26,163 @@ function newLine(): Line {
 export function MoveStockModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
   const [mode, setMode] = useState<Mode>("transfer")
+  const [transferTarget, setTransferTarget] = useState<TransferTarget>("warehouse")
   const [fromWarehouseId, setFromWarehouseId] = useState("")
   const [toWarehouseId, setToWarehouseId] = useState("")
+  const [toUserId, setToUserId] = useState("")
+  const [dueBack, setDueBack] = useState("")
   const [lines, setLines] = useState<Line[]>([newLine()])
   const [note, setNote] = useState("")
   const [error, setError] = useState("")
 
   const { data: items = [] } = useQuery({ queryKey: ["inv-items"], queryFn: () => getItemsApi() })
   const { data: warehouses = [] } = useQuery({ queryKey: ["inv-warehouses-all"], queryFn: () => getWarehousesApi() })
+  const { data: holders = [] } = useQuery({
+    queryKey: ["inv-holders"],
+    queryFn: getHoldersApi,
+    enabled: mode === "transfer" && transferTarget === "person",
+  })
 
   const validLines = lines.filter((l) => l.itemId && l.qty > 0)
   const destinationsChosen = mode === "transfer"
-    ? !!fromWarehouseId && !!toWarehouseId && fromWarehouseId !== toWarehouseId
+    ? transferTarget === "warehouse"
+      ? !!fromWarehouseId && !!toWarehouseId && fromWarehouseId !== toWarehouseId
+      : !!fromWarehouseId && !!toUserId
     : !!toWarehouseId
 
   const mutation = useMutation({
     mutationFn: async () => {
       for (const line of validLines) {
-        await moveStockApi({
-          item_id: line.itemId,
-          qty: line.qty,
-          reason: mode,
-          ...(mode === "transfer" ? { from_warehouse_id: fromWarehouseId } : {}),
-          to_warehouse_id: toWarehouseId,
-          note: note.trim() || null,
-        })
+        if (mode === "receive") {
+          await moveStockApi({
+            item_id: line.itemId,
+            qty: line.qty,
+            reason: "receive",
+            to_warehouse_id: toWarehouseId,
+            note: note.trim() || null,
+          })
+        } else if (transferTarget === "warehouse") {
+          await moveStockApi({
+            item_id: line.itemId,
+            qty: line.qty,
+            reason: "transfer",
+            from_warehouse_id: fromWarehouseId,
+            to_warehouse_id: toWarehouseId,
+            note: note.trim() || null,
+          })
+        } else {
+          await moveStockApi({
+            item_id: line.itemId,
+            qty: line.qty,
+            reason: "issue",
+            from_warehouse_id: fromWarehouseId,
+            to_user_id: toUserId,
+            ...(dueBack ? { due_back_on: dueBack } : {}),
+            note: note.trim() || null,
+          })
+        }
       }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["inv-stock"] })
+      queryClient.invalidateQueries({ queryKey: ["inv-stock-held"] })
+      queryClient.invalidateQueries({ queryKey: ["inv-overdue"] })
+      queryClient.invalidateQueries({ queryKey: ["inv-movements"] })
       onClose()
     },
     onError: (e: any) => setError(e?.response?.data?.detail ?? "Could not move that"),
   })
 
+  const confirmLabel =
+    mode === "receive"
+      ? "Receive it"
+      : transferTarget === "person"
+        ? "Assign it"
+        : "Transfer it"
+
   return (
     <Modal title={mode === "transfer" ? "Transfer stock" : "Receive a delivery"} onClose={onClose} maxWidth="sm:max-w-2xl max-w-2xl">
       <div className="flex flex-col gap-4">
-        <div className="flex gap-1.5 p-1 bg-muted rounded-xl w-fit">
-          {(["transfer", "receive"] as Mode[]).map((m) => (
-            <button
-              key={m} type="button"
-              onClick={() => { setMode(m); setError("") }}
-              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors ${
-                mode === m ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {m === "transfer" ? "Transfer between warehouses" : "Receive a delivery"}
-            </button>
-          ))}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex gap-1.5 p-1 bg-muted rounded-xl w-fit">
+            {(["transfer", "receive"] as Mode[]).map((m) => (
+              <button
+                key={m} type="button"
+                onClick={() => { setMode(m); setError("") }}
+                className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors ${
+                  mode === m ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {m === "transfer" ? "Transfer stock" : "Receive a delivery"}
+              </button>
+            ))}
+          </div>
+
+          {mode === "transfer" && (
+            <div className="flex gap-1 p-1 bg-muted rounded-xl w-fit">
+              {(["warehouse", "person"] as TransferTarget[]).map((t) => (
+                <button
+                  key={t} type="button"
+                  onClick={() => { setTransferTarget(t); setError("") }}
+                  className={`h-7 px-2.5 rounded-lg text-xs font-medium transition-colors ${
+                    transferTarget === t ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {t === "warehouse" ? "To warehouse" : "To person"}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {mode === "transfer" ? (
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="From">
-              <select
-                value={fromWarehouseId} onChange={(e) => setFromWarehouseId(e.target.value)}
-                className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm"
-              >
-                <option value="">Choose…</option>
-                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.location_name ? `${w.location_name} · ${w.name}` : w.name}</option>)}
-              </select>
-            </Field>
-            <Field label="To">
-              <select
-                value={toWarehouseId} onChange={(e) => setToWarehouseId(e.target.value)}
-                className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm"
-              >
-                <option value="">Choose…</option>
-                {warehouses.filter((w) => w.id !== fromWarehouseId).map((w) => (
-                  <option key={w.id} value={w.id}>{w.location_name ? `${w.location_name} · ${w.name}` : w.name}</option>
-                ))}
-              </select>
-            </Field>
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="From">
+                <select
+                  value={fromWarehouseId} onChange={(e) => setFromWarehouseId(e.target.value)}
+                  className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm"
+                >
+                  <option value="">Choose…</option>
+                  {warehouses.map((w) => <option key={w.id} value={w.id}>{w.location_name ? `${w.location_name} · ${w.name}` : w.name}</option>)}
+                </select>
+              </Field>
+              {transferTarget === "warehouse" ? (
+                <Field label="To warehouse">
+                  <select
+                    value={toWarehouseId} onChange={(e) => setToWarehouseId(e.target.value)}
+                    className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm"
+                  >
+                    <option value="">Choose…</option>
+                    {warehouses.filter((w) => w.id !== fromWarehouseId).map((w) => (
+                      <option key={w.id} value={w.id}>{w.location_name ? `${w.location_name} · ${w.name}` : w.name}</option>
+                    ))}
+                  </select>
+                </Field>
+              ) : (
+                <Field label="To person">
+                  <select
+                    value={toUserId} onChange={(e) => setToUserId(e.target.value)}
+                    className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm"
+                  >
+                    <option value="">Choose a person…</option>
+                    {holders.map((h) => (
+                      <option key={h.id} value={h.id}>{h.full_name}</option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+            </div>
+            {transferTarget === "person" && (
+              <Field label="Due back (optional)">
+                <input
+                  type="date"
+                  value={dueBack}
+                  onChange={(e) => setDueBack(e.target.value)}
+                  className="w-full sm:w-56 h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm"
+                />
+              </Field>
+            )}
           </div>
         ) : (
           <Field label="Arriving at">
@@ -154,7 +239,7 @@ export function MoveStockModal({ onClose }: { onClose: () => void }) {
         <Field label="Note (optional)">
           <input
             value={note} onChange={(e) => setNote(e.target.value)}
-            placeholder={mode === "transfer" ? "Why it's moving" : "Supplier, PO number…"}
+            placeholder={mode === "receive" ? "Supplier, PO number…" : transferTarget === "person" ? "Why it's being assigned" : "Why it's moving"}
             className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm"
           />
         </Field>
@@ -166,7 +251,7 @@ export function MoveStockModal({ onClose }: { onClose: () => void }) {
           onConfirm={() => { setError(""); mutation.mutate() }}
           loading={mutation.isPending}
           disabled={validLines.length === 0 || !destinationsChosen}
-          label={mode === "transfer" ? "Transfer it" : "Receive it"}
+          label={confirmLabel}
         />
       </div>
     </Modal>
