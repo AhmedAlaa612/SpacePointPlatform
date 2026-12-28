@@ -3,23 +3,28 @@ table is shared across all 8 roles.
 """
 
 import base64
+import csv
+import io
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import String, and_, cast, exists, func, or_, select
+from fastapi.responses import StreamingResponse
+from sqlalchemy import Date, String, and_, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.dependencies import require_admin
 from app.db.session import get_db
+from app.models.affiliation import Affiliation
 from app.models.application import Application
 from app.models.certificate import Certificate
 from app.models.document import Document
 from app.models.enums import CertificateType, UserRole
 from app.models.id_card import IdCard
+from app.models.internship import InternProfile
 from app.models.lms.author_profile import LmsAuthorProfile
 from app.models.inventory.city import City
 from app.models.instructors.applicant_profile import ApplicantProfile
@@ -36,6 +41,7 @@ from app.schemas.documents import DossierItem, UserDossierOut
 from app.schemas.instructors.instructor import IdCardOut
 from app.schemas.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse, build_page, clamp_pagination
 from app.schemas.user import UserCreate, UserOut, UserUpdate
+from app.services.affiliations import affiliation_search_filter, load_affiliations_map
 from app.services.documents.card_id import format_card_id
 from app.services import storage, user as user_service
 from app.services.countries import COUNTRY_NAMES
@@ -53,22 +59,32 @@ _CERT_LABEL = {
 
 async def _attach_org_and_author(db: AsyncSession, user: User, row: UserOut) -> UserOut:
     row.card_id = format_card_id(user.card_number, user.roles) if user.card_number is not None else None
+    if user.affiliation_id:
+        aff = await db.get(Affiliation, user.affiliation_id)
+        if aff:
+            row.affiliation_id = aff.id
+            row.affiliation_name = aff.name
+    if "intern" in user.role_values or "leader" in user.role_values:
+        ip = await db.get(InternProfile, user.id)
+        if ip:
+            row.intern_onboarded_at = ip.letter_date or (ip.created_at.date() if ip.created_at else None)
+            row.intern_ref_number = ip.ref_number
     if "lms_author" in user.role_values:
         ap = await db.get(LmsAuthorProfile, user.id)
         if ap:
             row.author_can_publish = ap.can_publish
             row.author_scope_all = ap.scope_all
-    org = None
-    if user.organization_id:
-        org = await db.get(Organization, user.organization_id)
-    if org is None:
-        org = (
-            await db.execute(select(Organization).where(Organization.owner_user_id == user.id))
-        ).scalars().first()
-    if org is None and user.contact_id:
-        contact = await db.get(Contact, user.contact_id)
-        if contact and contact.organization_id:
-            org = await db.get(Organization, contact.organization_id)
+    is_partner_member = "organization" in user.role_values or bool(getattr(user, "org_roles", None))
+    org = (
+        await db.execute(select(Organization).where(Organization.owner_user_id == user.id))
+    ).scalars().first()
+    if org is None and is_partner_member:
+        if user.organization_id:
+            org = await db.get(Organization, user.organization_id)
+        if org is None and user.contact_id:
+            contact = await db.get(Contact, user.contact_id)
+            if contact and contact.organization_id:
+                org = await db.get(Organization, contact.organization_id)
     if org is not None:
         row.organization_id = org.id
         row.organization_name = org.name_latin
@@ -134,19 +150,38 @@ async def _hydrate_users(db: AsyncSession, users: list[User]) -> list[UserOut]:
             )
         ).scalars().all()
     }
+    affiliation_ids = {u.affiliation_id for u in users if u.affiliation_id}
+    affiliations = await load_affiliations_map(db, affiliation_ids)
+    intern_profiles = {
+        ip.user_id: ip
+        for ip in (
+            await db.execute(
+                select(InternProfile).where(InternProfile.user_id.in_(user_ids))
+            )
+        ).scalars().all()
+    }
 
     out: list[UserOut] = []
     for user in users:
         contact = contacts.get(user.contact_id) if user.contact_id else None
-        org = (
-            (orgs.get(user.organization_id) if user.organization_id else None)
-            or orgs_by_owner.get(user.id)
-            or (orgs.get(contact.organization_id) if contact and contact.organization_id else None)
-        )
+        is_partner_member = "organization" in user.role_values or bool(getattr(user, "org_roles", None))
+        org = orgs_by_owner.get(user.id)
+        if org is None and is_partner_member:
+            org = (
+                (orgs.get(user.organization_id) if user.organization_id else None)
+                or (orgs.get(contact.organization_id) if contact and contact.organization_id else None)
+            )
+        aff = affiliations.get(user.affiliation_id) if user.affiliation_id else None
+        ip = intern_profiles.get(user.id)
         ap = author_profiles.get(user.id)
         row = UserOut.model_validate(user)
         row.grade = contact.grade if contact else None
-        row.school_name = org.name_latin if org else None
+        row.school_name = aff.name if aff else (org.name_latin if org else None)
+        row.affiliation_id = aff.id if aff else None
+        row.affiliation_name = aff.name if aff else None
+        if ip is not None:
+            row.intern_onboarded_at = ip.letter_date or (ip.created_at.date() if ip.created_at else None)
+            row.intern_ref_number = ip.ref_number
         row.card_id = format_card_id(user.card_number, user.roles) if user.card_number is not None else None
         row.author_can_publish = ap.can_publish if ap else None
         row.author_scope_all = ap.scope_all if ap else None
@@ -174,19 +209,20 @@ async def _hydrate_users(db: AsyncSession, users: list[User]) -> list[UserOut]:
     return out
 
 
-@router.get("/paged", response_model=PaginatedResponse[UserOut])
-async def read_users_paged(
-    view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),
-    role: str | None = Query(default=None),
-    q: str | None = Query(default=None),
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+def _build_filtered_user_queries(
+    *,
+    view: str,
+    role: str | None,
+    q: str | None,
+    affiliation_id: UUID | None,
+    affiliation: str | None,
+    onboarded_from: date | None,
+    onboarded_to: date | None,
 ):
-    """Server-paginated user directory — filters in SQL and only hydrates the visible page."""
-    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    """Build SQL count + list statements shared by /paged and /export.csv.
+    Returns `(count_stmt, list_stmt, empty_due_to_bad_role)`."""
     filters = []
+    join_intern = role == "intern" or onboarded_from is not None or onboarded_to is not None
 
     if view == "students":
         filters.append(User.roles.any(UserRole.student))
@@ -206,13 +242,51 @@ async def read_users_paged(
             role_enum = UserRole(role)
             filters.append(User.roles.any(role_enum))
         except ValueError:
-            return build_page([], total=0, page=safe_page, page_size=safe_size)
+            return None, None, True
+
+    if affiliation_id is not None:
+        filters.append(User.affiliation_id == affiliation_id)
+    elif affiliation and affiliation.strip():
+        aff_filt = affiliation_search_filter(affiliation)
+        if aff_filt is not None:
+            filters.append(
+                exists(
+                    select(1).where(
+                        Affiliation.id == User.affiliation_id,
+                        aff_filt,
+                    )
+                )
+            )
+
+    onboarded_filter_expr = func.coalesce(
+        InternProfile.letter_date,
+        cast(InternProfile.created_at, Date),
+    )
+    onboarded_sort_expr = func.coalesce(
+        InternProfile.letter_date,
+        cast(InternProfile.created_at, Date),
+        cast(User.created_at, Date),
+    )
+    if onboarded_from is not None:
+        filters.append(onboarded_filter_expr >= onboarded_from)
+    if onboarded_to is not None:
+        filters.append(onboarded_filter_expr <= onboarded_to)
 
     if q and q.strip():
         needle = f"%{q.strip()}%"
         q_clauses = [
             User.full_name.ilike(needle),
             User.email.ilike(needle),
+            exists(
+                select(1).where(
+                    Affiliation.id == User.affiliation_id,
+                    or_(
+                        Affiliation.name.ilike(needle),
+                        Affiliation.normalized_name.ilike(needle),
+                        cast(Affiliation.aliases, String).ilike(needle),
+                    ),
+                )
+            ),
             exists(
                 select(1).where(
                     or_(
@@ -242,16 +316,186 @@ async def read_users_paged(
             q_clauses.append(cast(User.card_number, String).ilike(f"%{raw_digits.lstrip('0') or '0'}%"))
         filters.append(or_(*q_clauses))
 
-    count_stmt = select(func.count(User.id))
-    list_stmt = select(User).order_by(User.created_at.desc(), User.full_name.asc())
+    if join_intern:
+        count_stmt = select(func.count(User.id)).outerjoin(InternProfile, InternProfile.user_id == User.id)
+        list_stmt = (
+            select(User)
+            .outerjoin(InternProfile, InternProfile.user_id == User.id)
+            .order_by(onboarded_sort_expr.desc(), User.full_name.asc())
+        )
+    else:
+        count_stmt = select(func.count(User.id))
+        list_stmt = select(User).order_by(User.created_at.desc(), User.full_name.asc())
+
     if filters:
         count_stmt = count_stmt.where(*filters)
         list_stmt = list_stmt.where(*filters)
+
+    return count_stmt, list_stmt, False
+
+
+@router.get("/paged", response_model=PaginatedResponse[UserOut])
+async def read_users_paged(
+    view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),
+    role: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    affiliation_id: UUID | None = Query(default=None),
+    affiliation: str | None = Query(default=None),
+    onboarded_from: date | None = Query(default=None),
+    onboarded_to: date | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Server-paginated user directory — filters in SQL and only hydrates the visible page."""
+    safe_page, safe_size, offset = clamp_pagination(page, page_size)
+    count_stmt, list_stmt, bad_role = _build_filtered_user_queries(
+        view=view,
+        role=role,
+        q=q,
+        affiliation_id=affiliation_id,
+        affiliation=affiliation,
+        onboarded_from=onboarded_from,
+        onboarded_to=onboarded_to,
+    )
+    if bad_role:
+        return build_page([], total=0, page=safe_page, page_size=safe_size)
 
     total = int((await db.execute(count_stmt)).scalar() or 0)
     rows = (await db.execute(list_stmt.offset(offset).limit(safe_size))).scalars().all()
     hydrated = await _hydrate_users(db, list(rows))
     return build_page(hydrated, total=total, page=safe_page, page_size=safe_size)
+
+
+def _csv_cell(val: object) -> str:
+    """Neutralize spreadsheet formula injection (leading =, +, -, @, tab, CR)."""
+    s = "" if val is None else str(val)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
+@router.get("/export.csv")
+async def export_users_csv(
+    view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),
+    role: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    affiliation_id: UUID | None = Query(default=None),
+    affiliation: str | None = Query(default=None),
+    onboarded_from: date | None = Query(default=None),
+    onboarded_to: date | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Export the currently filtered Users list as UTF-8 CSV (with BOM for Excel).
+    When role='intern', includes internship-specific confirmation columns."""
+    _, list_stmt, bad_role = _build_filtered_user_queries(
+        view=view,
+        role=role,
+        q=q,
+        affiliation_id=affiliation_id,
+        affiliation=affiliation,
+        onboarded_from=onboarded_from,
+        onboarded_to=onboarded_to,
+    )
+    users = [] if bad_role else list((await db.execute(list_stmt)).scalars().all())
+    user_ids = [u.id for u in users]
+    aff_map = await load_affiliations_map(db, {u.affiliation_id for u in users if u.affiliation_id})
+
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+
+    if role == "intern":
+        ip_map = (
+            {
+                ip.user_id: ip
+                for ip in (
+                    await db.execute(select(InternProfile).where(InternProfile.user_id.in_(user_ids)))
+                ).scalars().all()
+            }
+            if user_ids
+            else {}
+        )
+        writer.writerow([
+            "Full Name",
+            "Email",
+            "Phone",
+            "Affiliation",
+            "University ID",
+            "Ref Number",
+            "Department",
+            "Start Date",
+            "Duration (Weeks)",
+            "Hours/Week",
+            "Accepted / Letter Date",
+            "Letter Signed",
+            "Signed Date",
+            "Status",
+            "Invite Code Used",
+            "Card ID",
+        ])
+        for u in users:
+            aff = aff_map.get(u.affiliation_id) if u.affiliation_id else None
+            ip = ip_map.get(u.id)
+            accepted_date = (
+                ip.letter_date.isoformat()
+                if ip and ip.letter_date
+                else (ip.created_at.date().isoformat() if ip and ip.created_at else "")
+            )
+            writer.writerow([
+                _csv_cell(u.full_name),
+                _csv_cell(u.email),
+                _csv_cell(u.phone or ""),
+                _csv_cell(aff.name if aff else ""),
+                _csv_cell(ip.university_id_number if ip and ip.university_id_number else u.student_id or ""),
+                _csv_cell(ip.ref_number if ip and ip.ref_number else ""),
+                _csv_cell(ip.department if ip and ip.department else ""),
+                _csv_cell(ip.start_date.isoformat() if ip and ip.start_date else ""),
+                _csv_cell(ip.duration_weeks if ip and ip.duration_weeks is not None else ""),
+                _csv_cell(ip.hours_per_week if ip and ip.hours_per_week is not None else ""),
+                _csv_cell(accepted_date),
+                "Yes" if ip and ip.letter_signed_at else "No",
+                _csv_cell(ip.letter_signed_at.date().isoformat() if ip and ip.letter_signed_at else ""),
+                _csv_cell(u.status or ""),
+                _csv_cell(u.invitation_code_used or ""),
+                _csv_cell(format_card_id(u.card_number, u.roles) if u.card_number is not None else ""),
+            ])
+        filename = "interns_export.csv"
+    else:
+        writer.writerow([
+            "Full Name",
+            "Email",
+            "Phone",
+            "Roles",
+            "Affiliation",
+            "Status",
+            "Country",
+            "Created At",
+            "Card ID",
+        ])
+        for u in users:
+            aff = aff_map.get(u.affiliation_id) if u.affiliation_id else None
+            writer.writerow([
+                _csv_cell(u.full_name),
+                _csv_cell(u.email),
+                _csv_cell(u.phone or ""),
+                _csv_cell(", ".join(u.role_values)),
+                _csv_cell(aff.name if aff else ""),
+                _csv_cell(u.status or ""),
+                _csv_cell(u.country or ""),
+                _csv_cell(u.created_at.date().isoformat() if u.created_at else ""),
+                _csv_cell(format_card_id(u.card_number, u.roles) if u.card_number is not None else ""),
+            ])
+        filename = "users_export.csv"
+
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("", response_model=List[UserOut])

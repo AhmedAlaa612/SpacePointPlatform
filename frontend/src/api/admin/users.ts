@@ -5,14 +5,37 @@ import type { User } from "@/types/shared"
 export const getUsersApi = () =>
   api.get<User[]>("/admin/users").then((r) => r.data)
 
-export const getUsersPagedApi = (params: {
+export interface UsersFilterParams {
   view?: "staff" | "students" | "organizations" | "all"
   role?: string
   q?: string
+  affiliation_id?: string
+  affiliation?: string
+  onboarded_from?: string
+  onboarded_to?: string
+}
+
+export const getUsersPagedApi = (params: UsersFilterParams & {
   page?: number
   page_size?: number
 }) =>
   api.get<PaginatedResponse<User>>("/admin/users/paged", { params }).then((r) => r.data)
+
+export const exportUsersCsvApi = async (params: UsersFilterParams) => {
+  const res = await api.get("/admin/users/export.csv", {
+    params,
+    responseType: "blob",
+  })
+  const blob = res.data as Blob
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = params.role === "intern" ? "interns_export.csv" : "users_export.csv"
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
 
 export const createUserApi = (data: {
   full_name: string

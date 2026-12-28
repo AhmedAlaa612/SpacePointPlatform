@@ -448,6 +448,7 @@ export function resolveCandidateSteps(
   surface: "learn" | "applicant" | "portal",
   role: Role | null,
   studentNavConfig?: StudentNavigationConfig | null,
+  options?: { isInternOnboarding?: boolean },
 ): TourStepDef[] {
   const steps: TourStepDef[] = [];
 
@@ -533,13 +534,17 @@ export function resolveCandidateSteps(
   }
 
   if (surface === "applicant") {
+    const isInternOnboarding = Boolean(options?.isInternOnboarding);
     steps.push(
       {
         id: "applicant-welcome",
         selector: '[data-tour="applicant-brand"]',
-        title: "Welcome to SpacePoint Instructor Onboarding",
-        content:
-          "Track your instructor application progress and complete each qualification stage right from this portal.",
+        title: isInternOnboarding
+          ? "Welcome to Internship Onboarding"
+          : "Welcome to SpacePoint Instructor Onboarding",
+        content: isInternOnboarding
+          ? "Instructor onboarding is a required part of your SpacePoint internship onboarding. Complete each stage here to unlock your Intern and Instructor access and receive your internship letter."
+          : "Track your instructor application progress and complete each qualification stage right from this portal.",
         placement: "bottom",
       },
       {

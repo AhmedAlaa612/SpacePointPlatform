@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button"
 import { CountrySelect } from "@/components/ui/CountrySelect"
 import { CitySelect, useCitiesForCountry } from "@/components/ui/CitySelect"
 import { LanguageMultiSelect } from "@/components/ui/LanguageMultiSelect"
+import { AffiliationSelect } from "@/components/ui/AffiliationSelect"
 
 const DEGREES = ["Currently Pursuing Bachelors Degree", "Bachelors", "Masters", "PhD", "Other"]
 const BACKGROUNDS = ["Engineering", "Science", "Education", "Other"]
@@ -343,12 +344,11 @@ export function ApplyAsInstructorModal({ open, onOpenChange }: ApplyAsInstructor
               <label className="text-xs font-medium text-foreground block mb-1">
                 University / Institution
               </label>
-              <input
-                type="text"
-                className="input w-full"
+              <AffiliationSelect
                 value={university}
-                onChange={(e) => setUniversity(e.target.value)}
-                placeholder="e.g. Khalifa University"
+                onChange={(name) => setUniversity(name)}
+                kind="university"
+                placeholder="Search or add your university…"
                 required
               />
             </div>

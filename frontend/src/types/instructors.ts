@@ -58,6 +58,7 @@ export interface ApplicationStatusOut {
   can_extend: boolean
   hours_remaining: number | null
   created_at: string | null
+  also_grant_role?: string | null
 }
 
 export const STATUS_LABEL: Record<ApplicationStatus, string> = {

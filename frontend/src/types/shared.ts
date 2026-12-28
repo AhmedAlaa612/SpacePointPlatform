@@ -102,6 +102,27 @@ export interface User {
   /** All sandbox roles this member holds inside their partner organization. */
   org_roles?: OrgSandboxRole[];
   is_certified_instructor?: boolean;
+  applicant_also_grant_role?: string | null;
+  affiliation_id?: string | null;
+  affiliation_name?: string | null;
+  intern_onboarded_at?: string | null;
+  intern_ref_number?: string | null;
+  intern_profile?: {
+    ref_number?: string | null;
+    university_id_number?: string | null;
+    department?: string | null;
+    start_date?: string | null;
+    duration_weeks?: number | null;
+    hours_per_week?: number | null;
+    work_city_name?: string | null;
+    supervisor_name?: string | null;
+    supervisor_email?: string | null;
+    supervisor_phone?: string | null;
+    letter_date?: string | null;
+    letter_signed_at?: string | null;
+    letter_url?: string | null;
+    signed_letter_url?: string | null;
+  } | null;
   org_is_approved?: boolean;
   org_can_publish_events?: boolean;
   org_can_author_courses?: boolean;

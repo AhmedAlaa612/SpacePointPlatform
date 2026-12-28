@@ -49,7 +49,11 @@ from app.schemas.pagination import (
     build_page,
     clamp_pagination,
 )
-from app.services.email import send_application_approved_email, send_moved_to_onboarding_email
+from app.services.email import (
+    send_application_approved_email,
+    send_bd_partner_moved_to_onboarding_email,
+    send_moved_to_onboarding_email,
+)
 from app.services.internship.approval import approve_internship, resolve_internship_request_fields
 from app.services.notification import create_notification as notify
 from app.services.org_access import set_user_org_roles
@@ -237,6 +241,10 @@ async def approve_application(
         await award_points(db, app.invited_by_id, reward, f"Referred teacher {app.full_name} approved")
 
     if app.role == "intern":
+        app_uni = (app.answers or {}).get("university")
+        if app_uni and str(app_uni).strip():
+            from app.services.affiliations import set_user_affiliation
+            await set_user_affiliation(db, new_user, affiliation_name=str(app_uni), kind="university")
         university_id_number, start_date = resolve_internship_request_fields(body.internship, app.answers or {})
         await approve_internship(
             db, user=new_user, university_id_number=university_id_number,
@@ -458,7 +466,7 @@ async def onboard_application(
             type="sales_onboarding_ready",
             link="/partners/onboarding",
         )
-        email_sent = await send_moved_to_onboarding_email(new_user.email, new_user.full_name)
+        email_sent = await send_bd_partner_moved_to_onboarding_email(new_user.email, new_user.full_name)
         await db.commit()
         return {"detail": "onboarding", "user_id": str(new_user.id), "email_sent": email_sent}
 
@@ -515,6 +523,11 @@ async def onboard_application(
             new_user.roles = list(new_user.roles or []) + [UserRole.applicant]
         await db.flush()
 
+    app_uni = ((app.answers or {}).get("university") or "").strip() or None
+    if app_uni:
+        from app.services.affiliations import set_user_affiliation
+        await set_user_affiliation(db, new_user, affiliation_name=app_uni, kind="university")
+
     # applicant_profiles.user_id is the PK and application_reviews.user_id is
     # unique, so both are one-per-user: update in place if the instructor
     # pipeline already created them.
@@ -523,6 +536,7 @@ async def onboard_application(
         db.add(ApplicantProfile(
             user_id=new_user.id,
             cv_path=app.cv_path,
+            university=app_uni,
             country=app.country or "AE",
             also_grant_role="intern",
             pending_intern_details=pending_intern_details,
@@ -532,6 +546,8 @@ async def onboard_application(
         # must also grant intern (see review_applicant in instructors/admin.py).
         profile.also_grant_role = "intern"
         profile.pending_intern_details = pending_intern_details
+        if not profile.university and app_uni:
+            profile.university = app_uni
         if not profile.cv_path and app.cv_path:
             profile.cv_path = app.cv_path
 

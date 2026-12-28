@@ -58,6 +58,16 @@ async def create_user(db: AsyncSession, user_in: UserCreate) -> User:
     # first card view (operator ask, 2026-08-17).
     await ensure_card_number(db, db_user)
 
+    if user_in.affiliation_id is not None or user_in.affiliation_name:
+        from app.services.affiliations import set_user_affiliation
+        await set_user_affiliation(
+            db,
+            db_user,
+            affiliation_id=user_in.affiliation_id,
+            affiliation_name=user_in.affiliation_name,
+            kind="university",
+        )
+
     if user_in.organization_id:
         db_user.organization_id = user_in.organization_id
     elif "organization" in db_user.role_values or user_in.org_name_latin:
@@ -111,6 +121,24 @@ async def get_user_by_id(db: AsyncSession, user_id: UUID) -> User:
 async def update_user(db: AsyncSession, user_id: UUID, user_in: UserUpdate | UserSelfUpdate, actor_user_id: UUID | None = None) -> User:
     user = await get_user_by_id(db, user_id)
     update_data = user_in.dict(exclude_unset=True)
+
+    has_aff_id = "affiliation_id" in update_data
+    has_aff_name = "affiliation_name" in update_data
+    aff_id_arg = update_data.pop("affiliation_id", None)
+    aff_name_arg = update_data.pop("affiliation_name", None)
+    if has_aff_id or has_aff_name:
+        if aff_id_arg is None and (not has_aff_name or aff_name_arg is None or not aff_name_arg.strip()):
+            user.affiliation_id = None
+        else:
+            from app.services.affiliations import set_user_affiliation
+            await set_user_affiliation(
+                db,
+                user,
+                affiliation_id=aff_id_arg,
+                affiliation_name=aff_name_arg,
+                kind="university",
+                overwrite_with_none=True,
+            )
 
     org_fields = {
         k: update_data.pop(k)

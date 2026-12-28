@@ -222,10 +222,26 @@ async def send_moved_to_onboarding_email(to_email: str, name: str) -> bool:
         "Thanks for applying for the SpacePoint internship program.\n\n"
         "Your application passed the initial screening and has been moved to the "
         "onboarding phase.\n\n"
+        "When you log in, you will be directed to the Instructor Onboarding portal. "
+        "Completing these instructor onboarding steps is a required part of the SpacePoint "
+        "internship onboarding process. Once you complete them and receive approval, you will "
+        "be granted both your Intern and Instructor access and receive your official internship letter.\n\n"
         f"Log in to your account and complete it within 10 days: {settings.FRONTEND_URL}/login\n\n"
         "— SpacePoint"
     )
     return await try_send_email(to_email, "SpacePoint Internship Application - Onboarding", body)
+
+
+async def send_bd_partner_moved_to_onboarding_email(to_email: str, name: str) -> bool:
+    body = (
+        f"Hi {name},\n\n"
+        "Thanks for applying to become a SpacePoint Business Development Partner.\n\n"
+        "Your application passed the initial screening and has been moved to the "
+        "BD Partner onboarding phase.\n\n"
+        f"Log in to your account to complete your onboarding steps: {settings.FRONTEND_URL}/login\n\n"
+        "— SpacePoint"
+    )
+    return await try_send_email(to_email, "SpacePoint BD Partner Application - Onboarding", body)
 
 
 _APPLICATION_ROLE_LABELS = {

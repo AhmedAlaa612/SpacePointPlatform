@@ -37,6 +37,7 @@ from app.routers.contributor_articles import router as contributor_articles_rout
 from app.routers.admin.birthdays import router as birthdays_router
 from app.routers.apply import router as apply_router
 from app.routers.internship import router as internship_router
+from app.routers.affiliations import router as affiliations_router
 from app.routers.files import router as files_router
 from app.routers.interns import admin as interns_admin
 from app.routers.interns import intern as interns_intern
@@ -123,6 +124,8 @@ async def lifespan(app: FastAPI):
         from app.models.competitions.hint_station import CohortHintChallenge, CohortHintCard, CohortTeamHintReveal
         from app.models.competitions.tournament import CohortTournament, CohortTournamentMatch, CohortTournamentGoal
         from app.models.lms.book import LmsBook, LmsBookEdition, LmsBookEnrollment, LmsBookExerciseResponse, LmsBookProgress
+        from app.models.inventory.kit_template import KitTemplatePhoto
+        from app.models.inventory.kit_handover import CohortKitAllocation, KitHandoverLog
         from app.models.scoped_access import ScopedAccessGrant
         from app.models.dev_tickets import (
             DevTicket,
@@ -216,6 +219,9 @@ async def lifespan(app: FastAPI):
                 NebulaLayout,
                 NebulaPollSession,
                 NebulaPollVote,
+                KitTemplatePhoto,
+                CohortKitAllocation,
+                KitHandoverLog,
             ):
                 await conn.run_sync(
                     lambda sync_conn, t=_tbl: t.__table__.create(sync_conn, checkfirst=True)
@@ -233,6 +239,8 @@ async def lifespan(app: FastAPI):
             await db.execute(text("ALTER TABLE learner_teams ADD COLUMN IF NOT EXISTS mission_name VARCHAR(150);"))
             await db.execute(text("ALTER TABLE learner_teams ADD COLUMN IF NOT EXISTS mission_summary TEXT;"))
             await db.execute(text("ALTER TABLE lms_program_items ADD COLUMN IF NOT EXISTS mission_summary_max_words INTEGER;"))
+            await db.execute(text("ALTER TABLE lms_program_items ADD COLUMN IF NOT EXISTS kit_template_id UUID REFERENCES kit_templates(id) ON DELETE SET NULL;"))
+            await db.execute(text("ALTER TABLE lms_program_items ADD COLUMN IF NOT EXISTS kit_allow_datasheets BOOLEAN NOT NULL DEFAULT TRUE;"))
             await db.execute(text("ALTER TABLE cohort_media_consents ADD COLUMN IF NOT EXISTS student_email_raw VARCHAR(255);"))
             await db.execute(text("ALTER TABLE competition_rubric_criteria ADD COLUMN IF NOT EXISTS scored_by VARCHAR(32) DEFAULT 'judge';"))
             await db.execute(text("ALTER TABLE competition_rubric_criteria ADD COLUMN IF NOT EXISTS sub_criteria JSONB DEFAULT '[]'::jsonb;"))
@@ -440,6 +448,7 @@ app.include_router(birthdays_router, prefix="/api/v1/admin/birthdays")
 # /intern/internship-letter/*. Not nested under /interns (kanban domain) or
 # /instructors — see routers/internship.py's module docstring.
 app.include_router(internship_router)
+app.include_router(affiliations_router)
 
 # Interns domain (Phase 1) — /interns/*
 app.include_router(interns_admin.router, prefix="/interns")

@@ -19,6 +19,7 @@ import { CitySelect, useCitiesForCountry } from "@/components/ui/CitySelect"
 import { SiteFooter } from "@/components/layout/SiteFooter"
 import { PasswordInput } from "@/components/ui/PasswordInput"
 import { LanguageMultiSelect } from "@/components/ui/LanguageMultiSelect"
+import { AffiliationSelect } from "@/components/ui/AffiliationSelect"
 import { BODY_BACKGROUND } from "@/lib/theme"
 
 /**
@@ -93,7 +94,8 @@ export default function InstructorApplyPage() {
         (Array.isArray(currentUser.fluent_languages)
           ? currentUser.fluent_languages.join(", ")
           : currentUser.fluent_languages || ""),
-      graduated_university: f.graduated_university || currentUser.graduated_university || currentUser.organization_name || "",
+      graduated_university:
+        f.graduated_university || currentUser.affiliation_name || currentUser.graduated_university || "",
       city_of_residence_id: f.city_of_residence_id || currentUser.city_of_residence_id || currentUser.city_id || "",
       has_own_transportation:
         f.has_own_transportation ||
@@ -403,14 +405,13 @@ export default function InstructorApplyPage() {
 
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">University (Attending or Graduated)</label>
-                <input
-                  className="input"
-                  placeholder="e.g. Khalifa University, UAEU, UOWD"
+                <AffiliationSelect
                   value={form.university}
-                  onChange={(e) => {
-                    const val = e.target.value
+                  onChange={(val) =>
                     setForm((prev) => ({ ...prev, university: val, graduated_university: val }))
-                  }}
+                  }
+                  kind="university"
+                  placeholder="Search or add your university…"
                   required
                 />
               </div>

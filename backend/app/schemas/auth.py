@@ -39,6 +39,8 @@ class StudentSignupRequest(BaseModel):
     # Free-text fallback (2026-08-08) — "Other" city for countries the
     # pickers have no SpacePoint city for; stored on users.city_other.
     city_other: str | None = None
+    affiliation_id: UUID | None = None
+    affiliation_name: str | None = None
     answers: dict | None = None
 
     @field_validator("phone")
@@ -177,6 +179,10 @@ class UserOut(BaseModel):
     org_role: str | None = None
     org_roles: list[str] = []
     is_certified_instructor: bool = False
+    applicant_also_grant_role: str | None = None
+    affiliation_id: UUID | None = None
+    affiliation_name: str | None = None
+    intern_profile: dict | None = None
     missing_profile_fields: list[str] = []
 
 
@@ -206,6 +212,8 @@ class UpdateMeRequest(BaseModel):
     full_name: str | None = None
     student_id: str | None = None
     university_name: str | None = None
+    affiliation_id: UUID | None = None
+    affiliation_name: str | None = None
     phone: str | None = None
     country: str | None = None
     nationality: str | None = None

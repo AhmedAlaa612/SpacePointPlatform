@@ -71,7 +71,8 @@ def _has_profile_value(
         )
     if profile_key == "university_name":
         return (
-            is_value_present(user.organization_id)
+            is_value_present(user.affiliation_id)
+            or is_value_present(user.organization_id)
             or bool(contact and is_value_present(contact.organization_id))
             or bool(profile and is_value_present(profile.university))
         )
@@ -86,8 +87,10 @@ def _has_profile_value(
             profile and is_value_present(profile.fluent_languages)
         )
     if profile_key == "graduated_university":
-        return bool(instructor_prof and is_value_present(instructor_prof.graduated_university)) or bool(
-            profile and is_value_present(profile.graduated_university)
+        return (
+            is_value_present(user.affiliation_id)
+            or bool(instructor_prof and is_value_present(instructor_prof.graduated_university))
+            or bool(profile and is_value_present(profile.graduated_university))
         )
     return True
 

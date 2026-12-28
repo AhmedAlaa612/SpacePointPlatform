@@ -177,6 +177,14 @@ async def update_profile(
         profile.fluent_languages = body.fluent_languages
     if body.graduated_university is not None:
         profile.graduated_university = body.graduated_university
+        from app.services.affiliations import set_user_affiliation
+        await set_user_affiliation(
+            db,
+            current_user,
+            affiliation_name=body.graduated_university,
+            kind="university",
+            overwrite_with_none=True,
+        )
     await db.commit()
     return await _profile_out(profile, current_user)
 

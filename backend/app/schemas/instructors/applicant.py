@@ -91,6 +91,7 @@ class ApplicationStatusOut(BaseModel):
     can_extend: bool = False
     hours_remaining: Optional[float] = None
     created_at: Optional[datetime] = None
+    also_grant_role: Optional[str] = None
 
 
 class StudentInstructorApply(BaseModel):

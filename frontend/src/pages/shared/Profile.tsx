@@ -20,6 +20,7 @@ import {
 import { AmbassadorCard, TeacherCard, InstructorCard, StudentCard } from "@/components/ProfileStatsCards"
 import { ImageCropModal } from "@/components/ui/ImageCropModal"
 import { LanguageMultiSelect } from "@/components/ui/LanguageMultiSelect"
+import { AffiliationSelect } from "@/components/ui/AffiliationSelect"
 
 export default function Profile() {
   const { user, roles, activeRole, setCurrentUser } = useAuth()
@@ -481,12 +482,13 @@ export default function Profile() {
                   />
                 </div>
                 <div>
-                  <label className={labelCls}>Graduated University</label>
-                  <input
+                  <label className={labelCls}>University / Affiliation</label>
+                  <AffiliationSelect
                     value={graduatedUniversity}
-                    onChange={(e) => setGraduatedUniversity(e.target.value)}
-                    placeholder="e.g. Khalifa University, UAEU, MIT"
-                    className={inputCls}
+                    onChange={(name) => setGraduatedUniversity(name)}
+                    kind="university"
+                    placeholder="Search or add your university…"
+                    buttonClassName={inputCls}
                   />
                 </div>
               </div>

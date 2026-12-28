@@ -65,6 +65,12 @@ class User(Base):
     card_number = Column(Integer, nullable=True)
     # External student ID or university ID number
     student_id = Column(String(100), nullable=True)
+    # Self-reported school/university/company affiliation — deliberately
+    # separate from `organization_id` (partner tenant membership).
+    affiliation_id = Column(
+        UUID(as_uuid=True), ForeignKey("affiliations.id", ondelete="SET NULL"),
+        nullable=True, index=True,
+    )
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     last_login_at = Column(DateTime(timezone=True), nullable=True)
 

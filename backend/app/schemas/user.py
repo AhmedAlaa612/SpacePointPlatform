@@ -51,6 +51,8 @@ class UserCreate(UserBase):
     org_max_cohorts: int | None = None
     org_max_students_per_cohort: int | None = None
     org_max_observers_per_cohort: int | None = None
+    affiliation_id: UUID | None = None
+    affiliation_name: str | None = None
 
 
 class UserUpdate(BaseModel):
@@ -83,6 +85,8 @@ class UserUpdate(BaseModel):
     org_max_cohorts: int | None = None
     org_max_students_per_cohort: int | None = None
     org_max_observers_per_cohort: int | None = None
+    affiliation_id: UUID | None = None
+    affiliation_name: str | None = None
 
 
 class UserSelfUpdate(BaseModel):
@@ -127,6 +131,10 @@ class UserOut(UserReadBase):
     # batched query rather than per row.
     grade: str | None = None
     school_name: str | None = None
+    affiliation_id: UUID | None = None
+    affiliation_name: str | None = None
+    intern_onboarded_at: date | None = None
+    intern_ref_number: str | None = None
     # SP-0000 identity number (services/documents/id_card.py). card_id is
     # computed, not a real column — set explicitly by the admin list route,
     # same pattern as grade/school_name above.

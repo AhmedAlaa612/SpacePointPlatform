@@ -10,8 +10,11 @@ import {
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { PageHeader, Spinner, StatusPill } from "@/pages/instructors/components/common"
+import { InternOnboardingNotice } from "@/pages/instructors/components/InternOnboardingNotice"
+import { useAuth } from "@/context/AuthContext"
 
 export default function Modules() {
+  const { currentUser } = useAuth()
   const qc = useQueryClient()
 
   const { data: status } = useQuery({
@@ -34,6 +37,9 @@ export default function Modules() {
 
   if (videosLoading || modulesLoading || !videos || !modules) return <Spinner />
 
+  const isInternOnboarding =
+    status?.also_grant_role === "intern" || currentUser?.applicant_also_grant_role === "intern"
+
   // Video count is facilitator-editable, not fixed at 3 (2026-09).
   const videosDone = videos.length > 0 && videos.every((v) => v.status === "submitted")
 
@@ -47,6 +53,7 @@ export default function Modules() {
         title="Learning Modules"
         subtitle="Complete the checklist research items for each module below."
       />
+      {isInternOnboarding && <InternOnboardingNotice compact />}
 
       {!videosDone ? (
         <Card>

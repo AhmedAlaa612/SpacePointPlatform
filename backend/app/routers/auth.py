@@ -18,7 +18,9 @@ from app.core.security import (
     verify_password,
 )
 from app.db.session import get_db
+from app.models.affiliation import Affiliation
 from app.models.application import Application
+from app.services.affiliations import set_user_affiliation
 from app.models.inventory.city import City
 from app.models.spine.contact import Contact
 from app.models.spine.organization import Organization
@@ -77,7 +79,13 @@ _MAX_FAILED_LOGIN_ATTEMPTS = 100
 _LOCKOUT_MINUTES = 5
 
 
-async def _user_out(db: AsyncSession, user: User, profile: ApplicantProfile | None = None) -> dict:
+async def _user_out(
+    db: AsyncSession,
+    user: User,
+    profile: ApplicantProfile | None = None,
+    *,
+    include_intern_profile: bool = False,
+) -> dict:
     from app.services import storage
 
     # Demographic fields (date_of_birth/grade, 2026-08-08) live on the
@@ -144,10 +152,33 @@ async def _user_out(db: AsyncSession, user: User, profile: ApplicantProfile | No
             select(Organization).where(Organization.owner_user_id == user.id)
         )
     ).scalars().first()
-    if org is None:
+    if org is None and ("organization" in user.role_values or bool(getattr(user, "org_roles", None))):
         org_id = user.organization_id or (contact.organization_id if contact else None)
         if org_id:
             org = await db.get(Organization, org_id)
+    affiliation = await db.get(Affiliation, user.affiliation_id) if user.affiliation_id else None
+    intern_prof_out = None
+    if include_intern_profile and ("intern" in user.role_values or "leader" in user.role_values):
+        from app.models.internship import InternProfile
+        ip = await db.get(InternProfile, user.id)
+        if ip:
+            work_city = await db.get(City, ip.work_city_id) if ip.work_city_id else None
+            intern_prof_out = {
+                "ref_number": ip.ref_number,
+                "university_id_number": ip.university_id_number,
+                "department": ip.department,
+                "start_date": ip.start_date.isoformat() if ip.start_date else None,
+                "duration_weeks": ip.duration_weeks,
+                "hours_per_week": ip.hours_per_week,
+                "work_city_name": work_city.name if work_city else None,
+                "supervisor_name": ip.supervisor_name,
+                "supervisor_email": ip.supervisor_email,
+                "supervisor_phone": ip.supervisor_phone,
+                "letter_date": ip.letter_date.isoformat() if ip.letter_date else None,
+                "letter_signed_at": ip.letter_signed_at.isoformat() if ip.letter_signed_at else None,
+                "letter_url": await storage.resolve_url("internship-letters", ip.letter_path, None) if ip.letter_path else None,
+                "signed_letter_url": await storage.resolve_url("internship-letters", ip.signed_letter_path, None) if ip.signed_letter_path else None,
+            }
     code_rows = (
         await db.execute(
             select(
@@ -258,8 +289,16 @@ async def _user_out(db: AsyncSession, user: User, profile: ApplicantProfile | No
         ),
         "work_status": (instructor_prof.work_status if instructor_prof else None) or (profile.work_status if profile else None),
         "fluent_languages": (instructor_prof.fluent_languages if instructor_prof else None) or (profile.fluent_languages if profile else None),
-        "graduated_university": (instructor_prof.graduated_university if instructor_prof else None) or (profile.graduated_university if profile else None),
+        "graduated_university": (
+            (instructor_prof.graduated_university if instructor_prof else None)
+            or (profile.graduated_university if profile else None)
+            or (affiliation.name if affiliation else None)
+        ),
         "is_certified_instructor": is_certified_instructor,
+        "applicant_also_grant_role": profile.also_grant_role if profile else None,
+        "affiliation_id": user.affiliation_id,
+        "affiliation_name": affiliation.name if affiliation else None,
+        "intern_profile": intern_prof_out,
         "missing_profile_fields": missing_profile_fields,
     }
 
@@ -333,7 +372,7 @@ async def login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
         "access_token": create_access_token(user.id, roles),
         "refresh_token": create_refresh_token(user.id, roles),
         "token_type": "bearer",
-        "user": await _user_out(db, user),
+        "user": await _user_out(db, user, await _load_applicant_profile(db, user.id)),
     }
 
 
@@ -471,6 +510,14 @@ async def student_signup(data: StudentSignupRequest, request: Request, db: Async
     )
     db.add(user)
     await db.flush()  # assign user.id
+    if data.affiliation_id is not None or data.affiliation_name:
+        await set_user_affiliation(
+            db,
+            user,
+            affiliation_id=data.affiliation_id,
+            affiliation_name=data.affiliation_name,
+            kind="school",
+        )
     if clean_answers or question_snapshots:
         await save_user_custom_answers(db, user.id, clean_answers, question_snapshots)
     await ensure_card_number(db, user)
@@ -667,14 +714,14 @@ async def me(
     db: AsyncSession = Depends(get_db),
 ):
     profile = await _load_applicant_profile(db, current_user.id)
-    return await _user_out(db, current_user, profile)
+    return await _user_out(db, current_user, profile, include_intern_profile=True)
 
 
 @router.get("/users/{user_id}", response_model=UserOut)
 async def get_user_profile(
     user_id: str,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_active_user),
+    viewer: User = Depends(get_current_active_user),
 ):
     try:
         uid = uuid_lib.UUID(user_id)
@@ -683,12 +730,21 @@ async def get_user_profile(
     user = (await db.execute(select(User).where(User.id == uid))).scalars().first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    can_view_intern_profile = (
+        viewer.id == user.id
+        or any(r in ("admin", "operations") for r in viewer.role_values)
+    )
     # Load the applicant profile (2026-08-09) — without it _user_out reports
     # city_of_residence/deliver_city_ids as null for EVERY user, which is why
     # the admin profile modal could never show an instructor's residence or
     # open-to-work cities. /auth/me and login already passed it; this endpoint
     # was the outlier.
-    return await _user_out(db, user, await _load_applicant_profile(db, uid))
+    return await _user_out(
+        db,
+        user,
+        await _load_applicant_profile(db, uid),
+        include_intern_profile=can_view_intern_profile,
+    )
 
 
 @router.get("/users/{user_id}/stats")
@@ -919,16 +975,17 @@ async def get_user_stats(
         # grade live on the contact behind the account, and the invite code is
         # the one on the user row (which code they actually typed at signup).
         contact = await db.get(Contact, user.contact_id) if user.contact_id else None
+        affiliation = await db.get(Affiliation, user.affiliation_id) if user.affiliation_id else None
         organization = (
             await db.get(Organization, contact.organization_id)
-            if contact is not None and contact.organization_id else None
+            if affiliation is None and contact is not None and contact.organization_id else None
         )
 
         result["student"] = {
             "points_balance": await student_points(db, uid),
             "photo_url": user.photo_url,
             "invitation_code_used": user.invitation_code_used,
-            "school_name": organization.name_latin if organization else None,
+            "school_name": affiliation.name if affiliation else (organization.name_latin if organization else None),
             "grade": contact.grade if contact else None,
             "courses": courses,
             "courses_completed": sum(1 for c in courses if c["completed"]),
@@ -958,7 +1015,7 @@ async def upload_my_photo(
     current_user.photo_url = url
     current_user.photo_path = photo_path
     await db.commit()
-    return await _user_out(db, current_user)
+    return await _user_out(db, current_user, await _load_applicant_profile(db, current_user.id))
 
 
 @router.patch("/me", response_model=UserOut)
@@ -1088,22 +1145,23 @@ async def update_me(
             if data.graduated_university is not None:
                 inst_prof.graduated_university = data.graduated_university.strip() or None
 
-    if data.university_name is not None:
-        u_clean = data.university_name.strip()
-        if u_clean:
-            from app.services.spine.identity import resolve_or_create_organization
-            org_row = await resolve_or_create_organization(db, u_clean, org_type="university")
-            current_user.organization_id = org_row.id
-            if current_user.contact_id:
-                c_row = await db.get(Contact, current_user.contact_id)
-                if c_row:
-                    c_row.organization_id = org_row.id
-        else:
-            current_user.organization_id = None
-            if current_user.contact_id:
-                c_row = await db.get(Contact, current_user.contact_id)
-                if c_row:
-                    c_row.organization_id = None
+    if data.affiliation_id is not None or data.affiliation_name is not None or data.university_name is not None:
+        # Store school/university on `affiliations`, never on partner `organizations`.
+        raw_name = data.affiliation_name if data.affiliation_name is not None else data.university_name
+        aff = await set_user_affiliation(
+            db,
+            current_user,
+            affiliation_id=data.affiliation_id,
+            affiliation_name=raw_name,
+            kind="university",
+            overwrite_with_none=True,
+        )
+        if aff is not None and any(r in ("instructor", "facilitator") for r in current_user.role_values):
+            inst_prof = (await db.execute(
+                select(InstructorProfile).where(InstructorProfile.user_id == current_user.id)
+            )).scalars().first()
+            if inst_prof:
+                inst_prof.graduated_university = aff.name
 
     wants_org_fields = any(
         f is not None
@@ -1113,10 +1171,8 @@ async def update_me(
         org = (
             await db.execute(select(Organization).where(Organization.owner_user_id == current_user.id))
         ).scalars().first()
-        if org is None and current_user.contact_id:
-            contact_row = await db.get(Contact, current_user.contact_id)
-            if contact_row and contact_row.organization_id:
-                org = await db.get(Organization, contact_row.organization_id)
+        if org is None and "organization" in current_user.role_values and current_user.organization_id:
+            org = await db.get(Organization, current_user.organization_id)
         if org is not None:
             if data.org_name_latin is not None and data.org_name_latin.strip():
                 org.name_latin = data.org_name_latin.strip()
@@ -1318,6 +1374,9 @@ async def instructor_apply(
     )
     db.add(user)
     await db.flush()  # assign user.id
+    uni_val = payload.graduated_university or payload.university
+    if uni_val and uni_val.strip():
+        await set_user_affiliation(db, user, affiliation_name=uni_val, kind="university")
     await ensure_card_number(db, user)
 
     # CV upload — same "cvs" bucket layout as the unified /apply flow

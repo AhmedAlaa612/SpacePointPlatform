@@ -116,13 +116,14 @@ async def test_student_apply_and_profile_sync(db, client):
     assert body["details"]["university_id_number"] == "SUST-2024-554"
     assert body["details"]["major"] == "Mechanical Engineering"
 
-    # Verify user profile was synced with university and student ID
+    # Verify user profile was synced with university affiliation (never partner organization_id) and student ID
     await db.refresh(student)
-    assert student.organization_id is not None
-    from app.models.spine.organization import Organization
-    org = await db.get(Organization, student.organization_id)
-    assert org is not None
-    assert org.name_latin == "Sudan University of Science and Technology"
+    assert student.organization_id is None
+    assert student.affiliation_id is not None
+    from app.models.affiliation import Affiliation
+    aff = await db.get(Affiliation, student.affiliation_id)
+    assert aff is not None
+    assert aff.name == "Sudan University of Science and Technology"
     assert student.student_id == "SUST-2024-554"
 
     # Duplicate application is rejected
@@ -135,7 +136,17 @@ async def test_student_apply_and_profile_sync(db, client):
     assert dup_resp.status_code == 400
 
 
-async def test_route_student_role_request_to_onboarding(db, client):
+async def test_route_student_role_request_to_onboarding(db, client, monkeypatch):
+    sent: list[tuple[str, str]] = []
+
+    async def _fake_moved_email(to_email: str, name: str) -> bool:
+        sent.append((to_email, name))
+        return True
+
+    from app.routers import internship as internship_router
+
+    monkeypatch.setattr(internship_router, "send_moved_to_onboarding_email", _fake_moved_email)
+
     admin = await _make_user(db, roles=[UserRole.admin])
     today = date.today()
     adult_dob = date(today.year - 22, 1, 1)
@@ -189,6 +200,7 @@ async def test_route_student_role_request_to_onboarding(db, client):
     assert profile is not None
     assert profile.also_grant_role == "intern"
     assert profile.pending_intern_details["university_id_number"] == "NU-123"
+    assert sent == [(student.email, student.full_name)]
 
 
 async def test_direct_approve_converts_student_to_clean_intern(db, client):

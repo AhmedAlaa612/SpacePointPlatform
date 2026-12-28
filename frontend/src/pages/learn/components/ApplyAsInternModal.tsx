@@ -22,6 +22,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { AffiliationSelect } from "@/components/ui/AffiliationSelect"
 
 interface ApplyAsInternModalProps {
   open: boolean
@@ -48,7 +49,9 @@ export function ApplyAsInternModal({
   const { currentUser } = useAuth()
   const queryClient = useQueryClient()
 
-  const [university, setUniversity] = useState(initialUniversity || currentUser?.organization_name || "")
+  const [university, setUniversity] = useState(
+    initialUniversity || currentUser?.affiliation_name || currentUser?.organization_name || "",
+  )
   const [universityIdNumber, setUniversityIdNumber] = useState(initialStudentId || currentUser?.student_id || "")
   const [major, setMajor] = useState("")
   const [preferredCityId, setPreferredCityId] = useState("")
@@ -208,13 +211,13 @@ export function ApplyAsInternModal({
                 School / University{" "}
                 {universityRequired && <span className="text-rose-600 dark:text-rose-400">*</span>}
               </label>
-              <input
-                type="text"
-                className="input w-full rounded-[10px]"
+              <AffiliationSelect
                 value={university}
-                onChange={(e) => setUniversity(e.target.value)}
-                placeholder="e.g. Khalifa University"
+                onChange={(name) => setUniversity(name)}
+                kind="university"
+                placeholder="Search or add your university…"
                 required={universityRequired}
+                buttonClassName="rounded-[10px]"
               />
             </div>
           )}

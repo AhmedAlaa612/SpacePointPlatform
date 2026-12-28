@@ -927,6 +927,7 @@ interface RoleSwitcherOption {
 function buildRoleSwitcherOptions(
   roles: Role[],
   switchableOrgRoles: OrgSandboxRole[],
+  isInternApplicant = false,
 ): RoleSwitcherOption[] {
   const opts: RoleSwitcherOption[] = [];
   for (const r of roles) {
@@ -945,7 +946,7 @@ function buildRoleSwitcherOptions(
         key: r,
         role: r,
         orgRole: null,
-        label: ROLE_LABEL[r],
+        label: r === "applicant" && isInternApplicant ? "Internship Onboarding" : ROLE_LABEL[r],
       });
     }
   }
@@ -953,7 +954,7 @@ function buildRoleSwitcherOptions(
 }
 
 function RoleSwitcher() {
-  const { roles, activeRole, switchableOrgRoles, activeOrgRole, setActiveWorkspace } = useAuth();
+  const { user, roles, activeRole, switchableOrgRoles, activeOrgRole, setActiveWorkspace } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -968,13 +969,16 @@ function RoleSwitcher() {
 
   // `observer` stays hidden while any operational role is present so users
   // aren't stranded in a read-only testing workspace.
-  const options = buildRoleSwitcherOptions(roles, switchableOrgRoles);
+  const isInternApplicant = user?.applicant_also_grant_role === "intern";
+  const options = buildRoleSwitcherOptions(roles, switchableOrgRoles, isInternApplicant);
   if (options.length <= 1 || !activeRole) return null;
 
   const activeLabel =
     activeRole === "organization" && activeOrgRole
       ? `Organization - ${ORG_ROLE_LABEL[activeOrgRole]}`
-      : ROLE_LABEL[activeRole];
+      : activeRole === "applicant" && isInternApplicant
+        ? "Internship Onboarding"
+        : ROLE_LABEL[activeRole];
 
   const choose = (opt: RoleSwitcherOption) => {
     setActiveWorkspace(opt.role, opt.orgRole);
@@ -1608,9 +1612,10 @@ export function ApplicantShell({ children }: { children: ReactNode }) {
 
 /** Drawer-only role switch section (mobile), rendered inline in the nav list. */
 function RoleSwitcherMobile({ onNavigate }: { onNavigate: () => void }) {
-  const { roles, activeRole, switchableOrgRoles, activeOrgRole, setActiveWorkspace } = useAuth();
+  const { user, roles, activeRole, switchableOrgRoles, activeOrgRole, setActiveWorkspace } = useAuth();
   const navigate = useNavigate();
-  const options = buildRoleSwitcherOptions(roles, switchableOrgRoles);
+  const isInternApplicant = user?.applicant_also_grant_role === "intern";
+  const options = buildRoleSwitcherOptions(roles, switchableOrgRoles, isInternApplicant);
   if (options.length <= 1 || !activeRole) return null;
   const choose = (opt: RoleSwitcherOption) => {
     setActiveWorkspace(opt.role, opt.orgRole);

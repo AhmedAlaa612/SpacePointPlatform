@@ -165,6 +165,8 @@ export async function updateMeApi(
     full_name: string
     student_id: string
     university_name: string
+    affiliation_id: string
+    affiliation_name: string
     phone: string
     country: string
     nationality: string

@@ -188,11 +188,17 @@ async def build_team_excuse_letter_pdf(
         sid = user.student_id or (contact.student_id if contact else None) or ""
 
         user_org_name = None
-        org_id = user.organization_id or (contact.organization_id if contact else None)
-        if org_id:
-            org = await db.get(Organization, org_id)
-            if org:
-                user_org_name = org.name_latin or org.name_arabic
+        if user.affiliation_id:
+            from app.models.affiliation import Affiliation
+            aff = await db.get(Affiliation, user.affiliation_id)
+            if aff:
+                user_org_name = aff.name
+        if not user_org_name:
+            org_id = user.organization_id or (contact.organization_id if contact else None)
+            if org_id:
+                org = await db.get(Organization, org_id)
+                if org and org.owner_user_id is None:
+                    user_org_name = org.name_latin or org.name_arabic
 
         if user_org_name and not first_member_institution:
             first_member_institution = user_org_name

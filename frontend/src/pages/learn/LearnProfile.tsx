@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { CountrySelect } from "@/components/ui/CountrySelect";
 import { CitySelect, useCitiesForCountry } from "@/components/ui/CitySelect";
+import { AffiliationSelect } from "@/components/ui/AffiliationSelect";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { getCountries } from "@/lib/countries";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -469,7 +470,9 @@ function EditProfileForm({ onOpenChange }: { onOpenChange: (v: boolean) => void 
   const queryClient = useQueryClient();
   const photoRef = useRef<HTMLInputElement>(null);
   const [fullName, setFullName] = useState(currentUser?.full_name ?? "");
-  const [universityName, setUniversityName] = useState(currentUser?.organization_name ?? "");
+  const [universityName, setUniversityName] = useState(
+    currentUser?.affiliation_name ?? "",
+  );
   const [studentId, setStudentId] = useState(currentUser?.student_id ?? "");
   const [phone, setPhone] = useState(currentUser?.phone ?? "");
   const [birthdate, setBirthdate] = useState(
@@ -498,7 +501,7 @@ function EditProfileForm({ onOpenChange }: { onOpenChange: (v: boolean) => void 
     mutationFn: () => updateMeApi({
       full_name: fullName,
       student_id: studentId.trim() || undefined,
-      university_name: universityName.trim() || undefined,
+      affiliation_name: universityName.trim(),
       phone: phone || undefined,
       birthdate: birthdate || undefined,
       date_of_birth: birthdate || undefined,
@@ -597,9 +600,12 @@ function EditProfileForm({ onOpenChange }: { onOpenChange: (v: boolean) => void 
               <label className="block text-xs font-medium text-muted-foreground mb-1.5">
                 University / Institution <span className="normal-case font-normal">(for official letters)</span>
               </label>
-              <input
-                value={universityName} onChange={(e) => setUniversityName(e.target.value)} placeholder="e.g. United Arab Emirates University"
-                className="w-full h-11 rounded-xl border border-border bg-background px-3.5 text-sm focus:outline-none focus:border-primary transition-colors"
+              <AffiliationSelect
+                value={universityName}
+                onChange={(name) => setUniversityName(name)}
+                kind="university"
+                placeholder="Search or add your university…"
+                buttonClassName="h-11 rounded-xl"
               />
             </div>
             <div>

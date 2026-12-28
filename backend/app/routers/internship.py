@@ -29,7 +29,9 @@ from sqlalchemy.future import select
 from app.core.apply_config import CONFIGURABLE_APPLY_ROLES, INTERNSHIP_INTEREST_PROMPT_KEY
 from app.core.dependencies import get_current_active_user, require_admin, require_intern
 from app.db.session import get_db
+from app.models.affiliation import Affiliation
 from app.models.enums import ApplicationStatus, UserRole
+from app.services.affiliations import resolve_or_create_affiliation, set_user_affiliation
 from app.models.instructors.applicant_profile import ApplicantProfile
 from app.models.instructors.application_review import ApplicationReview
 from app.models.instructors.video_submission import VideoSubmission
@@ -63,6 +65,7 @@ from app.services import storage
 from app.services.documents.internship_letter import generate_internship_letter_pdf
 from app.services.email import (
     send_internship_letter_signed_notification_email,
+    send_moved_to_onboarding_email,
     send_signed_internship_letter_email,
 )
 from app.services.instructors.application_videos import get_configured_videos
@@ -246,10 +249,14 @@ async def get_internship_intake_eligibility(
         current_user, settings, has_pending_request=bool(pending_req)
     )
     university_name = None
-    if current_user.organization_id:
+    if current_user.affiliation_id:
+        aff = await db.get(Affiliation, current_user.affiliation_id)
+        if aff:
+            university_name = aff.name
+    elif current_user.organization_id and "organization" not in current_user.role_values:
         from app.models.spine.organization import Organization
         org = await db.get(Organization, current_user.organization_id)
-        if org:
+        if org and org.owner_user_id is None:
             university_name = org.name_latin
 
     return InternshipIntakeEligibilityOut(
@@ -457,17 +464,13 @@ async def apply_as_student_for_internship(
         field_values=intern_values,
     )
 
-    # Profile sync: save university and student ID back to User record when provided
+    # Profile sync: save university on `affiliations` (never partner `organizations`)
+    # and student ID back to User record when provided.
     uni_clean = payload.university.strip() if payload.university else ""
     if uni_clean:
-        from app.services.spine.identity import resolve_or_create_organization
-        org_row = await resolve_or_create_organization(db, uni_clean, org_type="university")
-        current_user.organization_id = org_row.id
-        if current_user.contact_id:
-            from app.models.spine.contact import Contact
-            c_row = await db.get(Contact, current_user.contact_id)
-            if c_row:
-                c_row.organization_id = org_row.id
+        aff = await set_user_affiliation(db, current_user, affiliation_name=uni_clean, kind="university")
+        if aff:
+            uni_clean = aff.name
 
     uid_clean = payload.university_id_number.strip() if payload.university_id_number else ""
     if uid_clean:
@@ -554,8 +557,12 @@ async def _build_request_out(
     resolution = req.resolution or {}
 
     req_city = await _resolve_city_name(db, requester.city_id) or requester.city_other
+    aff_name = None
+    if requester.affiliation_id:
+        aff = await db.get(Affiliation, requester.affiliation_id)
+        aff_name = aff.name if aff else None
     org_name = None
-    if requester.organization_id:
+    if requester.organization_id and "organization" in requester.role_values:
         org = await db.get(Organization, requester.organization_id)
         org_name = org.name_latin if org else None
 
@@ -568,6 +575,7 @@ async def _build_request_out(
         "roles": roles_list,
         "card_id": format_card_id(requester.card_number, roles_list) if requester.card_number is not None else None,
         "student_id": requester.student_id,
+        "affiliation_name": aff_name,
         "organization_name": org_name,
         "created_at": requester.created_at.isoformat() if requester.created_at else None,
     }
@@ -838,6 +846,7 @@ async def onboard_role_request_to_instructor(
         "letter_date": now.date().isoformat(),
     }
 
+    await send_moved_to_onboarding_email(user.email, user.full_name)
     await db.commit()
     await db.refresh(req)
     return await _build_request_out(db, req, user, include_footprint=True)

@@ -332,7 +332,10 @@ export function UserProfileModal({ userId, onClose, highlightCategory, focusDoss
                         )}
                       </div>
                       <p className="text-sm text-muted-foreground truncate">{user.email}</p>
-                      {!roles.includes("organization") && !user.organization_name && user.country && (
+                      {!roles.includes("organization") && user.affiliation_name && (
+                        <p className="text-xs text-muted-foreground mt-0.5 truncate">{user.affiliation_name}</p>
+                      )}
+                      {!roles.includes("organization") && !user.affiliation_name && !user.organization_name && user.country && (
                         <p className="text-xs text-muted-foreground mt-0.5">
                           {getCountries().find((c) => c.code === user.country)?.name ?? user.country}
                         </p>
@@ -348,8 +351,8 @@ export function UserProfileModal({ userId, onClose, highlightCategory, focusDoss
                   </CardContent>
                 </Card>
 
-                {/* Organization Info */}
-                {(roles.includes("organization") || user.organization_name) && (
+                {/* Organization Info — strictly for partner organization accounts/members */}
+                {(roles.includes("organization") || (user.org_roles && user.org_roles.length > 0)) && user.organization_name && (
                   <Card>
                     <CardContent className="p-5 flex flex-col gap-3">
                       <p className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Organization Profile</p>
@@ -410,8 +413,14 @@ export function UserProfileModal({ userId, onClose, highlightCategory, focusDoss
                           {user.status}
                         </p>
                       </div>
-                      {!roles.includes("organization") && !user.organization_name && (
+                      {!roles.includes("organization") && (
                         <>
+                          <div>
+                            <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium mb-0.5">Affiliation</p>
+                            <p className="text-foreground">
+                              {user.affiliation_name || <span className="text-muted-foreground italic">Not set</span>}
+                            </p>
+                          </div>
                           <div>
                             <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium mb-0.5">Nationality</p>
                             <p className="text-foreground">
@@ -441,6 +450,90 @@ export function UserProfileModal({ userId, onClose, highlightCategory, focusDoss
                     </div>
                   </CardContent>
                 </Card>
+
+                {/* Internship Profile */}
+                {user.intern_profile && (
+                  <Card>
+                    <CardContent className="p-5 flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Internship Details</p>
+                        {user.intern_profile.ref_number && (
+                          <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-primary/10 text-primary">
+                            Ref {user.intern_profile.ref_number}
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                        <div>
+                          <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium mb-0.5">University ID</p>
+                          <p className="text-foreground font-mono">
+                            {user.intern_profile.university_id_number || user.student_id || <span className="text-muted-foreground italic font-sans">Not set</span>}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium mb-0.5">Department</p>
+                          <p className="text-foreground">{user.intern_profile.department || <span className="text-muted-foreground italic">Not set</span>}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium mb-0.5">Start Date</p>
+                          <p className="text-foreground">{user.intern_profile.start_date || <span className="text-muted-foreground italic">Not set</span>}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium mb-0.5">Duration / Hours</p>
+                          <p className="text-foreground">
+                            {user.intern_profile.duration_weeks != null
+                              ? `${user.intern_profile.duration_weeks} wks${user.intern_profile.hours_per_week != null ? ` · ${user.intern_profile.hours_per_week}h/wk` : ""}`
+                              : <span className="text-muted-foreground italic">Not set</span>}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium mb-0.5">Accepted / Letter Date</p>
+                          <p className="text-foreground">{user.intern_profile.letter_date || <span className="text-muted-foreground italic">Not set</span>}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium mb-0.5">Work City</p>
+                          <p className="text-foreground">{user.intern_profile.work_city_name || <span className="text-muted-foreground italic">Not set</span>}</p>
+                        </div>
+                        {user.intern_profile.supervisor_name && (
+                          <div className="sm:col-span-2">
+                            <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium mb-0.5">Supervisor</p>
+                            <p className="text-foreground">
+                              {user.intern_profile.supervisor_name}
+                              {user.intern_profile.supervisor_email ? ` · ${user.intern_profile.supervisor_email}` : ""}
+                              {user.intern_profile.supervisor_phone ? ` · ${user.intern_profile.supervisor_phone}` : ""}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                      {(user.intern_profile.letter_url || user.intern_profile.signed_letter_url) && (
+                        <div className="flex flex-wrap gap-3 pt-2 border-t border-border text-xs">
+                          {user.intern_profile.letter_url && (
+                            <a
+                              href={user.intern_profile.letter_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary hover:underline inline-flex items-center gap-1"
+                            >
+                              <FileText size={13} /> View Offer Letter <ExternalLink size={11} />
+                            </a>
+                          )}
+                          {user.intern_profile.signed_letter_url && (
+                            <a
+                              href={user.intern_profile.signed_letter_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+                            >
+                              <FileText size={13} /> Signed Letter
+                              {user.intern_profile.letter_signed_at ? ` (${new Date(user.intern_profile.letter_signed_at).toLocaleDateString()})` : ""}
+                              <ExternalLink size={11} />
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
 
                 {/* Instructor Details */}
                 {(isInstructor || user.nationality || user.work_status || user.graduated_university || user.fluent_languages?.length) && (

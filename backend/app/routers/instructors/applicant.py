@@ -87,6 +87,14 @@ async def _get_review(db: AsyncSession, user_id: uuid.UUID) -> ApplicationReview
     return review
 
 
+async def _get_also_grant_role(db: AsyncSession, user_id: uuid.UUID) -> str | None:
+    return (
+        await db.execute(
+            select(ApplicantProfile.also_grant_role).where(ApplicantProfile.user_id == user_id)
+        )
+    ).scalar_one_or_none()
+
+
 async def _all_videos_submitted(db: AsyncSession, user_id: uuid.UUID) -> bool:
     rows = (await db.execute(select(VideoSubmission).where(VideoSubmission.user_id == user_id))).scalars().all()
     return len(rows) > 0 and all(v.status == VideoSubmissionStatus.submitted for v in rows)
@@ -330,6 +338,7 @@ def _build_status_out(
     review: ApplicationReview,
     presentation: PresentationSubmission | None = None,
     assessment: AssessmentSubmission | None = None,
+    also_grant_role: str | None = None,
 ) -> ApplicationStatusOut:
     now = datetime.now(timezone.utc)
     hours_remaining = None
@@ -361,6 +370,7 @@ def _build_status_out(
         can_extend=can_extend,
         hours_remaining=hours_remaining,
         created_at=review.created_at,
+        also_grant_role=also_grant_role,
     )
 
 
@@ -503,6 +513,11 @@ async def apply_as_student(
         profile.background_areas = payload.background_areas or profile.background_areas
         profile.has_own_transportation = payload.has_own_transportation
 
+    uni_val = payload.graduated_university or payload.university
+    if uni_val and uni_val.strip():
+        from app.services.affiliations import set_user_affiliation
+        await set_user_affiliation(db, current_user, affiliation_name=uni_val, kind="university")
+
     # Initialize video submissions if not already present
     for v in await get_configured_videos(db):
         existing_v = (await db.execute(
@@ -606,7 +621,12 @@ async def request_deadline_extension(
     assessment = (await db.execute(
         select(AssessmentSubmission).where(AssessmentSubmission.user_id == current_user.id)
     )).scalars().first()
-    return _build_status_out(review, presentation, assessment)
+    return _build_status_out(
+        review,
+        presentation,
+        assessment,
+        also_grant_role=await _get_also_grant_role(db, current_user.id),
+    )
 
 
 @router.post("/application/submit", response_model=ApplicationStatusOut)
@@ -624,7 +644,10 @@ async def submit_application(db: AsyncSession = Depends(get_db), current_user: U
     review.submitted_at = datetime.now(timezone.utc)
     review.last_status_change_at = datetime.now(timezone.utc)
     await db.commit()
-    return _build_status_out(review)
+    return _build_status_out(
+        review,
+        also_grant_role=await _get_also_grant_role(db, current_user.id),
+    )
 
 
 @router.post("/application/reopen", response_model=ApplicationStatusOut)
@@ -638,7 +661,10 @@ async def reopen_application(db: AsyncSession = Depends(get_db), current_user: U
     review.extension_used = False
     review.last_status_change_at = datetime.now(timezone.utc)
     await db.commit()
-    return _build_status_out(review)
+    return _build_status_out(
+        review,
+        also_grant_role=await _get_also_grant_role(db, current_user.id),
+    )
 
 
 @router.post("/presentation/submit", response_model=ApplicationStatusOut)
@@ -661,7 +687,11 @@ async def submit_presentation(
     review.phase_deadline = None
     review.last_status_change_at = datetime.now(timezone.utc)
     await db.commit()
-    return _build_status_out(review, presentation=existing or PresentationSubmission(video_link=body.video_link))
+    return _build_status_out(
+        review,
+        presentation=existing or PresentationSubmission(video_link=body.video_link),
+        also_grant_role=await _get_also_grant_role(db, current_user.id),
+    )
 
 
 @router.get("/assessment/questions")
@@ -716,7 +746,11 @@ async def submit_assessment(
     review.phase_deadline = None
     review.last_status_change_at = datetime.now(timezone.utc)
     await db.commit()
-    return _build_status_out(review, assessment=existing)
+    return _build_status_out(
+        review,
+        assessment=existing,
+        also_grant_role=await _get_also_grant_role(db, current_user.id),
+    )
 
 
 @router.get("/status", response_model=ApplicationStatusOut)
@@ -733,4 +767,9 @@ async def get_status(db: AsyncSession = Depends(get_db), current_user: User = De
     assessment = (await db.execute(
         select(AssessmentSubmission).where(AssessmentSubmission.user_id == current_user.id)
     )).scalars().first()
-    return _build_status_out(review, presentation, assessment)
+    return _build_status_out(
+        review,
+        presentation,
+        assessment,
+        also_grant_role=await _get_also_grant_role(db, current_user.id),
+    )

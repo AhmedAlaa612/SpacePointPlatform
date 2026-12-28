@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { CountrySelect } from "@/components/ui/CountrySelect"
 import { CitySelect } from "@/components/ui/CitySelect"
+import { AffiliationSelect } from "@/components/ui/AffiliationSelect"
 import { PasswordInput } from "@/components/ui/PasswordInput"
 
 const ROLE_LABEL: Record<string, string> = {
@@ -80,7 +81,7 @@ export default function ApplyFlow({ role, prefillCode }: Props) {
       setCityOther((v) => v || currentUser.city_other || "")
     }
     if (isIntern) {
-      setUniversity((v) => v || currentUser.graduated_university || currentUser.organization_name || "")
+      setUniversity((v) => v || currentUser.affiliation_name || currentUser.graduated_university || "")
       setUniversityId((v) => v || currentUser.student_id || "")
     }
   }, [currentUser, isIntern])
@@ -415,8 +416,13 @@ export default function ApplyFlow({ role, prefillCode }: Props) {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {isFieldEnabled(fields, "university", true) && (
                         <Field label="University / Institution" required={isFieldRequired(fields, "university", false)}>
-                          <input className="input" placeholder="e.g. UAE University" value={university}
-                            onChange={(e) => setUniversity(e.target.value)} />
+                          <AffiliationSelect
+                            value={university}
+                            onChange={(name) => setUniversity(name)}
+                            kind="university"
+                            placeholder="Search or add your university…"
+                            required={isFieldRequired(fields, "university", false)}
+                          />
                         </Field>
                       )}
                       {isFieldEnabled(fields, "major", true) && (

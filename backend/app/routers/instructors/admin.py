@@ -183,6 +183,8 @@ async def list_applicants(db: AsyncSession = Depends(get_db), current_user: User
     cities_by_id = {}
     if city_ids:
         cities_by_id = {c.id: c.name for c in (await db.execute(select(City).where(City.id.in_(city_ids)))).scalars().all()}
+    from app.services.affiliations import load_affiliations_map
+    aff_by_id = await load_affiliations_map(db, {u.affiliation_id for u, _, _ in rows if u.affiliation_id})
 
     # Flag applicants stuck in `under_review` with at least one rejected module
     # so the admin list can label them "Under Review – Rejected Items" instead
@@ -205,7 +207,11 @@ async def list_applicants(db: AsyncSession = Depends(get_db), current_user: User
         {
             "id": str(u.id), "full_name": u.full_name, "email": u.email,
             "status": review.status, "feedback": review.feedback,
-            "university": profile.university if profile else None,
+            "university": (
+                aff_by_id[u.affiliation_id].name
+                if u.affiliation_id and u.affiliation_id in aff_by_id
+                else (profile.university or profile.graduated_university if profile else None)
+            ),
             "city_of_residence": cities_by_id.get(profile.city_of_residence_id) if profile else None,
             "referred_by_ambassador_id": str(u.invited_by_id) if u.invited_by_id else None,
             "created_at": u.created_at,

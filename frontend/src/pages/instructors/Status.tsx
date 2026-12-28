@@ -16,6 +16,8 @@ import {
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { PageHeader, Spinner } from "@/pages/instructors/components/common"
+import { InternOnboardingNotice } from "@/pages/instructors/components/InternOnboardingNotice"
+import { useAuth } from "@/context/AuthContext"
 import { ensureAbsoluteUrl, getErrorMessage } from "@/lib/utils"
 import { useToast } from "@/components/ui/toast"
 
@@ -289,6 +291,7 @@ function DeadlineCountdownCard({
 }
 
 export default function Status() {
+  const { currentUser } = useAuth()
   const qc = useQueryClient()
   const toast = useToast()
   const [videoLink, setVideoLink] = useState("")
@@ -364,10 +367,17 @@ export default function Status() {
     submitAssessment.mutate()
   }
 
+  const isInternOnboarding =
+    status?.also_grant_role === "intern" || currentUser?.applicant_also_grant_role === "intern"
+  const pageSubtitle = isInternOnboarding
+    ? "Complete the instructor onboarding pipeline below to finalize your SpacePoint internship."
+    : "Track your progress through the instructor pipeline."
+
   if (isLoading) return <Spinner />
   if (isError || !status) return (
     <div>
-      <PageHeader title="Application Status" subtitle="Track your progress through the instructor pipeline." />
+      <PageHeader title="Application Status" subtitle={pageSubtitle} />
+      {isInternOnboarding && <InternOnboardingNotice />}
       <p className="text-sm text-muted-foreground">No application found. Please apply first.</p>
     </div>
   )
@@ -391,7 +401,9 @@ export default function Status() {
 
   return (
     <div>
-      <PageHeader title="Application Status" subtitle="Track your progress through the instructor pipeline." />
+      <PageHeader title="Application Status" subtitle={pageSubtitle} />
+
+      {isInternOnboarding && <InternOnboardingNotice />}
 
       <DeadlineCountdownCard
         phaseDeadline={status.phase_deadline}
@@ -605,7 +617,9 @@ export default function Status() {
               <div>
                 <p className="font-semibold">Approved!</p>
                 <p className="text-sm text-muted-foreground mt-1">
-                  Check your email for login credentials and your signed agreement.
+                  {isInternOnboarding
+                    ? "Check your email for your login credentials, signed agreement, and internship letter."
+                    : "Check your email for login credentials and your signed agreement."}
                 </p>
               </div>
             </div>

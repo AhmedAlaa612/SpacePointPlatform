@@ -90,7 +90,8 @@ export function TourProvider({
   const [autoStartResolvedKey, setAutoStartResolvedKey] = useState<string | null>(null);
   const activeIdsRef = useRef<string[]>([]);
   const customOnEndRef = useRef<((completed: boolean) => void) | undefined>(undefined);
-  const autoStartKey = `${user?.id ?? ""}:${surface}:${activeRole}:${pathname}`;
+  const isInternOnboarding = user?.applicant_also_grant_role === "intern";
+  const autoStartKey = `${user?.id ?? ""}:${surface}:${activeRole}:${pathname}:${isInternOnboarding ? "intern" : "std"}`;
   const isAutoStartResolved = autoStartResolvedKey === autoStartKey;
 
   // Keep `joyrideSteps` strictly dependent ONLY on `activeDefs` so route changes
@@ -222,7 +223,9 @@ export function TourProvider({
 
   // Start or replay the full tutorial manually when the user clicks "Tutorial"
   const startTour = useCallback(() => {
-    const candidates = resolveCandidateSteps(surface, activeRole, studentNavConfig);
+    const candidates = resolveCandidateSteps(surface, activeRole, studentNavConfig, {
+      isInternOnboarding,
+    });
     if (candidates.length === 0) return;
     activeIdsRef.current = candidates.map((c) => c.id);
     setActiveDefs(candidates);
@@ -230,7 +233,7 @@ export function TourProvider({
     setTimeout(() => {
       controls.reset(true);
     }, 50);
-  }, [surface, activeRole, studentNavConfig, controls]);
+  }, [surface, activeRole, studentNavConfig, isInternOnboarding, controls]);
 
   // Start any custom multi-page or in-page action tour
   const startCustomTour = useCallback(
@@ -275,7 +278,9 @@ export function TourProvider({
         setAutoStartResolvedKey(autoStartKey);
         return;
       }
-      const candidates = resolveCandidateSteps(surface, activeRole, studentNavConfig);
+      const candidates = resolveCandidateSteps(surface, activeRole, studentNavConfig, {
+        isInternOnboarding,
+      });
       if (candidates.length === 0) {
         setAutoStartResolvedKey(autoStartKey);
         return;
@@ -327,6 +332,7 @@ export function TourProvider({
     isAutoStartResolved,
     studentNavQuery.isFetched,
     studentNavConfig,
+    isInternOnboarding,
   ]);
 
   const value = useMemo<TourContextValue>(

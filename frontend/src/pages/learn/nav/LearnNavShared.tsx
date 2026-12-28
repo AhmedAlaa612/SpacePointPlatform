@@ -304,6 +304,7 @@ export function LearnProfileMenu({
   }, [surface]);
 
   const isApplicant = roles.includes("applicant");
+  const isInternApplicant = currentUser?.applicant_also_grant_role === "intern";
   const canApplyAsStudent = isStudentOnlyAccount(roles);
   const staffTargetRole =
     currentUser?.role &&
@@ -365,7 +366,8 @@ export function LearnProfileMenu({
             void navigate({ to: "/instructors/status" });
           }}
         >
-          <ArrowLeftRight className="size-3.5" /> Go to instructor application
+          <ArrowLeftRight className="size-3.5" />{" "}
+          {isInternApplicant ? "Continue internship onboarding" : "Go to instructor application"}
         </DropdownMenuItem>
       )}
       {canApplyAsStudent && internEligibility?.eligible && (

@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react"
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useSearch } from "@tanstack/react-router"
-import { Trash2, UserPlus, FileText, Pencil, UserX, UserCheck } from "lucide-react"
+import { Trash2, UserPlus, FileText, Pencil, UserX, UserCheck, Download, X } from "lucide-react"
 import type { Role, User } from "@/types/shared"
 import { ROLE_LABEL } from "@/types/shared"
 import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { UserProfileModal } from "@/components/UserProfileModal"
 import { AVATAR_PRESETS } from "@/components/games/avatarPresets"
 import type { Team } from "@/types/interns"
-import { getUsersPagedApi, createUserApi, updateUserApi, deleteUserApi, getUserPasswordResetLinkApi } from "@/api/admin/users"
+import { getUsersPagedApi, exportUsersCsvApi, createUserApi, updateUserApi, deleteUserApi, getUserPasswordResetLinkApi } from "@/api/admin/users"
+import { AffiliationSelect } from "@/components/ui/AffiliationSelect"
 import { getTeamsApi, addTeamMemberApi } from "@/api/interns/teams"
 import { listAdminTemplatesApi, adminGenerateDocumentApi } from "@/api/documents"
 import { getSettingsApi } from "@/api/admin/settings"
@@ -68,6 +69,11 @@ export default function Users() {
   const [search, setSearch] = useState("")
   const debouncedSearch = useDebouncedValue(search, 250)
   const [roleFilter, setRoleFilter] = useState<Role | "all">(searchRole ?? "all")
+  const [affiliationId, setAffiliationId] = useState<string>("")
+  const [affiliationName, setAffiliationName] = useState<string>("")
+  const [onboardedFrom, setOnboardedFrom] = useState<string>("")
+  const [onboardedTo, setOnboardedTo] = useState<string>("")
+  const [exportingCsv, setExportingCsv] = useState(false)
   const [view, setView] = useState<"staff" | "students" | "organizations">(
     searchView === "students" || searchView === "organizations"
       ? searchView
@@ -92,23 +98,53 @@ export default function Users() {
 
   useEffect(() => {
     setPage(1)
-  }, [debouncedSearch, roleFilter, view, pageSize])
+  }, [debouncedSearch, roleFilter, view, affiliationId, affiliationName, onboardedFrom, onboardedTo, pageSize])
 
   const studentsOnly = view === "students"
   const organizationsOnly = view === "organizations"
+  const isInternFilter = !studentsOnly && !organizationsOnly && roleFilter === "intern"
+
+  const activeFilters = {
+    view,
+    role: !studentsOnly && roleFilter !== "all" ? roleFilter : undefined,
+    q: debouncedSearch.trim() || undefined,
+    affiliation_id: !organizationsOnly && affiliationId ? affiliationId : undefined,
+    affiliation: !organizationsOnly && !affiliationId && affiliationName.trim() ? affiliationName.trim() : undefined,
+    onboarded_from: isInternFilter && onboardedFrom ? onboardedFrom : undefined,
+    onboarded_to: isInternFilter && onboardedTo ? onboardedTo : undefined,
+  }
 
   const { data: usersPage, isLoading, isFetching } = useQuery({
-    queryKey: ["users", "paged", view, roleFilter, debouncedSearch, page, pageSize],
+    queryKey: [
+      "users",
+      "paged",
+      view,
+      roleFilter,
+      debouncedSearch,
+      affiliationId,
+      affiliationName,
+      isInternFilter ? onboardedFrom : "",
+      isInternFilter ? onboardedTo : "",
+      page,
+      pageSize,
+    ],
     queryFn: () =>
       getUsersPagedApi({
-        view,
-        role: !studentsOnly && roleFilter !== "all" ? roleFilter : undefined,
-        q: debouncedSearch.trim() || undefined,
+        ...activeFilters,
         page,
         page_size: pageSize,
       }),
     placeholderData: keepPreviousData,
   })
+
+  const handleExportCsv = async () => {
+    try {
+      setExportingCsv(true)
+      await exportUsersCsvApi(activeFilters)
+    } finally {
+      setExportingCsv(false)
+    }
+  }
 
   const filteredUsers = usersPage?.items ?? []
   const totalUsers = usersPage?.total ?? 0
@@ -171,9 +207,17 @@ export default function Users() {
                   if (val === "organization") {
                     setView("organizations")
                     setRoleFilter("all")
+                    setAffiliationId("")
+                    setAffiliationName("")
+                    setOnboardedFrom("")
+                    setOnboardedTo("")
                   } else {
                     if (organizationsOnly) setView("staff")
                     setRoleFilter(val)
+                    if (val !== "intern") {
+                      setOnboardedFrom("")
+                      setOnboardedTo("")
+                    }
                   }
                 }}
                 disabled={studentsOnly}
@@ -184,14 +228,81 @@ export default function Users() {
                   <option key={r} value={r}>{ROLE_LABEL[r]}</option>
                 ))}
               </select>
+              {!organizationsOnly && (
+                <div className="w-full sm:w-60">
+                  <AffiliationSelect
+                    value={affiliationName}
+                    selectedId={affiliationId}
+                    onChange={(name, opt) => {
+                      setAffiliationName(name)
+                      setAffiliationId(opt?.id ?? "")
+                    }}
+                    onSelectOption={(opt) => {
+                      setAffiliationId(opt?.id ?? "")
+                      setAffiliationName(opt?.name ?? "")
+                    }}
+                    roleScope={isInternFilter ? "intern" : studentsOnly ? "student" : undefined}
+                    allowCreate={false}
+                    showCounts
+                    placeholder="All affiliations"
+                    buttonClassName="h-9 px-3 rounded-xl text-sm bg-card"
+                  />
+                </div>
+              )}
+              {isInternFilter && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    type="date"
+                    aria-label="Onboarded from"
+                    title="Accepted / onboarded from"
+                    value={onboardedFrom}
+                    onChange={(e) => setOnboardedFrom(e.target.value)}
+                    className="h-9 px-2.5 border border-border bg-card text-foreground rounded-xl text-xs focus:outline-none focus:border-primary"
+                  />
+                  <span className="text-xs text-muted-foreground">to</span>
+                  <input
+                    type="date"
+                    aria-label="Onboarded to"
+                    title="Accepted / onboarded to"
+                    value={onboardedTo}
+                    onChange={(e) => setOnboardedTo(e.target.value)}
+                    className="h-9 px-2.5 border border-border bg-card text-foreground rounded-xl text-xs focus:outline-none focus:border-primary"
+                  />
+                  {(onboardedFrom || onboardedTo) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOnboardedFrom("")
+                        setOnboardedTo("")
+                      }}
+                      title="Clear date range"
+                      className="h-9 px-2 rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-            <button
-              data-tour="admin-new-user-btn"
-              onClick={() => setCreateOpen(true)}
-              className="flex items-center gap-1.5 h-9 px-4 bg-primary text-primary-foreground text-sm font-medium rounded-xl hover:opacity-90 transition-colors shrink-0"
-            >
-              <UserPlus size={14} /> {organizationsOnly ? "New organization" : "New user"}
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {isInternFilter && (
+                <button
+                  type="button"
+                  onClick={() => void handleExportCsv()}
+                  disabled={exportingCsv || totalUsers === 0}
+                  className="flex items-center gap-1.5 h-9 px-3.5 border border-border bg-card text-foreground text-sm font-medium rounded-xl hover:bg-muted transition-colors shrink-0 disabled:opacity-50"
+                >
+                  <Download size={14} /> {exportingCsv ? "Exporting…" : "Export CSV"}
+                </button>
+              )}
+              <button
+                data-tour="admin-new-user-btn"
+                onClick={() => setCreateOpen(true)}
+                className="flex items-center gap-1.5 h-9 px-4 bg-primary text-primary-foreground text-sm font-medium rounded-xl hover:opacity-90 transition-colors shrink-0"
+              >
+                <UserPlus size={14} /> {organizationsOnly ? "New organization" : "New user"}
+              </button>
+            </div>
           </div>
 
         <div className="flex justify-center">
@@ -206,6 +317,12 @@ export default function Users() {
                 onClick={() => {
                   setView(v.key)
                   setRoleFilter("all")
+                  setOnboardedFrom("")
+                  setOnboardedTo("")
+                  if (v.key === "organizations") {
+                    setAffiliationId("")
+                    setAffiliationName("")
+                  }
                 }}
                 className={cn(
                   "h-7 px-3 rounded-lg transition-colors cursor-pointer",
@@ -259,8 +376,11 @@ export default function Users() {
                   </div>
                   <p className="text-xs text-muted-foreground truncate">
                     {u.email}
-                    {!organizationsOnly && u.organization_name ? ` · ${u.organization_name}` : ""}
-                    {u.organization_city ? ` · ${u.organization_city}` : ""}
+                    {!organizationsOnly && u.affiliation_name ? ` · ${u.affiliation_name}` : ""}
+                    {isInternFilter && u.intern_ref_number ? ` · Ref ${u.intern_ref_number}` : ""}
+                    {isInternFilter && u.intern_onboarded_at ? ` · Accepted ${u.intern_onboarded_at}` : ""}
+                    {!organizationsOnly && !u.affiliation_name && u.organization_name ? ` · ${u.organization_name}` : ""}
+                    {organizationsOnly && u.organization_city ? ` · ${u.organization_city}` : ""}
                   </p>
                   <div className="flex sm:hidden flex-wrap gap-1 mt-1.5">
                     {u.roles.map((r) => (

@@ -143,11 +143,17 @@ async def get_student_excuse_letter_status(
                 my_sid = sid
 
             u_uni = ""
-            org_id = u.organization_id or (contact.organization_id if contact else None)
-            if org_id:
-                org = await db.get(Organization, org_id)
-                if org:
-                    u_uni = org.name_latin or org.name_arabic or ""
+            if u.affiliation_id:
+                from app.models.affiliation import Affiliation
+                aff = await db.get(Affiliation, u.affiliation_id)
+                if aff:
+                    u_uni = aff.name
+            if not u_uni:
+                org_id = u.organization_id or (contact.organization_id if contact else None)
+                if org_id:
+                    org = await db.get(Organization, org_id)
+                    if org and org.owner_user_id is None:
+                        u_uni = org.name_latin or org.name_arabic or ""
 
             if u.id == current.id:
                 my_uni = u_uni
@@ -184,7 +190,7 @@ async def update_team_student_ids(
     """Allows students to save their own University ID/name and their teammates' details."""
     from app.models.team import Team, TeamMember
     from app.models.spine.contact import Contact
-    from app.services.spine.identity import resolve_or_create_organization
+    from app.services.affiliations import resolve_or_create_affiliation, set_user_affiliation
 
     team = (await db.execute(
         select(Team).join(TeamMember, TeamMember.team_id == Team.id).where(
@@ -221,30 +227,21 @@ async def update_team_student_ids(
 
         if "university_name" in item:
             u_val = (item.get("university_name") or "").strip()
-            if u_val:
-                org_row = await resolve_or_create_organization(db, u_val, org_type="university")
-                target_u.organization_id = org_row.id
-                if target_u.contact_id:
-                    contact = await db.get(Contact, target_u.contact_id)
-                    if contact:
-                        contact.organization_id = org_row.id
-            else:
-                target_u.organization_id = None
-                if target_u.contact_id:
-                    contact = await db.get(Contact, target_u.contact_id)
-                    if contact:
-                        contact.organization_id = None
+            await set_user_affiliation(
+                db,
+                target_u,
+                affiliation_name=u_val,
+                kind="university",
+                overwrite_with_none=True,
+            )
 
     if body.team_university_name and body.team_university_name.strip():
-        t_org = await resolve_or_create_organization(db, body.team_university_name.strip(), org_type="university")
-        for mid in team_user_ids:
-            u_mem = await db.get(User, mid)
-            if u_mem and not u_mem.organization_id:
-                u_mem.organization_id = t_org.id
-                if u_mem.contact_id:
-                    c = await db.get(Contact, u_mem.contact_id)
-                    if c:
-                        c.organization_id = t_org.id
+        t_aff = await resolve_or_create_affiliation(db, body.team_university_name.strip(), kind="university")
+        if t_aff is not None:
+            for mid in team_user_ids:
+                u_mem = await db.get(User, mid)
+                if u_mem and not u_mem.affiliation_id:
+                    u_mem.affiliation_id = t_aff.id
 
     await db.commit()
     return {"status": "ok"}

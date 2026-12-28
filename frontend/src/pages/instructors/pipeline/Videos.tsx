@@ -7,6 +7,8 @@ import type { VideoSubmission } from "@/types/instructors"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { PageHeader, Spinner, StatusPill } from "@/pages/instructors/components/common"
+import { InternOnboardingNotice } from "@/pages/instructors/components/InternOnboardingNotice"
+import { useAuth } from "@/context/AuthContext"
 import { isKnownEmbedHost, toEmbedUrl } from "@/lib/embed"
 
 const MIN_WORDS = 200
@@ -84,7 +86,9 @@ function VideoCard({ video }: { video: VideoSubmission }) {
 }
 
 export default function Videos() {
+  const { currentUser } = useAuth()
   const { data: videos, isLoading } = useQuery({ queryKey: ["instructor-videos"], queryFn: listVideosApi })
+  const isInternOnboarding = currentUser?.applicant_also_grant_role === "intern"
 
   if (isLoading || !videos) return <Spinner />
 
@@ -98,6 +102,7 @@ export default function Videos() {
         title="Phase 1 — Video Summaries"
         subtitle="Watch the following foundational videos and provide a detailed summary (minimum 200 words each) demonstrating your understanding. You can save your progress as a draft and submit when ready."
       />
+      {isInternOnboarding && <InternOnboardingNotice compact />}
       <div className="flex flex-col gap-6">
         {videos.map((v) => (
           <VideoCard key={v.id} video={v} />
