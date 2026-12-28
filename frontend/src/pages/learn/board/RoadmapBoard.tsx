@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Lightbulb, LogOut, RotateCcw, Users } from "lucide-react";
+import { FileText, Lightbulb, LogOut, Package, RotateCcw, Users } from "lucide-react";
 import {
   fetchChecklist, observerResetProgressApi, observerResetTeamApi, observerUnassignApi,
   type LmsProgramChecklistItem,
@@ -12,6 +12,8 @@ import { TileField } from "./TileField";
 import { FinalGateBar } from "./FinalGateBar";
 import { TaskDrawer } from "./TaskDrawer";
 import { CheckpointDrawer } from "./CheckpointDrawer";
+import { KitHandoverStepDrawer } from "./KitHandoverStepDrawer";
+import { KitStatusDrawer } from "./KitStatusDrawer";
 import { StudentTeamResultCard } from "@/components/competitions/StudentTeamResultCard";
 import { ObserverTeamModal } from "@/components/lms/ObserverTeamModal";
 import { LockedTaskModal } from "./LockedTaskModal";
@@ -35,6 +37,7 @@ export default function RoadmapBoard() {
   const [lockedItem, setLockedItem] = useState<LmsProgramChecklistItem | null>(null);
   const [showTeamModal, setShowTeamModal] = useState(false);
   const [showInvitationModal, setShowInvitationModal] = useState(false);
+  const [showKitDrawer, setShowKitDrawer] = useState(false);
   // Observer mode (2026-10) — which reset is in flight, so its button reads
   // busy and double-clicks can't stack two resets.
   const [observerBusy, setObserverBusy] = useState<"mine" | "team" | "leave" | null>(null);
@@ -263,6 +266,35 @@ export default function RoadmapBoard() {
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
+              {(checklist.kit_summary?.has_handover_steps || checklist.kit_summary?.kit_id) && (
+                <button
+                  type="button"
+                  onClick={() => setShowKitDrawer(true)}
+                  className={cn(
+                    "inline-flex items-center gap-2 px-3.5 py-2 rounded-[10px] border bg-transparent hover:bg-sp-high transition-colors font-semibold text-xs sm:text-sm cursor-pointer w-fit self-start shrink-0",
+                    checklist.kit_summary?.current_state === "issue"
+                      ? "border-rose-500 text-rose-500"
+                      : checklist.kit_summary?.current_state === "ok"
+                        ? "border-green-600 text-foreground"
+                        : "border-sp-control text-sp-ink",
+                  )}
+                >
+                  <Package className="size-4" />
+                  <span className={checklist.kit_summary?.kit_label ? "font-mono" : ""}>
+                    {checklist.kit_summary?.kit_label || "Kit"}
+                  </span>
+                  {checklist.kit_summary?.current_state === "issue" && (
+                    <span className="px-1.5 py-0.5 rounded-[10px] border border-rose-500 text-rose-500 text-[11px] font-semibold">
+                      Issue
+                    </span>
+                  )}
+                  {checklist.kit_summary?.current_state === "ok" && (
+                    <span className="px-1.5 py-0.5 rounded-[10px] border border-green-600 text-green-600 text-[11px] font-semibold">
+                      OK
+                    </span>
+                  )}
+                </button>
+              )}
               {letterStatus?.enabled && (
                 <button
                   type="button"
@@ -357,6 +389,15 @@ export default function RoadmapBoard() {
           cohortId={checklist.cohort_id}
           onClose={() => setOpenItemId(null)} onChanged={invalidate}
         />
+      ) : openItem?.item_type === "kit_handover" ? (
+        <KitHandoverStepDrawer
+          key={openItem.id}
+          item={openItem}
+          assignmentId={assignmentId}
+          teamFinalLocked={!!checklist.team_final_locked_at}
+          onClose={() => setOpenItemId(null)}
+          onChanged={invalidate}
+        />
       ) : (
         <TaskDrawer
           key={openItem?.id ?? "closed"} item={openItem} items={items} assignmentId={assignmentId}
@@ -386,6 +427,15 @@ export default function RoadmapBoard() {
           cohortId={checklist.cohort_id}
           open={showInvitationModal}
           onClose={() => setShowInvitationModal(false)}
+        />
+      )}
+
+      {(checklist.kit_summary?.has_handover_steps || checklist.kit_summary?.kit_id) && (
+        <KitStatusDrawer
+          assignmentId={assignmentId}
+          open={showKitDrawer}
+          onClose={() => setShowKitDrawer(false)}
+          onChanged={invalidate}
         />
       )}
     </div>

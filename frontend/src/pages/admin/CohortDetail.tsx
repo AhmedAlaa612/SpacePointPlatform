@@ -22,6 +22,7 @@ import { CohortCallsPanel } from "@/pages/admin/components/CohortCallsPanel"
 import CohortStaffingPanel from "@/pages/admin/components/CohortStaffingPanel"
 import CohortDayReviewsPanel from "@/pages/admin/components/CohortDayReviewsPanel"
 import { CohortKitsPanel } from "@/pages/admin/components/CohortKitsPanel"
+import { CohortKitHandoversPanel } from "@/pages/admin/components/CohortKitHandoversPanel"
 import { CohortRolesPanel } from "@/pages/admin/components/CohortRolesPanel"
 import { SessionPreQuizOpsPanel } from "@/pages/admin/components/SessionPreQuizOpsPanel"
 import { AssessmentAssignmentPanel } from "@/pages/admin/components/AssessmentAssignmentPanel"
@@ -83,6 +84,7 @@ type CohortTab =
   | "progress"
   | "analysis"
   | "judging"
+  | "kits"
   | "certificates"
 
 const TABS: { key: CohortTab; label: string }[] = [
@@ -93,6 +95,7 @@ const TABS: { key: CohortTab; label: string }[] = [
   { key: "progress", label: "Progress" },
   { key: "analysis", label: "Analysis" },
   { key: "judging", label: "Judging" },
+  { key: "kits", label: "Kits" },
   { key: "certificates", label: "Certificates" },
 ]
 
@@ -157,11 +160,11 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
     ? "/organization/programs/$cohortId/sessions/$sessionId"
     : "/operations/cohorts/$cohortId/sessions/$sessionId"
   const visibleTabs = isPartnerUser
-    ? TABS.filter((t) => t.key !== "judging" || Boolean(cohort.program_is_competition))
+    ? TABS.filter((t) => t.key !== "kits" && (t.key !== "judging" || Boolean(cohort.program_is_competition)))
     : isLmsOnlyGranted
-      ? TABS.filter((t) => t.key === "lms" || t.key === "progress" || t.key === "analysis")
+      ? TABS.filter((t) => t.key === "lms" || t.key === "progress" || t.key === "analysis" || (t.key === "kits" && !isPartnerMode))
       : isOpsGranted
-        ? TABS
+        ? TABS.filter((t) => t.key !== "kits" || !isPartnerMode)
         : TABS.filter((t) => t.key === "lms")
 
   const [accessModalOpen, setAccessModalOpen] = useState(false)
@@ -1270,6 +1273,17 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
               cohortName={cohort.name}
               readOnly={!canEditCohort}
             />
+          )}
+        </div>
+      )}
+
+      {tab === "kits" && !isPartnerUser && !isPartnerMode && (
+        <div className="flex flex-col gap-6">
+          <CohortKitHandoversPanel cohort={cohort} canEdit={canEditCohort} />
+          {!isPartnerUser && !isLmsOnlyGranted && (
+            <div className="pt-6 border-t border-border">
+              <CohortKitsPanel cohort={cohort} />
+            </div>
           )}
         </div>
       )}

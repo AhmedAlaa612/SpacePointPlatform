@@ -1,5 +1,5 @@
 import { isAxiosError } from "axios"
-import { BookOpen, Rocket, Link2, Upload, FileText, ClipboardCheck, Calendar, HelpCircle, Users, Flag, Gamepad2, Megaphone } from "lucide-react"
+import { BookOpen, Rocket, Link2, Upload, FileText, ClipboardCheck, Calendar, HelpCircle, Users, Flag, Gamepad2, Megaphone, Package } from "lucide-react"
 import { MISSION_STEP_KEYS, type LmsProgramItem, type LmsProgramItemInput, type LmsProgramItemType } from "@/api/lms_admin"
 
 export function errorDetail(err: unknown, fallback: string): string {
@@ -41,6 +41,8 @@ export function itemToInput(item: LmsProgramItem): LmsProgramItemInput {
     guideline_url: item.guideline_url, checkpoint_label: item.checkpoint_label,
     max_team_size: item.max_team_size,
     mission_summary_max_words: item.mission_summary_max_words ?? null,
+    kit_template_id: item.kit_template_id ?? null,
+    kit_allow_datasheets: item.kit_allow_datasheets ?? true,
     arcade_game_id: item.arcade_game_id, arcade_game_mode: item.arcade_game_mode,
     book_id: item.book_id ?? null,
     book_edition_id: item.book_edition_id ?? null,
@@ -64,6 +66,7 @@ export const ITEM_TYPES: { value: LmsProgramItemType; label: string; icon: typeo
   { value: "quiz", label: "Quiz", icon: HelpCircle },
   { value: "team_setup", label: "Team setup", icon: Users },
   { value: "mission_summary", label: "Mission summary", icon: Megaphone },
+  { value: "kit_handover", label: "Kit handover", icon: Package },
   { value: "checkpoint", label: "Checkpoint", icon: Flag },
 ]
 
@@ -73,7 +76,7 @@ export const ITEM_TYPES: { value: LmsProgramItemType; label: string; icon: typeo
 // course/pdf/session stay individual on purpose (see that rule's own
 // comment for why). `mission_summary` is always team-scoped (2026-12) and
 // never offers the choice, so it isn't a member here — see ALWAYS_TEAM_TYPES.
-export const TEAM_SCOPABLE_TYPES = new Set<LmsProgramItemType>(["submission", "external_link", "manual", "mission_run"])
+export const TEAM_SCOPABLE_TYPES = new Set<LmsProgramItemType>(["submission", "external_link", "manual", "mission_run", "kit_handover"])
 
 /** Item types with no individual variant at all — authoring forces
  * scope="team" and hides the scope picker (see validate_item_payload). */

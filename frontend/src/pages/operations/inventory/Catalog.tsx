@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Boxes, Building2, CornerDownRight, ExternalLink, FileText, Globe, ImagePlus, Layers, MapPin, Pencil, Plus, Search, Star, Tag, Trash2, Truck, Upload, X } from "lucide-react"
+import { Boxes, Building2, CornerDownRight, ExternalLink, FileText, Globe, ImagePlus, Layers, MapPin, Package, Pencil, Plus, Search, Star, Tag, Trash2, Truck, Upload, X } from "lucide-react"
 import type { City, Item, ItemCategory, ItemCategoryDef, ItemSubcategoryDef, KitTemplate, Location, StockLevel, Warehouse } from "@/types/inventory"
 import { ImageCropModal } from "@/components/ui/ImageCropModal"
 import {
@@ -17,6 +17,7 @@ import {
   deleteItemCategoryApi,
   deleteItemSubcategoryApi,
   deleteTemplateApi,
+  deleteTemplatePhotoApi,
   getCitiesApi,
   getItemCategoriesApi,
   getItemsApi,
@@ -39,7 +40,9 @@ import {
   updateLocationApi,
   updateTemplateApi,
   updateWarehouseApi,
+  uploadTemplatePhotoApi,
 } from "@/api/inventory"
+import { resizeImageForUpload } from "@/lib/imageResize"
 import { ConfirmDialog, Field, Modal, ModalActions, Spinner } from "@/pages/admin/components/common"
 import { LogoAvatar } from "@/components/inventory/LogoField"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -214,9 +217,45 @@ function TemplateModal({ existing, onClose }: { existing?: KitTemplate | null; o
   const isEdit = !!existing
   const [name, setName] = useState(existing?.name ?? "")
   const [code, setCode] = useState(existing?.code ?? "")
+  const [caption, setCaption] = useState("")
+  const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [error, setError] = useState("")
+  const photoInputRef = useRef<HTMLInputElement>(null)
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["inv-templates"] })
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ["inv-templates"] })
+    if (existing?.id) queryClient.invalidateQueries({ queryKey: ["inv-template", existing.id] })
+  }
+
+  const { data: detail } = useQuery({
+    queryKey: ["inv-template", existing?.id],
+    queryFn: () => getTemplateApi(existing!.id),
+    enabled: isEdit && !!existing?.id,
+  })
+  const photos = detail?.reference_photos ?? []
+
+  const deletePhoto = useMutation({
+    mutationFn: (photoId: string) => deleteTemplatePhotoApi({ templateId: existing!.id, photoId }),
+    onSuccess: invalidate,
+    onError: (e: any) => setError(e?.response?.data?.detail ?? "Could not delete photo"),
+  })
+
+  const handlePhotoSelect = async (file: File | undefined) => {
+    if (!file || !existing?.id) return
+    setUploadingPhoto(true)
+    setError("")
+    try {
+      const resized = await resizeImageForUpload(file)
+      await uploadTemplatePhotoApi({ id: existing.id, file: resized, caption: caption.trim() || undefined })
+      setCaption("")
+      invalidate()
+    } catch (e: any) {
+      setError(e?.response?.data?.detail ?? "Could not upload photo")
+    } finally {
+      setUploadingPhoto(false)
+      if (photoInputRef.current) photoInputRef.current.value = ""
+    }
+  }
 
   const mutation = useMutation({
     mutationFn: () => isEdit
@@ -232,21 +271,80 @@ function TemplateModal({ existing, onClose }: { existing?: KitTemplate | null; o
         <input
           value={name} onChange={(e) => setName(e.target.value)}
           placeholder="SatKit v1, Mission Payload Kit…"
-          className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm"
+          className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-[10px] text-sm"
         />
       </Field>
       <Field label="Code">
         <input
           value={code} onChange={(e) => setCode(e.target.value.toUpperCase())}
           placeholder="SATKIT"
-          className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm font-mono uppercase"
+          className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-[10px] text-sm font-mono uppercase"
         />
         <p className="text-xs text-muted-foreground mt-1">
-          Label prefix — kits of this type are numbered SP-{code || "…"}-0001.
+          SP-{code || "…"}-0001
         </p>
       </Field>
 
-      {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+      {isEdit && (
+        <div className="flex flex-col gap-3 pt-2 border-t border-border">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-semibold text-foreground">Reference Photos</span>
+            <span className="text-xs text-muted-foreground tabular-nums">{photos.length}</span>
+          </div>
+
+          {photos.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {photos.map((p) => (
+                <div key={p.id} className="relative rounded-[10px] border border-border bg-background overflow-hidden flex flex-col">
+                  {p.url && (
+                    <img src={p.url} alt={p.caption || "Reference"} className="w-full h-24 object-cover" />
+                  )}
+                  <div className="flex items-center justify-between gap-1 px-2 py-1.5">
+                    <span className="text-xs text-foreground break-words">
+                      {p.caption || "Reference"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => deletePhoto.mutate(p.id)}
+                      className="text-muted-foreground hover:text-rose-500 shrink-0 cursor-pointer"
+                      aria-label="Delete photo"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              placeholder="Caption (e.g. CDHS bag)"
+              className="flex-1 h-9 px-3 border border-border bg-background text-foreground rounded-[10px] text-sm"
+            />
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => void handlePhotoSelect(e.target.files?.[0])}
+            />
+            <button
+              type="button"
+              disabled={uploadingPhoto}
+              onClick={() => photoInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-[10px] border border-border bg-transparent hover:bg-secondary text-sm font-medium text-foreground disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <ImagePlus size={14} />
+              <span>{uploadingPhoto ? "Uploading..." : "Add photo"}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {error && <p className="text-xs text-rose-500">{error}</p>}
 
       <ModalActions
         onCancel={onClose}
@@ -256,6 +354,118 @@ function TemplateModal({ existing, onClose }: { existing?: KitTemplate | null; o
         label={isEdit ? "Save" : "Create"}
       />
     </Modal>
+  )
+}
+
+function SearchableItemPicker({
+  items,
+  value,
+  onChange,
+}: {
+  items: Item[]
+  value: string
+  onChange: (id: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+  const containerRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", onDocClick)
+    return () => document.removeEventListener("mousedown", onDocClick)
+  }, [])
+
+  const selected = items.find((i) => i.id === value) ?? null
+  const q = query.trim().toLowerCase()
+  const filtered = q
+    ? items.filter((i) =>
+        i.name.toLowerCase().includes(q) ||
+        i.category.toLowerCase().includes(q) ||
+        (i.subcategory ?? "").toLowerCase().includes(q)
+      )
+    : items
+
+  return (
+    <div ref={containerRef} className="relative flex-1 min-w-[200px]">
+      <button
+        type="button"
+        onClick={() => {
+          setOpen((v) => !v)
+          setTimeout(() => inputRef.current?.focus(), 0)
+        }}
+        className="w-full h-9 px-3 rounded-[10px] border border-border bg-background text-sm text-left flex items-center justify-between gap-2 cursor-pointer hover:border-primary/60 transition-colors"
+      >
+        <span className={cn("flex items-center gap-2 min-w-0", selected ? "text-foreground" : "text-muted-foreground")}>
+          {selected ? (
+            <>
+              {selected.image_url ? (
+                <img src={selected.image_url} alt={selected.name} className="w-5 h-5 rounded-[6px] object-cover border border-border shrink-0" />
+              ) : (
+                <Package size={14} className="text-muted-foreground shrink-0" />
+              )}
+              <span className="truncate">{selected.name}</span>
+            </>
+          ) : (
+            <span>Choose an item…</span>
+          )}
+        </span>
+        <Search size={13} className="text-muted-foreground shrink-0" />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 right-0 bottom-full mb-1.5 z-50 rounded-[10px] border border-border bg-card shadow-lg overflow-hidden flex flex-col">
+          <div className="p-2 border-b border-border flex items-center gap-2">
+            <Search size={14} className="text-muted-foreground shrink-0" />
+            <input
+              ref={inputRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search items…"
+              className="flex-1 h-8 px-2 rounded-[10px] border border-border bg-background text-sm text-foreground focus:outline-none focus:border-primary"
+            />
+          </div>
+          <div className="max-h-60 overflow-y-auto divide-y divide-border">
+            {filtered.length === 0 ? (
+              <p className="px-3 py-4 text-xs text-muted-foreground text-center">No matching items</p>
+            ) : (
+              filtered.map((i) => (
+                <button
+                  key={i.id}
+                  type="button"
+                  onClick={() => {
+                    onChange(i.id)
+                    setQuery("")
+                    setOpen(false)
+                  }}
+                  className={cn(
+                    "w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-secondary transition-colors cursor-pointer",
+                    value === i.id && "bg-primary/10",
+                  )}
+                >
+                  {i.image_url ? (
+                    <img src={i.image_url} alt={i.name} className="w-8 h-8 rounded-[8px] object-cover border border-border shrink-0" />
+                  ) : (
+                    <Package size={16} className="text-muted-foreground shrink-0" />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-foreground break-words">{i.name}</p>
+                    <p className="text-xs text-muted-foreground capitalize">
+                      {i.category}{i.subcategory ? ` — ${i.subcategory}` : ""}
+                    </p>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -269,6 +479,8 @@ function TemplateLines({ templateId, canManage }: { templateId: string; canManag
   const [adding, setAdding] = useState(false)
   const [newItemId, setNewItemId] = useState("")
   const [newQty, setNewQty] = useState(1)
+  const [removingLine, setRemovingLine] = useState<{ item_id: string; item_name: string } | null>(null)
+  const [lightbox, setLightbox] = useState<{ url: string; caption?: string | null } | null>(null)
 
   // The API replaces the whole list, so every edit sends the full set — no
   // diffing on the client, and a half-applied edit is impossible.
@@ -280,80 +492,172 @@ function TemplateLines({ templateId, canManage }: { templateId: string; canManag
   if (isLoading || !detail) return <div className="px-4 pb-4"><Spinner /></div>
 
   const lines = detail.items.map((l) => ({ item_id: l.item_id, required_qty: l.required_qty }))
+  const photos = detail.reference_photos ?? []
+  const itemById = new Map(items.map((i) => [i.id, i]))
+  const availableItems = items.filter((i) => !detail.items.some((l) => l.item_id === i.id))
 
   return (
-    <div className="border-t border-border px-4 py-3 flex flex-col gap-2">
-      {detail.items.map((line) => (
-        <div key={line.item_id} className="flex items-center justify-between gap-3">
-          <span className="text-sm text-foreground">{line.item_name}</span>
-          {canManage ? (
-            <div className="flex items-center gap-2">
-              <input
-                type="number" min={1} defaultValue={line.required_qty}
-                onBlur={(e) => {
-                  const qty = Math.max(1, Number(e.target.value) || 1)
-                  if (qty === line.required_qty) return
-                  save.mutate({
-                    id: templateId,
-                    lines: lines.map((l) => l.item_id === line.item_id ? { ...l, required_qty: qty } : l),
-                  })
-                }}
-                className="w-16 h-8 px-2 border border-border bg-background text-foreground rounded-lg text-sm text-right tabular-nums"
-              />
+    <div className="border-t border-border px-4 py-4 flex flex-col gap-5">
+      {photos.length > 0 && (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-foreground">{detail.name} Reference</h3>
+            <span className="text-xs text-muted-foreground tabular-nums">{photos.length} photos</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+            {photos.map((p) => (
               <button
-                onClick={() => save.mutate({ id: templateId, lines: lines.filter((l) => l.item_id !== line.item_id) })}
-                className="text-xs text-muted-foreground hover:text-red-600 px-1"
+                key={p.id}
+                type="button"
+                onClick={() => p.url && setLightbox({ url: p.url, caption: p.caption })}
+                className="text-left rounded-[10px] border border-border bg-background overflow-hidden hover:border-primary transition-colors cursor-pointer"
               >
-                Remove
+                {p.url && (
+                  <img
+                    src={p.url}
+                    alt={p.caption || "Reference"}
+                    className="w-full h-32 object-cover block"
+                  />
+                )}
+                {p.caption && (
+                  <div className="px-2.5 py-1.5 text-xs font-medium text-foreground break-words">
+                    {p.caption}
+                  </div>
+                )}
               </button>
-            </div>
-          ) : (
-            <span className="text-sm text-muted-foreground tabular-nums">{line.required_qty}</span>
-          )}
+            ))}
+          </div>
         </div>
-      ))}
-
-      {detail.items.length === 0 && (
-        <p className="text-sm text-muted-foreground py-2">
-          No parts list yet — nothing will be reported missing until there is one.
-        </p>
       )}
 
-      {canManage && (adding ? (
-        <div className="flex items-center gap-2 pt-2 border-t border-border">
-          <select
-            value={newItemId} onChange={(e) => setNewItemId(e.target.value)}
-            className="flex-1 h-9 px-2 border border-border bg-background text-foreground rounded-lg text-sm"
-          >
-            <option value="">Choose an item…</option>
-            {items
-              .filter((i) => !detail.items.some((l) => l.item_id === i.id))
-              .map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-          </select>
-          <input
-            type="number" min={1} value={newQty}
-            onChange={(e) => setNewQty(Math.max(1, Number(e.target.value) || 1))}
-            className="w-16 h-9 px-2 border border-border bg-background text-foreground rounded-lg text-sm text-right"
-          />
-          <button
-            disabled={!newItemId}
-            onClick={() => {
-              save.mutate({ id: templateId, lines: [...lines, { item_id: newItemId, required_qty: newQty }] })
-              setNewItemId(""); setNewQty(1); setAdding(false)
-            }}
-            className="h-9 px-3 bg-primary text-primary-foreground rounded-lg text-sm disabled:opacity-50"
-          >
-            Add
-          </button>
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-foreground">Items Included</h3>
+          <span className="text-xs text-muted-foreground tabular-nums">{detail.items.length}</span>
         </div>
-      ) : (
-        <button
-          onClick={() => setAdding(true)}
-          className="flex items-center gap-1.5 text-sm text-primary hover:underline w-fit pt-1"
-        >
-          <Plus size={13} /> Add a part
-        </button>
-      ))}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {detail.items.map((line) => {
+            const meta = itemById.get(line.item_id)
+            return (
+              <div key={line.item_id} className="flex items-center gap-3 p-2.5 rounded-[10px] border border-border bg-background">
+                {meta?.image_url ? (
+                  <img
+                    src={meta.image_url}
+                    alt={line.item_name}
+                    className="w-12 h-12 rounded-[10px] object-cover shrink-0 border border-border"
+                  />
+                ) : (
+                  <Package className="size-5 text-muted-foreground shrink-0 ml-1" />
+                )}
+                <div className="flex-1 min-w-0">
+                  <span className="text-sm font-medium text-foreground break-words leading-snug block">{line.item_name}</span>
+                </div>
+                {canManage ? (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input
+                      type="number" min={1} defaultValue={line.required_qty}
+                      onBlur={(e) => {
+                        const qty = Math.max(1, Number(e.target.value) || 1)
+                        if (qty === line.required_qty) return
+                        save.mutate({
+                          id: templateId,
+                          lines: lines.map((l) => l.item_id === line.item_id ? { ...l, required_qty: qty } : l),
+                        })
+                      }}
+                      className="w-16 h-8 px-2 border border-border bg-card text-foreground rounded-[10px] text-sm text-right tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setRemovingLine({ item_id: line.item_id, item_name: line.item_name })}
+                      title="Remove part"
+                      aria-label={`Remove ${line.item_name}`}
+                      className="p-1.5 rounded-[10px] text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-sm font-semibold text-muted-foreground tabular-nums shrink-0">x{line.required_qty}</span>
+                )}
+              </div>
+            )
+          })}
+        </div>
+
+        {detail.items.length === 0 && (
+          <p className="text-sm text-muted-foreground py-2">
+            No parts list yet — nothing will be reported missing until there is one.
+          </p>
+        )}
+
+        {canManage && (adding ? (
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-border">
+            <SearchableItemPicker
+              items={availableItems}
+              value={newItemId}
+              onChange={setNewItemId}
+            />
+            <input
+              type="number" min={1} value={newQty}
+              onChange={(e) => setNewQty(Math.max(1, Number(e.target.value) || 1))}
+              className="w-16 h-9 px-2 border border-border bg-background text-foreground rounded-[10px] text-sm text-right tabular-nums"
+            />
+            <button
+              disabled={!newItemId}
+              onClick={() => {
+                save.mutate({ id: templateId, lines: [...lines, { item_id: newItemId, required_qty: newQty }] })
+                setNewItemId(""); setNewQty(1); setAdding(false)
+              }}
+              className="h-9 px-4 bg-affair text-white rounded-[10px] text-sm font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              Add
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAdding(false); setNewItemId(""); setNewQty(1) }}
+              className="h-9 px-3 border border-border text-muted-foreground hover:text-foreground rounded-[10px] text-sm cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setAdding(true)}
+            className="flex items-center gap-1.5 text-sm font-medium text-primary hover:underline w-fit pt-1 cursor-pointer"
+          >
+            <Plus size={13} /> Add a part
+          </button>
+        ))}
+      </div>
+
+      {removingLine && (
+        <ConfirmDialog
+          title="Remove part"
+          description={`Remove "${removingLine.item_name}" from this kit template?`}
+          confirmLabel="Remove"
+          destructive
+          pending={save.isPending}
+          onCancel={() => setRemovingLine(null)}
+          onConfirm={() => {
+            save.mutate(
+              { id: templateId, lines: lines.filter((l) => l.item_id !== removingLine.item_id) },
+              { onSuccess: () => setRemovingLine(null) },
+            )
+          }}
+        />
+      )}
+
+      {lightbox && (
+        <Dialog open onOpenChange={(o) => !o && setLightbox(null)}>
+          <DialogContent className="sm:max-w-3xl">
+            <DialogHeader>
+              <DialogTitle>{lightbox.caption || "Reference Photo"}</DialogTitle>
+            </DialogHeader>
+            <img src={lightbox.url} alt={lightbox.caption || "Reference"} className="w-full max-h-[75vh] object-contain rounded-[10px]" />
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }
@@ -524,7 +828,7 @@ function Items() {
                 if (card.kind === "group") setViewingGroup(card.groupName)
                 else setInspectingItem(item)
               }}
-              className="w-44 shrink-0 snap-start sm:w-auto sm:shrink rounded-[10px] border border-border bg-card hover:border-primary/60 overflow-hidden flex flex-col cursor-pointer transition-colors"
+              className="w-60 shrink-0 snap-start sm:w-auto sm:shrink rounded-[10px] border border-border bg-card hover:border-primary/60 overflow-hidden flex flex-col cursor-pointer transition-colors"
             >
               <div onClick={(e) => e.stopPropagation()}>
                 <ItemPhoto item={item} canManage={canEditItems} />
@@ -568,7 +872,7 @@ function Items() {
                       <Boxes size={13} /> View sizes
                     </button>
                   ) : (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         onClick={() => setInspectingItem(item)}
                         className="flex-1 flex items-center justify-center gap-1.5 h-8 px-2.5 border border-primary/50 bg-transparent text-primary text-xs font-semibold rounded-[10px] hover:bg-primary/10 cursor-pointer"
@@ -593,7 +897,7 @@ function Items() {
                     </button>
                   )}
                   {canEditItems && (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         onClick={() => setEditing(item)}
                         className="flex-1 flex items-center justify-center gap-1.5 h-8 px-3 border border-border bg-background text-foreground text-xs font-medium rounded-lg hover:bg-muted/60 transition-colors"

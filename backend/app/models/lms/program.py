@@ -103,7 +103,7 @@ class LmsProgramItem(Base):
     owner_type = Column(String(16), nullable=False)
     owner_id = Column(UUID(as_uuid=True), nullable=False)
     position = Column(Integer, nullable=False)
-    # course|mission_run|external_link|submission|pdf|manual|session|quiz|team_setup|checkpoint|arcade_game|book|mission_summary
+    # course|mission_run|external_link|submission|pdf|manual|session|quiz|team_setup|checkpoint|arcade_game|book|mission_summary|kit_handover
     item_type = Column(String(16), nullable=False)
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
@@ -262,6 +262,14 @@ class LmsProgramItem(Base):
     book_chapter = Column(String(64), nullable=True)
     book_chapters = Column(JSONB, nullable=True)
     book_min_completion_pct = Column(Integer, nullable=True)
+
+    # A `kit_handover` item's optional default kit template (used to show
+    # reference photos & BOM before a specific physical kit is linked) and
+    # whether catalog item datasheets may be opened from the handover/Kit drawer.
+    kit_template_id = Column(
+        UUID(as_uuid=True), ForeignKey("kit_templates.id", ondelete="SET NULL"), nullable=True,
+    )
+    kit_allow_datasheets = Column(Boolean, nullable=False, default=True, server_default="true")
 
 
 class LmsProgramAssignment(Base):

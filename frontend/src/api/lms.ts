@@ -620,7 +620,8 @@ export async function submitCheckpointAnswer(
 
 export type LmsProgramItemType =
   | "course" | "mission_run" | "external_link" | "submission" | "pdf" | "manual" | "session" | "quiz" | "team_setup" | "checkpoint" | "arcade_game" | "book"
-  | "mission_summary";
+  | "mission_summary"
+  | "kit_handover";
 export type LmsProgramItemStatus = "pending" | "done" | "awaiting_confirmation";
 
 export type LmsProgramItemScope = "individual" | "team";
@@ -751,6 +752,8 @@ export interface LmsProgramChecklistItem {
    * (stored value or the server default of 100). Null for every other type.
    * The drawer's live counter checks against exactly this number. */
   mission_summary_max_words?: number | null;
+  kit_template_id?: string | null;
+  kit_allow_datasheets?: boolean;
 }
 
 export interface LmsProgramAssignmentSummary {
@@ -804,6 +807,15 @@ export interface LmsProgramChecklist {
   // Submit". Only ops can clear it again.
   team_final_locked_at: string | null;
   team_final_locked_by_name?: string | null;
+  kit_summary?: {
+    has_handover_steps: boolean;
+    allocation_id: string | null;
+    kit_id: string | null;
+    kit_label: string | null;
+    current_state: "unassigned" | "ok" | "issue";
+    allow_datasheets: boolean;
+    open_issue_count: number;
+  } | null;
   certificate_required: boolean;
   certificate_earned: boolean;
   items: LmsProgramChecklistItem[];

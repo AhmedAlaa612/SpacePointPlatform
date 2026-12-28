@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Plus, X, GripVertical, ImagePlus, Users, ExternalLink, Copy, Rocket, Target } from "lucide-react"
 import { EmptyState, Spinner } from "@/components/ui/primitives"
@@ -8,6 +9,7 @@ import { ImportChecklistModal } from "./ImportChecklistModal"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { VideoPlayer } from "@/components/video/VideoPlayer"
 import { useToast } from "@/components/ui/toast"
+import { useAuth } from "@/context/AuthContext"
 import { ensureAbsoluteUrl } from "@/lib/utils"
 import { isFinePointer } from "@/lib/visualViewport"
 import { getSessionsApi, getCohortApi } from "@/api/sessions/cohorts"
@@ -16,6 +18,7 @@ import { listMissionsAdminFullApi } from "@/api/missions_admin"
 import { instructorStepSelectionApi } from "@/api/missionsInstructor"
 import { listCohortQuizTemplatesApi } from "@/api/cohort_quiz"
 import { fetchArcadeGamesApi } from "@/api/arcade"
+import { listLmsKitTemplatesApi } from "@/api/kitHandover"
 import { adminCreateBookEditionApi, adminListBooksApi } from "@/api/lms_books"
 import type { LmsTableColumn } from "@/api/lms"
 import { MediaPreviewModal } from "@/components/media/MediaPreviewModal"
@@ -35,7 +38,7 @@ import {
   type LmsProgram, type LmsProgramItem, type LmsProgramItemInput, type LmsProgramItemType,
   type LmsProgramItemLinkLabel,
 } from "@/api/lms_admin"
-import { errorDetail, toDatetimeLocalValue, ITEM_TYPES, TEAM_SCOPABLE_TYPES, ITEM_TYPE_META } from "./LmsChecklistShared"
+import { ALWAYS_TEAM_TYPES, errorDetail, toDatetimeLocalValue, ITEM_TYPES, TEAM_SCOPABLE_TYPES, ITEM_TYPE_META } from "./LmsChecklistShared"
 import { getUploadErrorMessage, isDirectUploadCanceled, type VideoUploadPhase } from "@/lib/directVideoUpload"
 
 /** Authoring-side preview for an uploaded guideline video — the same
@@ -78,8 +81,8 @@ export function CreateChecklistPrompt({ onCreate, pending }: { onCreate: (name: 
 }
 
 export function ProgramTemplateEditor({
-  program, variationId, onChanged, readOnly,
-}: { program: LmsProgram; variationId?: string | null; onChanged: () => void; readOnly: boolean }) {
+  program, variationId, onChanged, readOnly, hideKitHandover = false,
+}: { program: LmsProgram; variationId?: string | null; onChanged: () => void; readOnly: boolean; hideKitHandover?: boolean }) {
   const toast = useToast()
   const [titleValue, setTitleValue] = useState(program.name)
 
@@ -276,6 +279,7 @@ export function ProgramTemplateEditor({
       <ChecklistItemsEditor
         items={program.items}
         readOnly={readOnly}
+        hideKitHandover={hideKitHandover}
         onAdd={(data) => addLmsProgramItemApi(program.id, data, variationId).then(onChanged)}
         onUpdate={(itemId, data) => updateLmsProgramItemApi(program.id, itemId, data, variationId).then(onChanged)}
         onDelete={(itemId) => deleteLmsProgramItemApi(program.id, itemId, variationId).then(onChanged)}
@@ -294,11 +298,13 @@ export function CohortOverrideEditor({
   isStaff,
   readOnly,
   hideResync = false,
+  hideKitHandover = false,
 }: {
   cohortId: string
   isStaff: boolean
   readOnly: boolean
   hideResync?: boolean
+  hideKitHandover?: boolean
 }) {
   const queryClient = useQueryClient()
   const toast = useToast()
@@ -393,6 +399,7 @@ export function CohortOverrideEditor({
         items={override.items}
         readOnly={readOnly}
         cohortId={cohortId}
+        hideKitHandover={hideKitHandover}
         onImportItems={() => setShowImportModal(true)}
         onAdd={(data) => (isStaff ? addCohortOverrideItemApi : addCohortOverrideItemInstructorApi)(cohortId, data).then(invalidate)}
         onUpdate={(itemId, data) => (isStaff ? updateCohortOverrideItemApi : updateCohortOverrideItemInstructorApi)(cohortId, itemId, data).then(invalidate)}
@@ -409,7 +416,7 @@ export function CohortOverrideEditor({
 
 export function ChecklistItemsEditor({
   items, onAdd, onUpdate, onDelete, onUploadPdf, onRemovePdf, onUploadGuidelineVideo, onRemoveGuidelineVideo,
-  onReorder, readOnly, cohortId, onImportItems,
+  onReorder, readOnly, cohortId, onImportItems, hideKitHandover = false,
 }: {
   items: LmsProgramItem[]
   onAdd: (data: LmsProgramItemInput) => Promise<unknown>
@@ -427,7 +434,10 @@ export function ChecklistItemsEditor({
   // span many cohorts with different session dates, so it's omitted there.
   cohortId?: string
   onImportItems?: () => void
+  hideKitHandover?: boolean
 }) {
+  const { activeRole } = useAuth()
+  const kitHandoverHidden = hideKitHandover || activeRole === "organization"
   const [addingType, setAddingType] = useState<LmsProgramItemType | null>(null)
   const [addingInitial, setAddingInitial] = useState<Partial<LmsProgramItem> | null>(null)
   // Individual vs. team is picked here, at add time, not toggled afterward —
@@ -486,11 +496,6 @@ export function ChecklistItemsEditor({
     applyNewOrder(ids)
   }
 
-  // Roadmap board (2026-09) — every checkpoint_label already used on this
-  // checklist, offered as a datalist so authoring a run of tiles for the
-  // same checkpoint doesn't drift on a typo. Order-preserving, deduped.
-  const checkpointLabels = Array.from(new Set(items.map((i) => i.checkpoint_label).filter((l): l is string => !!l)))
-
   const toast = useToast()
   const [previewPdf, setPreviewPdf] = useState<{ title: string; url: string } | null>(null)
   const [loadingPdfId, setLoadingPdfId] = useState<string | null>(null)
@@ -508,15 +513,6 @@ export function ChecklistItemsEditor({
   }
 
   const [previewItem, setPreviewItem] = useState<LmsProgramItem | null>(null)
-  const addFormRef = useRef<HTMLDivElement>(null)
-  const prevAddingTypeRef = useRef<LmsProgramItemType | null>(null)
-
-  useEffect(() => {
-    if (addingType && prevAddingTypeRef.current === null && addFormRef.current) {
-      addFormRef.current.scrollIntoView({ behavior: "smooth", block: "center" })
-    }
-    prevAddingTypeRef.current = addingType
-  }, [addingType])
 
   return (
     <div className="flex flex-col gap-2">
@@ -560,7 +556,7 @@ export function ChecklistItemsEditor({
           onPreviewPdf={() => void handlePreviewPdf(item)}
           pdfLoading={loadingPdfId === item.id}
           readOnly={readOnly}
-          cohortId={cohortId} checkpointLabels={checkpointLabels}
+          cohortId={cohortId}
           draggable={!readOnly && isFinePointer()}
           isDragging={dragId === item.id}
           onDragStartRow={() => setDragId(item.id)}
@@ -586,26 +582,26 @@ export function ChecklistItemsEditor({
         url={previewPdf?.url}
       />
 
-      {readOnly ? null : addingType ? (
-        <div ref={addFormRef}>
-          <ItemForm
-            itemType={addingType}
-            initial={addingInitial as never}
-            initialScope={
-              addingType === "submission" ? addingSubmissionScope
-              : addingType === "mission_run" ? addingMissionRunScope
-              : undefined
-            }
-            cohortId={cohortId} checkpointLabels={checkpointLabels}
-            onCancel={() => { setAddingType(null); setAddingInitial(null); }}
-            onSave={async (data) => { await onAdd(data); setAddingType(null); setAddingInitial(null); }}
-          />
-        </div>
-      ) : (
+      {!readOnly && addingType && (
+        <ItemForm
+          itemType={addingType}
+          initial={addingInitial as never}
+          initialScope={
+            addingType === "submission" ? addingSubmissionScope
+            : addingType === "mission_run" ? addingMissionRunScope
+            : undefined
+          }
+          cohortId={cohortId}
+          onCancel={() => { setAddingType(null); setAddingInitial(null); }}
+          onSave={async (data) => { await onAdd(data); setAddingType(null); setAddingInitial(null); }}
+        />
+      )}
+
+      {!readOnly && (
         <div className="flex flex-col gap-2 pt-2">
           <div className="text-xs font-semibold text-muted-foreground">Add a step</div>
           <div className="flex flex-wrap gap-2">
-            {ITEM_TYPES.map(({ value, label, icon: Icon }) => {
+            {ITEM_TYPES.filter(({ value }) => !(kitHandoverHidden && value === "kit_handover")).map(({ value, label, icon: Icon }) => {
               const addStepButtonCls = "flex items-center gap-1.5 h-8 px-3 rounded-full border border-dashed border-border text-xs font-medium text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors cursor-pointer"
               // Individual vs. team submission/mission run are two distinct
               // buttons here (not one button + a scope checkbox in the
@@ -756,7 +752,7 @@ function OrderNumberInput({
 export function ItemRow({
   item, index, totalCount, onUpdate, onDelete, onUploadPdf, onRemovePdf, onUploadGuidelineVideo, onRemoveGuidelineVideo,
   onPreviewGuidelineVideo, onPreviewPdf, pdfLoading,
-  readOnly, cohortId, checkpointLabels,
+  readOnly, cohortId,
   draggable, isDragging, onDragStartRow, onDropRow, onDragEndRow,
   onMoveToPosition, reorderBusy,
 }: {
@@ -776,7 +772,6 @@ export function ItemRow({
   pdfLoading?: boolean
   readOnly: boolean
   cohortId?: string
-  checkpointLabels?: string[]
   draggable?: boolean
   isDragging?: boolean
   onDragStartRow?: () => void
@@ -801,19 +796,17 @@ export function ItemRow({
   const showsPdfUpload = item.item_type === "pdf" || item.guideline_kind === "pdf"
   const showsVideoUpload = item.guideline_kind === "video"
 
-  if (editing) {
-    return (
+  return (
+    <>
+    {editing && (
       <ItemForm
         itemType={item.item_type}
         initial={item}
-        cohortId={cohortId} checkpointLabels={checkpointLabels}
+        cohortId={cohortId}
         onCancel={() => setEditing(false)}
         onSave={async (data) => { await onUpdate(item.id, data); setEditing(false) }}
       />
-    )
-  }
-
-  return (
+    )}
     <div
       draggable={draggable}
       onDragStart={draggable ? () => onDragStartRow?.() : undefined}
@@ -867,7 +860,6 @@ export function ItemRow({
               )
             )}
           </div>
-          {item.checkpoint_label && <div className="text-xs text-muted-foreground">{item.checkpoint_label}</div>}
           <div className="text-xs text-muted-foreground">{meta.label}</div>
         </div>
       </div>
@@ -1021,11 +1013,44 @@ export function ItemRow({
         </div>
       )}
     </div>
+    </>
+  )
+}
+
+function ModalSwitch({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string
+  checked: boolean
+  onChange: (next: boolean) => void
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-1.5">
+      <span className="text-[13px] font-medium text-foreground">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={() => onChange(!checked)}
+        className={`relative w-9 h-5 rounded-[10px] border transition-colors cursor-pointer shrink-0 ${
+          checked ? "bg-affair border-affair" : "bg-background border-border"
+        }`}
+      >
+        <span
+          className={`block w-3.5 h-3.5 rounded-[7px] transition-transform ${
+            checked ? "translate-x-[18px] bg-white" : "translate-x-[2px] bg-muted-foreground"
+          }`}
+        />
+      </button>
+    </div>
   )
 }
 
 export function ItemForm({
-  itemType, initial, initialScope, cohortId, checkpointLabels, onCancel, onSave,
+  itemType, initial, initialScope, cohortId, onCancel, onSave,
 }: {
   itemType: LmsProgramItemType
   initial?: LmsProgramItem
@@ -1038,10 +1063,6 @@ export function ItemForm({
   // item. See ChecklistItemsEditor's own comment on why a program
   // template never passes this.
   cohortId?: string
-  // Every checkpoint_label already used on this checklist — offered as a
-  // datalist so a run of tiles for the same checkpoint doesn't drift on a
-  // typo (Roadmap board, 2026-09).
-  checkpointLabels?: string[]
   onCancel: () => void
   onSave: (data: LmsProgramItemInput) => Promise<void>
 }) {
@@ -1068,6 +1089,7 @@ export function ItemForm({
   // otherwise a normal gated step: it can be optional, confirmation-gated
   // and borrowed into a checkpoint section like any other deliverable.
   const isMissionSummary = itemType === "mission_summary"
+  const isKitHandover = itemType === "kit_handover"
   const [courseId, setCourseId] = useState(initial?.course_id ?? "")
   const [missionId, setMissionId] = useState(initial?.mission_id ?? "")
   const [variantId, setVariantId] = useState(initial?.variant_id ?? "")
@@ -1127,7 +1149,6 @@ export function ItemForm({
   const [videoMode, setVideoMode] = useState<"upload" | "embed">(
     initial?.guideline_kind === "video" && initial?.guideline_url ? "embed" : "upload",
   )
-  const [checkpointLabel, setCheckpointLabel] = useState(initial?.checkpoint_label ?? "")
   const [cohortQuizTemplateId, setCohortQuizTemplateId] = useState(initial?.cohort_quiz_template_id ?? "")
   const [quizCreatorOpen, setQuizCreatorOpen] = useState(false)
   const [arcadeGameId, setArcadeGameId] = useState(initial?.arcade_game_id ?? "")
@@ -1163,6 +1184,8 @@ export function ItemForm({
   const [missionSummaryMaxWords, setMissionSummaryMaxWords] = useState(
     initial?.mission_summary_max_words != null ? String(initial.mission_summary_max_words) : "",
   )
+  const [kitTemplateId, setKitTemplateId] = useState(initial?.kit_template_id ?? "")
+  const [kitAllowDatasheets, setKitAllowDatasheets] = useState(initial?.kit_allow_datasheets ?? true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
 
@@ -1170,6 +1193,11 @@ export function ItemForm({
     queryKey: ["lms-admin-courses", "picker"],
     queryFn: () => listCoursesApi({ for_picker: true }),
     enabled: itemType === "course",
+  })
+  const { data: kitTemplates = [] } = useQuery({
+    queryKey: ["lms-admin-kit-templates"],
+    queryFn: listLmsKitTemplatesApi,
+    enabled: itemType === "kit_handover",
   })
   const { data: missions = [] } = useQuery({ queryKey: ["missions-admin-full"], queryFn: listMissionsAdminFullApi, enabled: itemType === "mission_run" })
   const { data: arcadeGames = [] } = useQuery({
@@ -1335,10 +1363,12 @@ export function ItemForm({
         guideline_url: isCheckpoint ? null : guidelineKind === "link" ? (guidelineUrl.trim() || null)
           : guidelineKind === "video" && videoMode === "embed" ? (guidelineUrl.trim() || null)
           : null,
-        checkpoint_label: isCheckpoint ? null : checkpointLabel.trim() || null,
+        checkpoint_label: null,
         max_team_size: itemType === "team_setup" && maxTeamSize.trim() ? Number(maxTeamSize.trim()) : null,
         mission_summary_max_words:
           isMissionSummary && missionSummaryMaxWords.trim() ? Number(missionSummaryMaxWords.trim()) : null,
+        kit_template_id: isKitHandover && kitTemplateId ? kitTemplateId : null,
+        kit_allow_datasheets: isKitHandover ? kitAllowDatasheets : true,
       })
     } catch (e: unknown) {
       const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
@@ -1348,25 +1378,84 @@ export function ItemForm({
     }
   }
 
-  const inputCls = "w-full h-9 px-3 border border-border bg-background text-foreground rounded-lg text-sm focus:outline-none focus:border-primary transition-colors"
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !quizCreatorOpen) onCancel()
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [onCancel, quizCreatorOpen])
+
+  const inputCls = "w-full h-[38px] px-3 border border-border bg-background text-foreground rounded-[10px] text-sm focus:outline-none focus:border-primary transition-colors"
+  const labelCls = "block text-xs font-semibold text-muted-foreground mb-1.5"
+  const StepIcon = ITEM_TYPE_META[itemType].icon
+  const modalTitle = submissionScopeLocked
+    ? (teamScoped ? "Team Submission" : "Individual Submission")
+    : missionRunScopeLocked
+    ? (teamScoped ? "Team Mission Run" : "Individual Mission Run")
+    : ITEM_TYPE_META[itemType].label
+  const canEditScope =
+    TEAM_SCOPABLE_TYPES.has(itemType) &&
+    !submissionScopeLocked &&
+    !missionRunScopeLocked &&
+    !initial
+  const fixedTeamScope = ALWAYS_TEAM_TYPES.has(itemType) || teamScoped
 
   return (
-    <div className="flex flex-col gap-2.5 p-4 border border-primary/30 bg-primary/5 rounded-xl">
-      <div className="text-xs font-semibold text-primary">
-        {submissionScopeLocked
-          ? (teamScoped ? "Team Submission" : "Individual Submission")
-          : missionRunScopeLocked
-          ? (teamScoped ? "Team Mission Run" : "Individual Mission Run")
-          : ITEM_TYPE_META[itemType].label}
-      </div>
-      <input
-        value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" className={inputCls}
-        maxLength={255}
-      />
-      <textarea
-        value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description (optional)"
-        rows={2} className={`${inputCls} h-auto py-2 resize-none`}
-      />
+    <>
+      {createPortal(
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/50"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel() }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={modalTitle}
+            className={`w-full ${isCheckpoint ? "max-w-xl" : "max-w-3xl"} max-h-[90vh] rounded-[10px] border border-border bg-card overflow-hidden flex flex-col`}
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <StepIcon size={16} className="text-primary shrink-0" />
+                <span className="text-[15px] font-bold text-foreground">{modalTitle}</span>
+              </div>
+              <button
+                type="button"
+                onClick={onCancel}
+                aria-label="Close"
+                className="p-1.5 rounded-[10px] text-muted-foreground hover:text-foreground hover:bg-background transition-colors cursor-pointer shrink-0"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Two-column body */}
+            <div className="overflow-y-auto p-5 flex-1">
+              <div className={isCheckpoint ? "flex flex-col gap-4" : "grid grid-cols-1 md:grid-cols-[1.45fr_1fr] gap-5"}>
+                {/* Left column: Content */}
+                <div className="flex flex-col gap-4 min-w-0">
+                  <div>
+                    <label className={labelCls}>Title *</label>
+                    <input
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder={ITEM_TYPE_META[itemType].label}
+                      className={inputCls}
+                      maxLength={255}
+                      autoFocus
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Description</label>
+                    <textarea
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="Student instructions"
+                      rows={3}
+                      className="w-full min-h-[76px] px-3 py-2 border border-border bg-background text-foreground rounded-[10px] text-sm focus:outline-none focus:border-primary transition-colors resize-y"
+                    />
+                  </div>
 
       {itemType === "course" && (
         <select value={courseId} onChange={(e) => setCourseId(e.target.value)} className={`${inputCls} cursor-pointer`}>
@@ -1975,6 +2064,31 @@ export function ItemForm({
         </div>
       )}
 
+      {isKitHandover && (
+        <div className="flex flex-col gap-3">
+          <div>
+            <label className={labelCls}>Kit Template</label>
+            <select
+              value={kitTemplateId}
+              onChange={(e) => setKitTemplateId(e.target.value)}
+              className={`${inputCls} cursor-pointer`}
+            >
+              <option value="">Any template (resolved from kit)</option>
+              {kitTemplates.map((kt) => (
+                <option key={kt.id} value={kt.id}>
+                  {kt.name} ({kt.code})
+                </option>
+              ))}
+            </select>
+          </div>
+          <ModalSwitch
+            label="Allow item datasheets"
+            checked={kitAllowDatasheets}
+            onChange={setKitAllowDatasheets}
+          />
+        </div>
+      )}
+
       {itemType === "quiz" && (
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
@@ -2010,6 +2124,180 @@ export function ItemForm({
         </div>
       )}
 
+      {!isCheckpoint && (
+        <div className="pt-3 border-t border-border flex flex-col gap-2">
+          <span className={labelCls} style={{ marginBottom: 0 }}>Guideline</span>
+          <div className="flex gap-1 p-1 rounded-[10px] border border-border bg-background">
+            {([
+              ["", "None"],
+              ["pdf", "PDF"],
+              ["link", "Link"],
+              ["video", "Video"],
+            ] as const).map(([val, lbl]) => (
+              <button
+                key={val || "none"}
+                type="button"
+                onClick={() => setGuidelineKind(val)}
+                className={`flex-1 h-[34px] px-2.5 rounded-[10px] text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                  guidelineKind === val
+                    ? "bg-card text-foreground border-primary"
+                    : "bg-transparent text-muted-foreground border-transparent hover:text-foreground"
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          {guidelineKind === "pdf" && (
+            <p className="text-xs text-muted-foreground">
+              {initial ? "Upload on row after saving." : "Upload PDF after saving."}
+            </p>
+          )}
+          {guidelineKind === "link" && (
+            <input
+              value={guidelineUrl}
+              onChange={(e) => setGuidelineUrl(e.target.value)}
+              placeholder="https://…"
+              className={inputCls}
+            />
+          )}
+          {guidelineKind === "video" && (
+            <div className="flex flex-col gap-2">
+              <div className="flex gap-1.5">
+                {(["upload", "embed"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setVideoMode(mode)}
+                    className={`h-8 px-3 rounded-[10px] text-xs font-semibold border cursor-pointer transition-colors ${
+                      videoMode === mode
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : "border-border text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {mode === "upload" ? "Upload file" : "Embed link"}
+                  </button>
+                ))}
+              </div>
+              {videoMode === "upload" ? (
+                <p className="text-xs text-muted-foreground">
+                  {initial ? "Upload on row after saving." : "Upload video after saving."}
+                </p>
+              ) : (
+                <input
+                  value={guidelineUrl}
+                  onChange={(e) => setGuidelineUrl(e.target.value)}
+                  placeholder="https://… (YouTube or Vimeo)"
+                  className={inputCls}
+                />
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {itemType === "mission_run" && teamScoped && selectedMission?.team_policy === "solo" && (
+        <p className="text-xs text-rose-500">
+          This mission is Solo-only.
+        </p>
+      )}
+                </div>
+
+                {/* Right column: Settings */}
+                {!isCheckpoint && (
+                  <div className="flex flex-col gap-4 md:border-l md:border-border md:pl-5 min-w-0">
+                    <div>
+                      <span className={labelCls}>Scope</span>
+                      {canEditScope ? (
+                        <div className="flex gap-1 p-1 rounded-[10px] border border-border bg-background">
+                          {([
+                            [false, "Individual"],
+                            [true, "Team"],
+                          ] as const).map(([val, lbl]) => (
+                            <button
+                              key={lbl}
+                              type="button"
+                              onClick={() => setTeamScoped(val)}
+                              className={`flex-1 h-[34px] px-2.5 rounded-[10px] text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                teamScoped === val
+                                  ? "bg-card text-foreground border-primary"
+                                  : "bg-transparent text-muted-foreground border-transparent hover:text-foreground"
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="h-[38px] px-3 rounded-[10px] border border-border bg-background flex items-center text-xs font-medium text-muted-foreground">
+                          {fixedTeamScope ? "Team" : "Individual"}
+                        </div>
+                      )}
+                    </div>
+
+                    {itemType !== "session" && (
+                      <div>
+                        <label className={labelCls}>Deadline</label>
+                        <input
+                          type="datetime-local"
+                          value={deadlineAt}
+                          onChange={(e) => setDeadlineAt(e.target.value)}
+                          className={`${inputCls} tabular-nums`}
+                        />
+                      </div>
+                    )}
+
+                    <div className="pt-3 border-t border-border flex flex-col">
+                      <span className={labelCls}>Rules</span>
+                      <div className="flex flex-col divide-y divide-border">
+                        <ModalSwitch
+                          label="Optional"
+                          checked={optional}
+                          onChange={setOptional}
+                        />
+                        {itemType !== "team_setup" && (
+                          <ModalSwitch
+                            label="Gate behind previous"
+                            checked={gated}
+                            onChange={setGated}
+                          />
+                        )}
+                        <ModalSwitch
+                          label="Needs confirmation"
+                          checked={requiresConfirmation}
+                          onChange={setRequiresConfirmation}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {error && <p className="mt-4 text-xs text-rose-500">{error}</p>}
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-end gap-2.5 px-5 py-3.5 border-t border-border shrink-0">
+              <button
+                type="button"
+                onClick={onCancel}
+                className="h-[38px] px-4 rounded-[10px] border border-border bg-transparent hover:bg-background text-[13px] font-semibold text-foreground transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void save()}
+                disabled={saving}
+                className="h-[38px] px-[18px] rounded-[10px] bg-affair text-white text-[13px] font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+              >
+                {saving ? "Saving…" : initial ? "Save Changes" : "Add Step"}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
       {quizCreatorOpen && (
         <Modal
           title="Quiz Bank"
@@ -2025,177 +2313,6 @@ export function ItemForm({
           />
         </Modal>
       )}
-
-      {itemType !== "session" && !isCheckpoint && (
-        <div className="flex flex-col gap-1">
-          <label className="text-[11px] font-medium text-muted-foreground">Deadline (optional)</label>
-          <input
-            type="datetime-local" value={deadlineAt} onChange={(e) => setDeadlineAt(e.target.value)}
-            className={inputCls}
-          />
-          <span className="text-[11px] text-muted-foreground">
-            {itemType === "submission"
-              ? "Leave blank for no deadline. After it passes, students can no longer submit or replace answers; already-submitted content and confirmation are unaffected."
-              : itemType === "team_setup"
-              ? "Team formation deadline. After it passes, students can't create, join, leave, or rename — ops handles exceptions."
-              : itemType === "mission_summary"
-              ? "Leave blank for no deadline. After it passes, students can no longer edit the mission name or summary; ops can still fix either before judging."
-              : itemType === "quiz"
-              ? "Leave blank for no deadline. After it passes, students can no longer start or submit this quiz; submitted results remain viewable."
-              : "Leave blank for no deadline. After it passes, students can no longer complete this step."}
-          </span>
-        </div>
-      )}
-
-      {/* Roadmap board (2026-09) — checkpoint grouping + the task drawer's
-          guideline step. Shown for every item type, not just design phases:
-          any tile can carry a guideline before its own work/submit steps.
-          Checkpoints skip both: a gate carries no label of its own and no
-          guide — just a title and description. */}
-      {!isCheckpoint && (
-      <div className="flex flex-col gap-1.5 pt-1 border-t border-border/60">
-        <label className="text-[11px] font-medium text-muted-foreground">Checkpoint (optional)</label>
-        <input
-          value={checkpointLabel} onChange={(e) => setCheckpointLabel(e.target.value)}
-          placeholder="e.g. Checkpoint 1 — Learn & plan" className={inputCls}
-          list="checkpoint-label-options"
-        />
-        {checkpointLabels && checkpointLabels.length > 0 && (
-          <datalist id="checkpoint-label-options">
-            {checkpointLabels.map((label) => <option key={label} value={label} />)}
-          </datalist>
-        )}
-      </div>
-      )}
-
-      {!isCheckpoint && (
-      <div className="flex flex-col gap-1.5">
-        <label className="text-[11px] font-medium text-muted-foreground">Guideline (optional)</label>
-        <select
-          value={guidelineKind} onChange={(e) => setGuidelineKind(e.target.value as "" | "pdf" | "link" | "video")}
-          className={`${inputCls} cursor-pointer`}
-        >
-          <option value="">No guideline</option>
-          <option value="pdf">PDF</option>
-          <option value="link">Link</option>
-          <option value="video">Video</option>
-        </select>
-        {guidelineKind === "pdf" && (
-          <p className="text-xs text-muted-foreground">
-            {initial ? "Upload the PDF on this step's row after saving." : "Upload the PDF after saving this step — see the \"Upload PDF\" button on its row."}
-          </p>
-        )}
-        {guidelineKind === "link" && (
-          <input
-            value={guidelineUrl} onChange={(e) => setGuidelineUrl(e.target.value)}
-            placeholder="https://…"
-            className={inputCls}
-          />
-        )}
-        {guidelineKind === "video" && (
-          <>
-            <div className="flex gap-1.5">
-              {(["upload", "embed"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setVideoMode(mode)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
-                    videoMode === mode ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:border-primary/40"
-                  }`}
-                >
-                  {mode === "upload" ? "Upload a file" : "Embed a link"}
-                </button>
-              ))}
-            </div>
-            {videoMode === "upload" ? (
-              <p className="text-xs text-muted-foreground">
-                {initial ? "Upload the video on this step's row after saving." : "Upload the video after saving this step — see the \"Upload video\" button on its row."}
-              </p>
-            ) : (
-              <input
-                value={guidelineUrl} onChange={(e) => setGuidelineUrl(e.target.value)}
-                placeholder="https://… (YouTube, Vimeo, or any embeddable video link)"
-                className={inputCls}
-              />
-            )}
-          </>
-        )}
-      </div>
-      )}
-
-      <div className="flex items-center gap-4 pt-1 flex-wrap">
-        {!isCheckpoint && (
-        <label className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer">
-          <input type="checkbox" checked={optional} onChange={(e) => setOptional(e.target.checked)} />
-          Optional
-        </label>
-        )}
-        {!isCheckpoint && itemType !== "team_setup" && (
-        <label className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer">
-          <input type="checkbox" checked={gated} onChange={(e) => setGated(e.target.checked)} />
-          Locked until the previous task is done
-        </label>
-        )}
-        {!isCheckpoint && (
-        <label className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer">
-          <input type="checkbox" checked={requiresConfirmation} onChange={(e) => setRequiresConfirmation(e.target.checked)} />
-          Needs instructor/ops confirmation
-        </label>
-        )}
-        {TEAM_SCOPABLE_TYPES.has(itemType) && !submissionScopeLocked && !missionRunScopeLocked && (
-          <label className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer">
-            <input type="checkbox" checked={teamScoped} onChange={(e) => setTeamScoped(e.target.checked)} />
-            Shared with the whole team (one submission per team)
-          </label>
-        )}
-        {submissionScopeLocked && (
-          <span className="text-xs text-muted-foreground">
-            {teamScoped ? "Shared with the whole team — one submission per team." : "Each student submits their own."}
-            {initial && " Can't be changed — delete and re-add the item to switch."}
-          </span>
-        )}
-        {missionRunScopeLocked && (
-          <span className="text-xs text-muted-foreground">
-            {teamScoped ? "Shared with the whole team — one team run." : "Each student runs their own."}
-            {initial && " Can't be changed — delete and re-add the item to switch."}
-          </span>
-        )}
-        {itemType === "team_setup" && (
-          <span className="text-xs text-muted-foreground">
-            Always shared with the whole team — any teammate can set or change it until the deadline.
-          </span>
-        )}
-        {isCheckpoint && (
-          <span className="text-xs text-muted-foreground">
-            Always shared with the whole team and always required — any teammate can lock it once its section is done.
-          </span>
-        )}
-        {isMissionSummary && (
-          <span className="text-xs text-muted-foreground">
-            Always shared with the whole team — any teammate can edit the mission name and summary until the team locks its final submission.
-          </span>
-        )}
-      </div>
-      {itemType === "mission_run" && teamScoped && selectedMission?.team_policy === "solo" && (
-        <p className="text-xs text-amber-600">
-          This mission's Team policy is Solo-only — change it on the mission before assigning a team run.
-        </p>
-      )}
-
-      {error && <p className="text-xs text-red-500">{error}</p>}
-
-      <div className="flex gap-2 pt-1">
-        <button
-          onClick={() => void save()} disabled={saving}
-          className="h-9 px-4 bg-primary text-primary-foreground rounded-lg text-xs font-medium hover:opacity-90 transition-colors disabled:opacity-50 cursor-pointer"
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-        <button onClick={onCancel} className="h-9 px-3 border border-border rounded-lg text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
-          Cancel
-        </button>
-      </div>
-    </div>
+    </>
   )
 }

@@ -20,7 +20,7 @@ No `/api` prefix — nginx strips it before the app sees the request.
 
 import uuid
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile, status
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -45,7 +45,7 @@ from app.models.inventory.item import Item
 from app.models.inventory.item_category import ItemCategory
 from app.models.inventory.item_subcategory import ItemSubcategory
 from app.models.inventory.kit import Kit, KitItem
-from app.models.inventory.kit_template import KitTemplate, KitTemplateItem
+from app.models.inventory.kit_template import KitTemplate, KitTemplateItem, KitTemplatePhoto
 from app.models.inventory.location import Location
 from app.models.inventory.movement import Movement
 from app.models.inventory.warehouse import Warehouse
@@ -87,6 +87,7 @@ from app.schemas.inventory.catalog import (
     TemplateLineIn,
     TemplateLineOut,
     TemplateOut,
+    TemplatePhotoOut,
     TemplateUpdate,
 )
 from app.services import storage
@@ -97,6 +98,8 @@ ITEM_IMAGES_BUCKET = "item-images"
 ITEM_DATASHEETS_BUCKET = "item-datasheets"
 CABIN_IMAGES_BUCKET = "cabin-images"
 BOX_IMAGES_BUCKET = "box-images"
+KIT_TEMPLATE_PHOTOS_BUCKET = "kit-template-photos"
+MAX_TEMPLATE_PHOTO_BYTES = 20 * 1024 * 1024
 
 
 async def _item_out(item: Item) -> ItemOut:
@@ -1716,6 +1719,21 @@ async def get_template(
         .order_by(Item.category, Item.name)
     )).all()
 
+    photos = (await db.execute(
+        select(KitTemplatePhoto)
+        .where(KitTemplatePhoto.template_id == template_id)
+        .order_by(KitTemplatePhoto.position.asc(), KitTemplatePhoto.created_at.asc())
+    )).scalars().all()
+    reference_photos = [
+        TemplatePhotoOut(
+            id=p.id,
+            caption=p.caption,
+            position=p.position,
+            url=await storage.resolve_url(p.image_bucket, p.image_path),
+        )
+        for p in photos
+    ]
+
     return TemplateDetailOut(
         id=template.id, name=template.name, code=template.code, is_active=template.is_active,
         items=[
@@ -1724,7 +1742,85 @@ async def get_template(
             )
             for line, item in lines
         ],
+        reference_photos=reference_photos,
     )
+
+
+@router.post("/templates/{template_id}/photos", response_model=TemplatePhotoOut, status_code=status.HTTP_201_CREATED)
+async def upload_template_photo(
+    template_id: uuid.UUID,
+    file: UploadFile = File(...),
+    caption: str | None = Form(None),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_inventory_manage),
+):
+    """Permissive reference photo upload for a kit template (no re-encoding)."""
+    template = await db.get(KitTemplate, template_id)
+    if template is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Template not found")
+
+    content_type = (file.content_type or "").lower()
+    if not content_type.startswith("image/"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Please upload an image file")
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Empty file")
+    if len(data) > MAX_TEMPLATE_PHOTO_BYTES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Image exceeds 20 MB limit")
+
+    ext = (file.filename or "photo.jpg").rsplit(".", 1)[-1].lower()
+    if not ext.isalnum() or len(ext) > 8:
+        ext = "jpg"
+    photo_id = uuid.uuid4()
+    path = f"templates/{template_id}/{photo_id}.{ext}"
+    await storage.upload_to_path(KIT_TEMPLATE_PHOTOS_BUCKET, path, data, content_type)
+
+    max_pos = await db.scalar(
+        select(func.coalesce(func.max(KitTemplatePhoto.position), -1))
+        .where(KitTemplatePhoto.template_id == template_id)
+    )
+    photo = KitTemplatePhoto(
+        id=photo_id,
+        template_id=template_id,
+        caption=caption.strip()[:160] if caption and caption.strip() else None,
+        position=(max_pos if max_pos is not None else -1) + 1,
+        image_bucket=KIT_TEMPLATE_PHOTOS_BUCKET,
+        image_path=path,
+    )
+    db.add(photo)
+    await db.commit()
+    await db.refresh(photo)
+    return TemplatePhotoOut(
+        id=photo.id,
+        caption=photo.caption,
+        position=photo.position,
+        url=await storage.resolve_url(photo.image_bucket, photo.image_path),
+    )
+
+
+@router.delete("/templates/{template_id}/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_template_photo(
+    template_id: uuid.UUID,
+    photo_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_inventory_manage),
+):
+    photo = (await db.execute(
+        select(KitTemplatePhoto).where(
+            KitTemplatePhoto.id == photo_id,
+            KitTemplatePhoto.template_id == template_id,
+        )
+    )).scalars().first()
+    if photo is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Reference photo not found")
+
+    try:
+        await storage.delete_file(photo.image_bucket, photo.image_path)
+    except Exception:
+        pass
+    await db.delete(photo)
+    await db.commit()
 
 
 @router.patch("/templates/{template_id}", response_model=TemplateOut)

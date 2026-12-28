@@ -7,7 +7,8 @@ from app.models.inventory.item import Item
 from app.models.inventory.item_category import ItemCategory
 from app.models.inventory.item_subcategory import ItemSubcategory
 from app.models.inventory.kit import Kit, KitItem
-from app.models.inventory.kit_template import KitTemplate, KitTemplateItem
+from app.models.inventory.kit_handover import CohortKitAllocation, KitHandoverLog
+from app.models.inventory.kit_template import KitTemplate, KitTemplateItem, KitTemplatePhoto
 from app.models.inventory.location import Location
 from app.models.inventory.warehouse import Warehouse
 from app.models.inventory.warehouse_cabin import ItemCabinAssignment, WarehouseBox, WarehouseCabin
@@ -40,8 +41,11 @@ __all__ = [
     "ItemSubcategory",
     "KitTemplate",
     "KitTemplateItem",
+    "KitTemplatePhoto",
     "Kit",
     "KitItem",
+    "CohortKitAllocation",
+    "KitHandoverLog",
     "StockLevel",
     "Movement",
     "ProcurementRequest",

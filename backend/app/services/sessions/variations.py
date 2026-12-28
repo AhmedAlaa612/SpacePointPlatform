@@ -353,6 +353,8 @@ async def _clone_lms_items_to_variation(
             book_chapter=item.book_chapter,
             book_chapters=getattr(item, "book_chapters", None),
             book_min_completion_pct=item.book_min_completion_pct,
+            kit_template_id=getattr(item, "kit_template_id", None),
+            kit_allow_datasheets=bool(getattr(item, "kit_allow_datasheets", True)),
         ))
     await db.flush()
 

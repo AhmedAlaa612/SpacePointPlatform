@@ -641,6 +641,8 @@ class LmsProgramChecklistItemOut(BaseModel):
     # value or the service default), so the drawer's counter matches exactly
     # what the server will accept. None for every other item type.
     mission_summary_max_words: int | None = None
+    kit_template_id: UUID | None = None
+    kit_allow_datasheets: bool = True
 
 
 class ChatIdentityOut(BaseModel):
@@ -693,6 +695,17 @@ class LmsTeamMemberOut(BaseModel):
     name: str | None = None
 
 
+class LmsChecklistKitSummaryOut(BaseModel):
+    has_handover_steps: bool = False
+    allocation_id: UUID | None = None
+    kit_id: UUID | None = None
+    kit_label: str | None = None
+    # unassigned | ok | issue
+    current_state: Literal["unassigned", "ok", "issue"] = "unassigned"
+    allow_datasheets: bool = True
+    open_issue_count: int = 0
+
+
 class LmsProgramChecklistOut(BaseModel):
     assignment_id: UUID
     lms_program_id: UUID
@@ -726,6 +739,7 @@ class LmsProgramChecklistOut(BaseModel):
     # as team_name above.
     team_final_locked_at: datetime | None = None
     team_final_locked_by_name: str | None = None
+    kit_summary: LmsChecklistKitSummaryOut | None = None
     certificate_required: bool
     certificate_earned: bool
     items: list[LmsProgramChecklistItemOut]

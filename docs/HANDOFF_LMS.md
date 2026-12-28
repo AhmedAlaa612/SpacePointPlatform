@@ -44,6 +44,24 @@ services}/ground_station/`) is now documented separately in
   `portal_settings` key-value table; `/lms/student-navigation` provides the authenticated student
   configuration. Home is required, hidden destinations remain directly accessible, and updates
   appear when the student refreshes or returns focus to the LMS.
+- **Kit handover checklist step (`kit_handover`)** — Optional, non-gated by default (`gated=False`),
+  supports both `individual` and `team` scope, optional `kit_template_id` (reference photos + BOM
+  from `kit_template_photos` / `kit_template_items`), and `kit_allow_datasheets` toggle (default
+  `true`). Authoring fetches template options via `GET /lms/admin/kit-templates` so facilitators do
+  not need storekeeper access. Student endpoints live in `backend/app/routers/lms/kit_handover.py`
+  (`GET /lms/programs/{id}/kit`, `GET .../kit/lookup`, `POST .../kit/photos`,
+  `POST .../items/{item_id}/kit-handover`, `POST .../kit/report`,
+  `GET .../kit/items/{item_id}/datasheet-url`). `RoadmapBoard.tsx` renders a persistent top **Kit**
+  button with live status (`OK` / `Issue`), `KitHandoverStepDrawer.tsx` handles checklist step
+  submission (QR scan via `html5-qrcode` or label lookup, soft duplicate-claim warning, permissive
+  photo upload resized client-side via `frontend/src/lib/imageResize.ts`, comment), and
+  `KitStatusDrawer.tsx` handles mid-program issue updates & datasheets. Ops/instructors manage
+  assignments, manual step confirmations, conflict resolution, and 1-click inventory shortcuts
+  (`Adjust kit counts`, `Flag damaged`) from the **Kits** tab on `CohortDetail.tsx`
+  (`CohortKitHandoversPanel.tsx`, backed by `/lms/cohorts/{cohort_id}/kits-handover*`).
+  **SpacePoint-only:** hidden/blocked for partner (`organization`) users and partner runs
+  (`Cohort.management_mode == "partner"` or partner-hosted `Program.organization_id IS NOT NULL`).
+  SpacePoint-managed B2B cohorts (`management_mode == "spacepoint"`) stay accessible to SpacePoint staff.
 - **`/lms-authoring`** — staff-facing authoring/admin, reached from the portal's normal
   `AppShell`. Courses, missions, the component library, games, progress, invite codes.
 - **`student` is its own role** (`backend/app/models/enums.py::UserRole`), added in the LMS

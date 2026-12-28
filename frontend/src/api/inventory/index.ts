@@ -306,6 +306,25 @@ export const setTemplateItemsApi = ({ id, lines }: {
   lines: { item_id: string; required_qty: number }[]
 }) => api.put<KitTemplateDetail>(`/inventory/templates/${id}/items`, lines).then((r) => r.data)
 
+export const uploadTemplatePhotoApi = ({ id, file, caption }: {
+  id: string
+  file: File
+  caption?: string
+}) => {
+  const form = new FormData()
+  form.append("file", file)
+  if (caption?.trim()) form.append("caption", caption.trim())
+  return api.post<{ id: string; caption: string | null; position: number; url: string | null }>(
+    `/inventory/templates/${id}/photos`,
+    form,
+  ).then((r) => r.data)
+}
+
+export const deleteTemplatePhotoApi = ({ templateId, photoId }: {
+  templateId: string
+  photoId: string
+}) => api.delete(`/inventory/templates/${templateId}/photos/${photoId}`).then((r) => r.data)
+
 /* ── kits ──────────────────────────────────────────────────────────────── */
 
 export const getKitsApi = (params: {

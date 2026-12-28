@@ -583,7 +583,7 @@ class ItemReorderIn(BaseModel):
 
 LmsProgramItemType = Literal[
     "course", "mission_run", "external_link", "submission", "pdf", "manual", "session", "quiz", "team_setup",
-    "checkpoint", "arcade_game", "book", "mission_summary",
+    "checkpoint", "arcade_game", "book", "mission_summary", "kit_handover",
 ]
 # individual (default) tracks per-student, exactly as every item did before
 # this existed. team means the whole `Team` shares one progress row — a
@@ -653,6 +653,9 @@ class LmsProgramItemIn(BaseModel):
     # judge-facing brief. None = service default (100). mission_summary-only,
     # validated in services/lms/program.py::validate_item_payload.
     mission_summary_max_words: int | None = Field(default=None, ge=10, le=1000)
+    # Kit handover — optional default kit template & datasheet access toggle.
+    kit_template_id: UUID | None = None
+    kit_allow_datasheets: bool = True
 
 
 class LmsProgramItemOut(BaseModel):
@@ -721,6 +724,9 @@ class LmsProgramItemOut(BaseModel):
     # Mission summary — resolved cap for a mission_summary item (the stored
     # column, or the service default when NULL). None for every other type.
     mission_summary_max_words: int | None = None
+    kit_template_id: UUID | None = None
+    kit_template_name: str | None = None
+    kit_allow_datasheets: bool = True
 
 
 class LmsProgramItemReorderIn(BaseModel):

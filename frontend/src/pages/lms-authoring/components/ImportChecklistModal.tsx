@@ -17,6 +17,7 @@ import {
   Loader2,
   Lock,
   Megaphone,
+  Package,
   Plus,
   Rocket,
   Search,
@@ -55,6 +56,7 @@ const TYPE_ICONS: Record<LmsProgramItemType, typeof BookOpen> = {
   quiz: HelpCircle,
   team_setup: Users,
   mission_summary: Megaphone,
+  kit_handover: Package,
   checkpoint: Flag,
 }
 
@@ -71,6 +73,7 @@ const TYPE_LABELS: Record<LmsProgramItemType, string> = {
   quiz: "Quiz",
   team_setup: "Team Setup",
   mission_summary: "Mission Summary",
+  kit_handover: "Kit Handover",
   checkpoint: "Checkpoint",
 }
 

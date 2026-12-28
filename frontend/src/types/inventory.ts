@@ -139,8 +139,16 @@ export interface TemplateLine {
   required_qty: number
 }
 
+export interface KitTemplatePhoto {
+  id: string
+  caption: string | null
+  position: number
+  url: string | null
+}
+
 export interface KitTemplateDetail extends KitTemplate {
   items: TemplateLine[]
+  reference_photos?: KitTemplatePhoto[]
 }
 
 export interface KitShortage {

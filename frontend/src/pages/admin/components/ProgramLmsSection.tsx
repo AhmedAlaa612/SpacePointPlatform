@@ -134,6 +134,7 @@ export function ProgramLmsSection({
             variationId={variationId}
             onChanged={refresh}
             readOnly={readOnly}
+            hideKitHandover={isPartnerUser || Boolean(program.organization_id)}
           />
         </div>
       )}

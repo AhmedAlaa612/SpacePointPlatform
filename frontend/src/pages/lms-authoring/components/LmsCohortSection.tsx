@@ -78,6 +78,7 @@ export function LmsCohortSection({
     name?: string
     program_name?: string | null
     checklist_title_override?: string | null
+    management_mode?: string | null
   }>({
     queryKey: ["cohort-detail", cohortId, isOrgRole],
     queryFn: () => (isOrgRole ? getOrgCohortDetailApi(cohortId) : getCohortApi(cohortId)),
@@ -242,7 +243,14 @@ export function LmsCohortSection({
         ))}
       </div>
 
-      {subtab === "checklist" && <CohortOverrideEditor cohortId={cohortId} isStaff={canEdit} readOnly={!canEdit} />}
+      {subtab === "checklist" && (
+        <CohortOverrideEditor
+          cohortId={cohortId}
+          isStaff={canEdit}
+          readOnly={!canEdit}
+          hideKitHandover={isOrgRole || cohortData?.management_mode === "partner"}
+        />
+      )}
       {subtab === "missions" && (
         <CohortMissionsPanel cohortId={cohortId} isStaff={canEdit} canManageMatches={!readOnly && !isObserver} />
       )}

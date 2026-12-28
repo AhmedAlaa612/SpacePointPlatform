@@ -2655,6 +2655,60 @@ def _lms_item_owner(lms_program_id: uuid.UUID, variation_id: uuid.UUID | None) -
     return ("variation", variation_id) if variation_id is not None else ("program", lms_program_id)
 
 
+async def _assert_kit_handover_allowed(
+    db: AsyncSession,
+    *,
+    current: User,
+    item_type: str,
+    program_id: uuid.UUID | None = None,
+    cohort: Cohort | None = None,
+) -> None:
+    """Kit handover uses SpacePoint's internal warehouse inventory — block
+    partner (`organization`) users and partner runs/programs."""
+    if item_type != "kit_handover":
+        return
+    if "organization" in current.role_values and not is_staff(current):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            detail="Kit handover is not available for partner organizations",
+        )
+    if cohort is not None and cohort.management_mode == "partner":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail="Kit handover is not available for partner runs",
+        )
+    pid = program_id or (cohort.program_id if cohort is not None else None)
+    if pid is not None:
+        prog_org_id = await db.scalar(select(Program.organization_id).where(Program.id == pid))
+        if prog_org_id is not None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail="Kit handover is not available for partner programs",
+            )
+
+
+@router.get("/kit-templates")
+async def list_lms_kit_templates(
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_lms_catalog_read),
+):
+    """Lightweight kit template options for LMS checklist authoring so
+    facilitators don't need full inventory storekeeper access."""
+    if "organization" in current.role_values and not is_staff(current):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            detail="Kit handover is not available for partner organizations",
+        )
+    from app.models.inventory.kit_template import KitTemplate
+
+    rows = (await db.execute(
+        select(KitTemplate.id, KitTemplate.name, KitTemplate.code)
+        .where(KitTemplate.is_active.is_(True))
+        .order_by(KitTemplate.code.asc(), KitTemplate.name.asc())
+    )).all()
+    return [{"id": str(r.id), "name": r.name, "code": r.code} for r in rows]
+
+
 @router.post("/programs/{lms_program_id}/items", response_model=LmsProgramItemOut, status_code=status.HTTP_201_CREATED)
 async def add_lms_program_item(
     lms_program_id: uuid.UUID, body: LmsProgramItemIn,
@@ -2665,6 +2719,7 @@ async def add_lms_program_item(
     if program is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="LMS Program not found")
     await _assert_lms_program_access(db, program.program_id, current, read_only=False)
+    await _assert_kit_handover_allowed(db, current=current, item_type=body.item_type, program_id=program.program_id)
     owner_type, owner_id = _lms_item_owner(program.id, variation_id)
     validate_item_payload(body)
     await validate_item_refs(db, body)
@@ -2722,6 +2777,7 @@ async def update_lms_program_item(
     if lms_prog is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="LMS Program not found")
     await _assert_lms_program_access(db, lms_prog.program_id, current, read_only=False)
+    await _assert_kit_handover_allowed(db, current=current, item_type=body.item_type, program_id=lms_prog.program_id)
     owner_type, owner_id = _lms_item_owner(lms_program_id, variation_id)
     item = (await db.execute(
         select(LmsProgramItem).where(
@@ -3354,6 +3410,8 @@ async def add_cohort_override_item(
     never means losing the rest of what the program already lists — then
     adds this item on top of the (now-populated) override."""
     await _enforce_cohort_lms_access(db, cohort_id, current, read_only=False)
+    cohort_row = await db.get(Cohort, cohort_id)
+    await _assert_kit_handover_allowed(db, current=current, item_type=body.item_type, cohort=cohort_row)
     forked = await fork_cohort_override(db, cohort_id=cohort_id)
     if forked is None:
         raise HTTPException(
@@ -3391,6 +3449,8 @@ async def update_cohort_override_item(
     triggers the fork; every edit after that is against a real override
     item id once the frontend refetches."""
     await _enforce_cohort_lms_access(db, cohort_id, current, read_only=False)
+    cohort_row = await db.get(Cohort, cohort_id)
+    await _assert_kit_handover_allowed(db, current=current, item_type=body.item_type, cohort=cohort_row)
     forked = await fork_cohort_override(db, cohort_id=cohort_id)
     if forked is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="This cohort has no checklist to override")
@@ -3605,9 +3665,22 @@ async def import_cohort_override_items(
         )
     )).scalars().all())
 
+    target_prog_org_id = (
+        await db.scalar(select(Program.organization_id).where(Program.id == target_cohort.program_id))
+        if target_cohort.program_id
+        else None
+    )
+    skip_kit_handover = (
+        ("organization" in current.role_values and not is_staff(current))
+        or target_cohort.management_mode == "partner"
+        or target_prog_org_id is not None
+    )
+
     items_to_add: list[LmsProgramItem] = []
     seen_courses = set(existing_courses)
     for src in raw_items:
+        if skip_kit_handover and src.item_type == "kit_handover":
+            continue
         if src.course_id is not None:
             if src.course_id in seen_courses:
                 continue  # Skip course if already on this checklist
@@ -3676,6 +3749,8 @@ async def import_cohort_override_items(
             book_chapter=src.book_chapter,
             book_chapters=getattr(src, "book_chapters", None),
             book_min_completion_pct=src.book_min_completion_pct,
+            kit_template_id=getattr(src, "kit_template_id", None),
+            kit_allow_datasheets=bool(getattr(src, "kit_allow_datasheets", True)),
         )
         db.add(new_item)
 

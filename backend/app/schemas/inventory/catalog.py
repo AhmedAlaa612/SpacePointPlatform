@@ -185,6 +185,13 @@ class TemplateLineOut(BaseModel):
     required_qty: int
 
 
+class TemplatePhotoOut(BaseModel):
+    id: uuid.UUID
+    caption: str | None = None
+    position: int = 0
+    url: str | None = None
+
+
 class TemplateOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -196,3 +203,4 @@ class TemplateOut(BaseModel):
 
 class TemplateDetailOut(TemplateOut):
     items: list[TemplateLineOut] = []
+    reference_photos: list[TemplatePhotoOut] = []

@@ -34,6 +34,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.certificate import Certificate
+from app.models.inventory.kit_template import KitTemplate
 from app.models.lms.arcade_game import ArcadeGame, ArcadeGameAttempt
 from app.models.lms.book import LmsBook, LmsBookEdition, LmsBookExerciseResponse, LmsBookProgress
 from app.models.lms.cohort_quiz import CohortQuizAttempt, CohortQuizTemplate
@@ -135,6 +136,10 @@ async def item_out(db: AsyncSession, item: LmsProgramItem) -> LmsProgramItemOut:
     out.has_pdf = item.pdf_path is not None
     if item.item_type == "mission_summary":
         out.mission_summary_max_words = resolve_mission_summary_max_words(item)
+    if getattr(item, "kit_template_id", None) is not None:
+        kt = await db.get(KitTemplate, item.kit_template_id)
+        if kt is not None:
+            out.kit_template_name = kt.name
     if item.mission_id is not None:
         mission = await db.get(Mission, item.mission_id)
         out.mission_kind = mission.kind if mission is not None else None
@@ -190,6 +195,11 @@ async def items_out(db: AsyncSession, items: list[LmsProgramItem]) -> list[LmsPr
     if edition_ids:
         ed_rows = (await db.execute(select(LmsBookEdition).where(LmsBookEdition.id.in_(edition_ids)))).scalars().all()
         editions_by_id = {e.id: e for e in ed_rows}
+    kit_template_ids = {getattr(i, "kit_template_id", None) for i in items if getattr(i, "kit_template_id", None) is not None}
+    kit_templates_by_id: dict[uuid.UUID, KitTemplate] = {}
+    if kit_template_ids:
+        kt_rows = (await db.execute(select(KitTemplate).where(KitTemplate.id.in_(kit_template_ids)))).scalars().all()
+        kit_templates_by_id = {kt.id: kt for kt in kt_rows}
     quiz_template_ids = {i.cohort_quiz_template_id for i in items if i.cohort_quiz_template_id is not None}
     quiz_counts = await cohort_quiz_service.question_counts_for_templates(db, list(quiz_template_ids))
     video_item_ids = [i.id for i in items if i.guideline_kind == "video"]
@@ -216,6 +226,9 @@ async def items_out(db: AsyncSession, items: list[LmsProgramItem]) -> list[LmsPr
         ed_id = getattr(item, "book_edition_id", None)
         if ed_id is not None and ed_id in editions_by_id:
             o.book_edition_title = editions_by_id[ed_id].title
+        kt_id = getattr(item, "kit_template_id", None)
+        if kt_id is not None and kt_id in kit_templates_by_id:
+            o.kit_template_name = kit_templates_by_id[kt_id].name
         if item.cohort_quiz_template_id is not None:
             o.cohort_quiz_question_count = quiz_counts.get(item.cohort_quiz_template_id, 0)
         _apply_guideline_video(o, videos_by_owner.get(item.id))
@@ -256,6 +269,9 @@ def validate_item_payload(body: LmsProgramItemIn) -> None:
         # manual/pdf: the item itself only carries its title, description
         # and word cap; the team's actual name/summary lives on `Team`.
         "mission_summary": True,
+        # Kit handover — optional default template and datasheet toggle; works
+        # standalone or paired with an ops-assigned/QR-claimed physical kit.
+        "kit_handover": True,
     }
     if not required[body.item_type]:
         raise HTTPException(
@@ -274,10 +290,15 @@ def validate_item_payload(body: LmsProgramItemIn) -> None:
     # can build one Design mission together, sharing a single
     # `MissionAttempt` — see `assign_lms_program`/`sync_assignment_items`'s
     # team-scoped mission_run branch.
-    if body.scope == "team" and body.item_type not in ("submission", "external_link", "manual", "mission_run", "team_setup", "checkpoint", "mission_summary"):
+    if body.scope == "team" and body.item_type not in ("submission", "external_link", "manual", "mission_run", "team_setup", "checkpoint", "mission_summary", "kit_handover"):
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            detail=f"A '{body.item_type}' item can't be team-scoped — only submission, external_link, manual, mission_run, team_setup, checkpoint, or mission_summary items can be",
+            detail=f"A '{body.item_type}' item can't be team-scoped — only submission, external_link, manual, mission_run, team_setup, checkpoint, mission_summary, or kit_handover items can be",
+        )
+    if getattr(body, "kit_template_id", None) is not None and body.item_type != "kit_handover":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail="Only a kit_handover item can set kit_template_id",
         )
     # team_setup (2026-09-14, team onboarding) — the whole point is naming
     # the team, a fact that belongs to the team, not to any one member; an
@@ -450,7 +471,7 @@ def guard_locked_submission_scope(item: LmsProgramItem, body: LmsProgramItemIn) 
     MissionAttempt and report it to the whole team and to judges as if it
     were their shared run. Delete and re-add the item instead of changing
     this once it might have anything tracked against it."""
-    if item.item_type in ("submission", "external_link", "manual", "mission_run", "team_setup", "checkpoint") and body.scope != item.scope:
+    if item.item_type in ("submission", "external_link", "manual", "mission_run", "team_setup", "checkpoint", "kit_handover") and body.scope != item.scope:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             detail=f"A {item.item_type} item's scope (individual vs. team) can't be changed after it's created — "
@@ -467,6 +488,8 @@ async def validate_item_refs(db: AsyncSession, body: LmsProgramItemIn, *, requir
     it, it doesn't freeze whatever already has it)."""
     if body.course_id is not None and await db.get(Course, body.course_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Course not found")
+    if getattr(body, "kit_template_id", None) is not None and await db.get(KitTemplate, body.kit_template_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Kit template not found")
     if body.cohort_quiz_template_id is not None:
         template = await db.get(CohortQuizTemplate, body.cohort_quiz_template_id)
         if template is None:
@@ -728,7 +751,7 @@ async def team_submission_items(db: AsyncSession, *, team_id: uuid.UUID) -> list
     # as an empty row. The judge detail view reads it off the team itself.
     team_items = [
         i for i in items
-        if i.scope == "team" and i.item_type not in ("mission_run", "mission_summary")
+        if i.scope == "team" and i.item_type not in ("mission_run", "mission_summary", "kit_handover")
     ]
     if not team_items:
         return []
@@ -946,6 +969,8 @@ async def fork_cohort_override(
             book_chapter=item.book_chapter,
             book_chapters=getattr(item, "book_chapters", None),
             book_min_completion_pct=item.book_min_completion_pct,
+            kit_template_id=getattr(item, "kit_template_id", None),
+            kit_allow_datasheets=bool(getattr(item, "kit_allow_datasheets", True)),
         )
         db.add(copy)
         id_map[item.id] = copy.id
@@ -2636,6 +2661,8 @@ async def get_student_checklist(db: AsyncSession, *, assignment_id: uuid.UUID, u
             "checkpoint_label": item.checkpoint_label,
             "poster_template_url": effective_poster_template_url if item.mission_step_key == "poster" else None,
             "max_team_size": getattr(item, "max_team_size", None),
+            "kit_template_id": getattr(item, "kit_template_id", None),
+            "kit_allow_datasheets": bool(getattr(item, "kit_allow_datasheets", True)),
         })
 
     locked_by_item = compute_lock_states([item for item, _ in pairs], statuses)
@@ -2653,6 +2680,18 @@ async def get_student_checklist(db: AsyncSession, *, assignment_id: uuid.UUID, u
             team_members = [
                 {"id": str(uid), "name": names.get(uid)} for uid in member_ids
             ]
+
+    kit_summary = None
+    if assignment.cohort_id is not None:
+        from app.services.lms.kit_handover import build_checklist_kit_summary
+
+        kit_summary = await build_checklist_kit_summary(
+            db,
+            cohort_id=assignment.cohort_id,
+            user_id=user_id,
+            team_id=team.id if team is not None else None,
+            checklist_items=[item for item, _ in pairs],
+        )
 
     return {
         "assignment_id": assignment.id, "lms_program_id": program.id,
@@ -2693,6 +2732,7 @@ async def get_student_checklist(db: AsyncSession, *, assignment_id: uuid.UUID, u
         # as team_name above, no extra query.
         "team_final_locked_at": team.final_locked_at if team is not None else None,
         "team_final_locked_by_name": team_final_locked_by_name,
+        "kit_summary": kit_summary,
         "certificate_required": program.certificate_required,
         "certificate_earned": await _certificate_earned(db, assignment.registration_id),
         "items": items_out,

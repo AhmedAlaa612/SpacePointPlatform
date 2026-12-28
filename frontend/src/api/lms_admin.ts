@@ -449,7 +449,8 @@ export const deleteCheckpointApi = (id: string) => api.delete<void>(`/lms/admin/
 
 export type LmsProgramItemType =
   | "course" | "mission_run" | "external_link" | "submission" | "pdf" | "manual" | "session" | "quiz" | "team_setup" | "checkpoint" | "arcade_game" | "book"
-  | "mission_summary";
+  | "mission_summary"
+  | "kit_handover";
 /** individual (default): per-student progress. team: the whole Team shares
  * one progress row — only valid for submission/external_link/manual/
  * mission_run/team_setup/checkpoint/mission_summary items (enforced
@@ -546,6 +547,9 @@ export interface LmsProgramItem {
    * judge-facing brief (null = the server default of 100). Enforced
    * server-side; the authoring field only sets it. */
   mission_summary_max_words?: number | null;
+  kit_template_id?: string | null;
+  kit_template_name?: string | null;
+  kit_allow_datasheets?: boolean;
 }
 
 /** Mirrors the backend's MISSION_STEP_KEYS (services/lms/program.py) — the
@@ -663,6 +667,8 @@ export interface LmsProgramItemInput {
   max_team_size?: number | null;
   /** mission_summary only — 10..1000, null = server default of 100. */
   mission_summary_max_words?: number | null;
+  kit_template_id?: string | null;
+  kit_allow_datasheets?: boolean;
 }
 
 export interface LmsProgram {

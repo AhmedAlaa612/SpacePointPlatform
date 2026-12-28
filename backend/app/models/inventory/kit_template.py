@@ -53,3 +53,23 @@ class KitTemplateItem(Base):
     # rewrite what a kit is supposed to contain.
     item_id = Column(UUID(as_uuid=True), ForeignKey("items.id", ondelete="RESTRICT"), nullable=False)
     required_qty = Column(Integer, nullable=False, default=1)
+
+
+class KitTemplatePhoto(Base):
+    """Expected-look reference photos for a kit template (e.g. subsystem bag
+    overview shots shown to students during kit handover)."""
+
+    __tablename__ = "kit_template_photos"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    template_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("kit_templates.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    caption = Column(String(160), nullable=True)
+    position = Column(Integer, nullable=False, default=0, server_default="0")
+    image_bucket = Column(String(64), nullable=False)
+    image_path = Column(String(512), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
