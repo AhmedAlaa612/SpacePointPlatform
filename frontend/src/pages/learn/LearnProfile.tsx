@@ -605,7 +605,7 @@ function EditProfileForm({ onOpenChange }: { onOpenChange: (v: boolean) => void 
                 onChange={(name) => setUniversityName(name)}
                 kind="university"
                 placeholder="Search or add your university…"
-                buttonClassName="h-11 rounded-xl"
+                buttonClassName="min-h-11 h-auto py-2 rounded-xl"
               />
             </div>
             <div>

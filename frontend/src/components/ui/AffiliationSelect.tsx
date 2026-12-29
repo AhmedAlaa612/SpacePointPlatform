@@ -162,6 +162,7 @@ export function AffiliationSelect({
       <button
         id={id}
         type="button"
+        title={value || undefined}
         onClick={() => setOpen((v) => !v)}
         className={cn(
           "input w-full flex items-center justify-between gap-2 text-left cursor-pointer",
@@ -169,7 +170,7 @@ export function AffiliationSelect({
           buttonClassName,
         )}
       >
-        <span className="truncate flex-1">{value || placeholder}</span>
+        <span className="flex-1 min-w-0 whitespace-normal break-words leading-snug">{value || placeholder}</span>
         <span className="flex items-center gap-1 shrink-0">
           {value && (
             <span
@@ -200,7 +201,7 @@ export function AffiliationSelect({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 z-50 mt-1.5 rounded-xl border border-border bg-popover text-popover-foreground shadow-xl overflow-hidden min-w-[240px]">
+        <div className="absolute left-0 z-50 mt-1.5 rounded-xl border border-border bg-popover text-popover-foreground shadow-xl overflow-hidden min-w-full sm:w-[420px] max-w-[90vw]">
           <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-background/60">
             <Search className="size-3.5 text-muted-foreground shrink-0" />
             <input
@@ -268,7 +269,7 @@ export function AffiliationSelect({
                       isSelected && "bg-primary/10 text-primary font-medium",
                     )}
                   >
-                    <span className="truncate flex-1">{opt.name}</span>
+                    <span className="flex-1 min-w-0 whitespace-normal break-words leading-snug">{opt.name}</span>
                     <span className="flex items-center gap-1.5 shrink-0">
                       {showCounts && (
                         <span className="text-[10px] tabular-nums px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">

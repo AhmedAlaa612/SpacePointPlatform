@@ -229,7 +229,7 @@ export default function Users() {
                 ))}
               </select>
               {!organizationsOnly && (
-                <div className="w-full sm:w-60">
+                <div className="w-full sm:w-auto sm:min-w-[280px] sm:max-w-[460px]">
                   <AffiliationSelect
                     value={affiliationName}
                     selectedId={affiliationId}
@@ -245,7 +245,7 @@ export default function Users() {
                     allowCreate={false}
                     showCounts
                     placeholder="All affiliations"
-                    buttonClassName="h-9 px-3 rounded-xl text-sm bg-card"
+                    buttonClassName="min-h-9 h-auto py-1.5 px-3 rounded-xl text-sm bg-card"
                   />
                 </div>
               )}
