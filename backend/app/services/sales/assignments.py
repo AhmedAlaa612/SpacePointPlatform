@@ -47,6 +47,8 @@ from app.services.sales.leads import (
     _batch_lead_offerings,
     _batch_lead_pool_questions,
     _batch_lead_products,
+    _resolve_lead_contacts,
+    _resolve_lead_links,
     _stage_label_map,
 )
 from app.services import storage
@@ -837,9 +839,11 @@ async def get_assignment_detail(
         **base.model_dump(),
         org_type=lead.org_type,
         website_url=None if is_hidden else lead.website_url,
+        links=[] if is_hidden else _resolve_lead_links(lead),
         contact_name=None if contacts_hidden else lead.contact_name,
         contact_email=None if contacts_hidden else lead.contact_email,
         contact_phone=None if contacts_hidden else lead.contact_phone,
+        contacts=[] if contacts_hidden else _resolve_lead_contacts(lead),
         business_case=lead.business_case,
         request_note=asg.request_note,
         loss_reason=lead.loss_reason,

@@ -313,6 +313,18 @@ export interface PoolQuestion {
   created_at: string;
 }
 
+export interface LeadContactItem {
+  name?: string | null;
+  role?: string | null;
+  email?: string | null;
+  phone?: string | null;
+}
+
+export interface LeadLinkItem {
+  label?: string | null;
+  url: string;
+}
+
 export interface LeadAttachment {
   id: string;
   filename: string;
@@ -338,9 +350,11 @@ export interface AdminLead {
   org_type: string;
   country: string;
   website_url?: string | null;
+  links?: LeadLinkItem[];
   contact_name?: string | null;
   contact_email?: string | null;
   contact_phone?: string | null;
+  contacts?: LeadContactItem[];
   visibility?: "internal" | "pool" | string;
   pool_status: string;
   stage_key: string;
@@ -438,9 +452,11 @@ export interface AssignmentRow {
 export interface AssignmentDetail extends AssignmentRow {
   org_type: string;
   website_url?: string | null;
+  links?: LeadLinkItem[];
   contact_name?: string | null;
   contact_email?: string | null;
   contact_phone?: string | null;
+  contacts?: LeadContactItem[];
   business_case?: string | null;
   request_note?: string | null;
   loss_reason?: string | null;
@@ -1036,6 +1052,7 @@ export async function createTeamLeadApi(body: {
   org_type: string;
   country: string;
   website_url?: string;
+  links?: LeadLinkItem[];
   offering_ids: string[];
   product_ids?: string[];
   estimated_value_aed: number;
@@ -1053,6 +1070,7 @@ export async function createTeamLeadApi(body: {
   contact_name?: string;
   contact_email?: string;
   contact_phone?: string;
+  contacts?: LeadContactItem[];
 }) {
   const { data } = await api.post<AdminLead>("/sales/admin/leads", body);
   return data;
@@ -1065,9 +1083,11 @@ export async function updateAdminLeadApi(
     org_type?: string;
     country?: string;
     website_url?: string;
+    links?: LeadLinkItem[];
     contact_name?: string;
     contact_email?: string;
     contact_phone?: string;
+    contacts?: LeadContactItem[];
     business_case?: string;
     stage_key?: string;
     priority?: "A" | "B" | "C";

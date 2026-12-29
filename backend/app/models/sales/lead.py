@@ -61,6 +61,8 @@ class SalesLead(Base):
     contact_name = Column(String(255), nullable=True)
     contact_email = Column(String(255), nullable=True)
     contact_phone = Column(String(64), nullable=True)
+    contacts = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    links = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
 
     # internal | pool
     visibility = Column(

@@ -5,6 +5,7 @@ import {
   ExternalLink,
   MessageSquare,
   Paperclip,
+  Plus,
   Trash2,
   Upload,
   X,
@@ -185,9 +186,16 @@ export function AssignmentDetailDrawer({
     org_type: segments[0] ?? "School / School Group",
     country: "",
     website_url: "",
+    links: [{ label: "Website", url: "" }] as Array<{ label: string; url: string }>,
     contact_name: "",
     contact_email: "",
     contact_phone: "",
+    contacts: [{ name: "", role: "", email: "", phone: "" }] as Array<{
+      name: string;
+      role: string;
+      email: string;
+      phone: string;
+    }>,
     business_case: "",
     stage_key: "target_id",
     priority: "B" as "A" | "B" | "C",
@@ -207,14 +215,40 @@ export function AssignmentDetailDrawer({
   useEffect(() => {
     const source = detail ?? lead;
     if (!source) return;
+    const sourceLinks =
+      source.links && source.links.length > 0
+        ? source.links.map((lnk) => ({ label: lnk.label || "", url: lnk.url || "" }))
+        : source.website_url
+          ? [{ label: "Website", url: source.website_url }]
+          : [{ label: "Website", url: "" }];
+    const sourceContacts =
+      source.contacts && source.contacts.length > 0
+        ? source.contacts.map((c) => ({
+            name: c.name || "",
+            role: c.role || "",
+            email: c.email || "",
+            phone: c.phone || "",
+          }))
+        : source.contact_name || source.contact_email || source.contact_phone
+          ? [
+              {
+                name: source.contact_name || "",
+                role: "",
+                email: source.contact_email || "",
+                phone: source.contact_phone || "",
+              },
+            ]
+          : [{ name: "", role: "", email: "", phone: "" }];
     setEditForm({
       org_name: detail ? detail.display_org_name : lead?.org_name ?? "",
       org_type: source.org_type || segments[0] || "School / School Group",
       country: source.country || "",
       website_url: source.website_url || "",
+      links: sourceLinks,
       contact_name: source.contact_name || "",
       contact_email: source.contact_email || "",
       contact_phone: source.contact_phone || "",
+      contacts: sourceContacts,
       business_case: source.business_case || "",
       stage_key: source.stage_key,
       priority: (source.priority as "A" | "B" | "C") || "B",
@@ -243,15 +277,33 @@ export function AssignmentDetailDrawer({
   };
 
   const saveEditMut = useMutation({
-    mutationFn: () =>
-      updateAdminLeadApi(activeLeadId!, {
+    mutationFn: () => {
+      const cleanedContacts = editForm.contacts
+        .map((c) => ({
+          name: c.name.trim() || undefined,
+          role: c.role.trim() || undefined,
+          email: c.email.trim() || undefined,
+          phone: c.phone.trim() || undefined,
+        }))
+        .filter((c) => c.name || c.role || c.email || c.phone);
+      const cleanedLinks = editForm.links
+        .map((lnk) => ({
+          label: lnk.label.trim() || undefined,
+          url: lnk.url.trim(),
+        }))
+        .filter((lnk) => lnk.url);
+      const primaryContact = cleanedContacts[0];
+      const primaryLink = cleanedLinks[0];
+      return updateAdminLeadApi(activeLeadId!, {
         org_name: editForm.org_name,
         org_type: editForm.org_type,
         country: editForm.country,
-        website_url: editForm.website_url || undefined,
-        contact_name: editForm.contact_name || undefined,
-        contact_email: editForm.contact_email || undefined,
-        contact_phone: editForm.contact_phone || undefined,
+        website_url: primaryLink?.url || undefined,
+        links: cleanedLinks,
+        contact_name: primaryContact?.name || undefined,
+        contact_email: primaryContact?.email || undefined,
+        contact_phone: primaryContact?.phone || undefined,
+        contacts: cleanedContacts,
         business_case: editForm.business_case || undefined,
         stage_key: editForm.stage_key,
         priority: editForm.priority,
@@ -270,7 +322,8 @@ export function AssignmentDetailDrawer({
         pool_fit_summary: editForm.pool_fit_summary || undefined,
         offering_ids: editForm.offering_ids,
         product_ids: editForm.product_ids,
-      }),
+      });
+    },
     onSuccess: async () => {
       await invalidateAll();
       toast.success("Lead updated");
@@ -1029,45 +1082,77 @@ export function AssignmentDetailDrawer({
                         {formatAed(detail?.estimated_value_aed ?? 0)}
                       </strong>
                     </div>
-                    {detail?.website_url && (
-                      <div className="sm:col-span-2">
+                    {((detail?.links && detail.links.length > 0) || detail?.website_url) && (
+                      <div className="sm:col-span-2 flex flex-col gap-1">
                         <span className="text-xs text-muted-foreground block">
-                          Website
+                          Links
                         </span>
-                        <a
-                          href={
-                            detail.website_url.startsWith("http")
-                              ? detail.website_url
-                              : `https://${detail.website_url}`
-                          }
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-primary hover:underline font-semibold"
-                        >
-                          {detail.website_url}
-                        </a>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1">
+                          {(detail?.links && detail.links.length > 0
+                            ? detail.links
+                            : [{ label: "Website", url: detail!.website_url! }]
+                          ).map((lnk, idx) => (
+                            <a
+                              key={`${lnk.url}-${idx}`}
+                              href={lnk.url.startsWith("http") ? lnk.url : `https://${lnk.url}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-primary hover:underline font-semibold inline-flex items-center gap-1"
+                            >
+                              <ExternalLink size={12} />
+                              <span>{lnk.label || lnk.url}</span>
+                            </a>
+                          ))}
+                        </div>
                       </div>
                     )}
-                    <div>
-                      <span className="text-xs text-muted-foreground block">
-                        Contact
-                      </span>
-                      <strong>{detail?.contact_name || "—"}</strong>
-                    </div>
-                    <div>
-                      <span className="text-xs text-muted-foreground block">
-                        Email
-                      </span>
-                      <strong>{detail?.contact_email || "—"}</strong>
-                    </div>
-                    <div>
-                      <span className="text-xs text-muted-foreground block">
-                        Phone
-                      </span>
-                      <strong className="tabular-nums">
-                        {detail?.contact_phone || "—"}
-                      </strong>
-                    </div>
+                    {detail?.contacts && detail.contacts.length > 0 ? (
+                      <div className="sm:col-span-2 flex flex-col gap-2">
+                        <span className="text-xs text-muted-foreground block">
+                          Contacts
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {detail.contacts.map((c, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-[10px] border border-border bg-background p-3 flex flex-col gap-0.5 text-xs"
+                            >
+                              <strong className="text-sm text-foreground">
+                                {c.name || "—"}
+                              </strong>
+                              {c.role && <span className="text-muted-foreground">{c.role}</span>}
+                              {c.email && <span className="text-foreground">{c.email}</span>}
+                              {c.phone && (
+                                <span className="text-muted-foreground tabular-nums">{c.phone}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <span className="text-xs text-muted-foreground block">
+                            Contact
+                          </span>
+                          <strong>{detail?.contact_name || "—"}</strong>
+                        </div>
+                        <div>
+                          <span className="text-xs text-muted-foreground block">
+                            Email
+                          </span>
+                          <strong>{detail?.contact_email || "—"}</strong>
+                        </div>
+                        <div>
+                          <span className="text-xs text-muted-foreground block">
+                            Phone
+                          </span>
+                          <strong className="tabular-nums">
+                            {detail?.contact_phone || "—"}
+                          </strong>
+                        </div>
+                      </>
+                    )}
                     {detail?.loss_reason && (
                       <div>
                         <span className="text-xs text-muted-foreground block">
@@ -1132,7 +1217,7 @@ export function AssignmentDetailDrawer({
                           className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm font-normal"
                         />
                       </label>
-                      <label className="flex flex-col gap-1 text-xs font-semibold">
+                      <label className="flex flex-col gap-1 text-xs font-semibold sm:col-span-2">
                         <span>Estimated Value (AED)</span>
                         <input
                           type="number"
@@ -1147,58 +1232,179 @@ export function AssignmentDetailDrawer({
                           className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm font-normal tabular-nums"
                         />
                       </label>
-                      <label className="flex flex-col gap-1 text-xs font-semibold">
-                        <span>Website</span>
-                        <input
-                          value={editForm.website_url}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, website_url: e.target.value })
-                          }
-                          placeholder="https://..."
-                          className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm font-normal"
-                        />
-                      </label>
                     </div>
 
                     <div className="flex flex-col gap-2 pt-1">
-                      <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                        Contact
-                      </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        <input
-                          value={editForm.contact_name}
-                          onChange={(e) =>
-                            setEditForm({
-                              ...editForm,
-                              contact_name: e.target.value,
-                            })
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                          Contacts
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditForm((f) => ({
+                              ...f,
+                              contacts: [
+                                ...f.contacts,
+                                { name: "", role: "", email: "", phone: "" },
+                              ],
+                            }))
                           }
-                          placeholder="Contact name"
-                          className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs"
-                        />
-                        <input
-                          type="email"
-                          value={editForm.contact_email}
-                          onChange={(e) =>
-                            setEditForm({
-                              ...editForm,
-                              contact_email: e.target.value,
-                            })
+                          className="h-7 px-2.5 inline-flex items-center gap-1 rounded-[10px] border border-border bg-card hover:border-primary text-[11px] font-semibold cursor-pointer"
+                        >
+                          <Plus size={12} />
+                          Add contact
+                        </button>
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        {editForm.contacts.map((c, idx) => (
+                          <div
+                            key={idx}
+                            className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2 items-center"
+                          >
+                            <input
+                              value={c.name}
+                              onChange={(e) =>
+                                setEditForm((f) => ({
+                                  ...f,
+                                  contacts: f.contacts.map((row, i) =>
+                                    i === idx ? { ...row, name: e.target.value } : row,
+                                  ),
+                                }))
+                              }
+                              placeholder="Name"
+                              className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
+                            />
+                            <input
+                              value={c.role}
+                              onChange={(e) =>
+                                setEditForm((f) => ({
+                                  ...f,
+                                  contacts: f.contacts.map((row, i) =>
+                                    i === idx ? { ...row, role: e.target.value } : row,
+                                  ),
+                                }))
+                              }
+                              placeholder="Role / Title"
+                              className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
+                            />
+                            <input
+                              type="email"
+                              value={c.email}
+                              onChange={(e) =>
+                                setEditForm((f) => ({
+                                  ...f,
+                                  contacts: f.contacts.map((row, i) =>
+                                    i === idx ? { ...row, email: e.target.value } : row,
+                                  ),
+                                }))
+                              }
+                              placeholder="Email"
+                              className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
+                            />
+                            <input
+                              value={c.phone}
+                              onChange={(e) =>
+                                setEditForm((f) => ({
+                                  ...f,
+                                  contacts: f.contacts.map((row, i) =>
+                                    i === idx ? { ...row, phone: e.target.value } : row,
+                                  ),
+                                }))
+                              }
+                              placeholder="Phone"
+                              className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs tabular-nums"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditForm((f) => ({
+                                  ...f,
+                                  contacts:
+                                    f.contacts.length <= 1
+                                      ? [{ name: "", role: "", email: "", phone: "" }]
+                                      : f.contacts.filter((_, i) => i !== idx),
+                                }))
+                              }
+                              title="Remove contact"
+                              className="h-9 w-9 inline-flex items-center justify-center rounded-[10px] border border-border bg-card text-muted-foreground hover:text-rose-600 hover:border-rose-500/50 cursor-pointer shrink-0"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2 pt-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                          Links
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditForm((f) => ({
+                              ...f,
+                              links: [...f.links, { label: "", url: "" }],
+                            }))
                           }
-                          placeholder="Email"
-                          className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs"
-                        />
-                        <input
-                          value={editForm.contact_phone}
-                          onChange={(e) =>
-                            setEditForm({
-                              ...editForm,
-                              contact_phone: e.target.value,
-                            })
-                          }
-                          placeholder="Phone"
-                          className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs tabular-nums"
-                        />
+                          className="h-7 px-2.5 inline-flex items-center gap-1 rounded-[10px] border border-border bg-card hover:border-primary text-[11px] font-semibold cursor-pointer"
+                        >
+                          <Plus size={12} />
+                          Add link
+                        </button>
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        {editForm.links.map((lnk, idx) => (
+                          <div
+                            key={idx}
+                            className="grid grid-cols-1 sm:grid-cols-[150px_1fr_auto] gap-2 items-center"
+                          >
+                            <input
+                              value={lnk.label}
+                              onChange={(e) =>
+                                setEditForm((f) => ({
+                                  ...f,
+                                  links: f.links.map((row, i) =>
+                                    i === idx ? { ...row, label: e.target.value } : row,
+                                  ),
+                                }))
+                              }
+                              placeholder="Label"
+                              className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
+                            />
+                            <input
+                              value={lnk.url}
+                              onChange={(e) =>
+                                setEditForm((f) => ({
+                                  ...f,
+                                  links: f.links.map((row, i) =>
+                                    i === idx ? { ...row, url: e.target.value } : row,
+                                  ),
+                                }))
+                              }
+                              placeholder="https://..."
+                              className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditForm((f) => ({
+                                  ...f,
+                                  links:
+                                    f.links.length <= 1
+                                      ? [{ label: "Website", url: "" }]
+                                      : f.links.filter((_, i) => i !== idx),
+                                }))
+                              }
+                              title="Remove link"
+                              className="h-9 w-9 inline-flex items-center justify-center rounded-[10px] border border-border bg-card text-muted-foreground hover:text-rose-600 hover:border-rose-500/50 cursor-pointer shrink-0"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        ))}
                       </div>
                     </div>
 

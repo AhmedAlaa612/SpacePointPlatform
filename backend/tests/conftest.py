@@ -102,6 +102,8 @@ async def _engine():
         await conn.execute(text("ALTER TABLE sales_leads ADD COLUMN IF NOT EXISTS next_action_note VARCHAR(255);"))
         await conn.execute(text("ALTER TABLE sales_leads ADD COLUMN IF NOT EXISTS parked_until TIMESTAMPTZ;"))
         await conn.execute(text("ALTER TABLE sales_leads ADD COLUMN IF NOT EXISTS park_reason TEXT;"))
+        await conn.execute(text("ALTER TABLE sales_leads ADD COLUMN IF NOT EXISTS contacts JSONB NOT NULL DEFAULT '[]'::jsonb;"))
+        await conn.execute(text("ALTER TABLE sales_leads ADD COLUMN IF NOT EXISTS links JSONB NOT NULL DEFAULT '[]'::jsonb;"))
         await conn.execute(text("ALTER TABLE sales_pipeline_stages ADD COLUMN IF NOT EXISTS exit_criteria TEXT;"))
         await conn.execute(text("ALTER TABLE sales_pipeline_stages ADD COLUMN IF NOT EXISTS playbook_hint TEXT;"))
         await conn.execute(text("ALTER TABLE sales_partner_profiles ADD COLUMN IF NOT EXISTS onboarding_started_at TIMESTAMPTZ;"))

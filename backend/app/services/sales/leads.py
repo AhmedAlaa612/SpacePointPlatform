@@ -39,7 +39,9 @@ from app.schemas.sales import (
     CloseWonIn,
     LeadActivityCreateIn,
     LeadAttachmentOut,
+    LeadContactItem,
     LeadCountsOut,
+    LeadLinkItem,
     LeadParkIn,
     LeadPoolVisibilityIn,
     PartnerLeadSubmitIn,
@@ -64,6 +66,74 @@ from app.services.sales.config import (
 )
 from app.services.sales.duplicates import normalize_domain
 from app.services.spine.identity import resolve_or_create_contact
+
+
+def _normalize_contacts(items: list[LeadContactItem] | None) -> list[dict]:
+    if not items:
+        return []
+    out: list[dict] = []
+    for item in items:
+        name = (item.name or "").strip() or None
+        role = (item.role or "").strip() or None
+        email = (item.email or "").strip().lower() or None
+        phone = (item.phone or "").strip() or None
+        if not any((name, role, email, phone)):
+            continue
+        out.append({"name": name, "role": role, "email": email, "phone": phone})
+    return out
+
+
+def _normalize_links(items: list[LeadLinkItem] | None) -> list[dict]:
+    if not items:
+        return []
+    out: list[dict] = []
+    for item in items:
+        url = (item.url or "").strip()
+        if not url:
+            continue
+        label = (item.label or "").strip() or None
+        out.append({"label": label, "url": url})
+    return out
+
+
+def _resolve_lead_contacts(lead: SalesLead) -> list[LeadContactItem]:
+    raw = lead.contacts or []
+    out: list[LeadContactItem] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip() or None
+        role = str(item.get("role") or "").strip() or None
+        email = str(item.get("email") or "").strip() or None
+        phone = str(item.get("phone") or "").strip() or None
+        if any((name, role, email, phone)):
+            out.append(LeadContactItem(name=name, role=role, email=email, phone=phone))
+    if not out and any((lead.contact_name, lead.contact_email, lead.contact_phone)):
+        out.append(
+            LeadContactItem(
+                name=(lead.contact_name or "").strip() or None,
+                role=None,
+                email=(lead.contact_email or "").strip() or None,
+                phone=(lead.contact_phone or "").strip() or None,
+            )
+        )
+    return out
+
+
+def _resolve_lead_links(lead: SalesLead) -> list[LeadLinkItem]:
+    raw = lead.links or []
+    out: list[LeadLinkItem] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        if not url:
+            continue
+        label = str(item.get("label") or "").strip() or None
+        out.append(LeadLinkItem(label=label, url=url))
+    if not out and (lead.website_url or "").strip():
+        out.append(LeadLinkItem(label="Website", url=lead.website_url.strip()))
+    return out
 
 
 def normalize_labels(raw: list[str] | None) -> list[str]:
@@ -348,9 +418,11 @@ async def hydrate_admin_leads(
                 org_type=l.org_type,
                 country=l.country,
                 website_url=l.website_url,
+                links=_resolve_lead_links(l),
                 contact_name=l.contact_name,
                 contact_email=l.contact_email,
                 contact_phone=l.contact_phone,
+                contacts=_resolve_lead_contacts(l),
                 visibility=l.visibility or ("pool" if l.pool_status == "pool" else "internal"),
                 pool_status=l.pool_status,
                 stage_key=l.stage_key,
@@ -955,32 +1027,51 @@ async def create_team_lead(
         else []
     )
 
+    contacts_list = _normalize_contacts(body.contacts)
+    if not contacts_list and any((body.contact_name, body.contact_email, body.contact_phone)):
+        contacts_list = [
+            {
+                "name": body.contact_name.strip() if body.contact_name else None,
+                "role": None,
+                "email": str(body.contact_email).strip().lower() if body.contact_email else None,
+                "phone": body.contact_phone.strip() if body.contact_phone else None,
+            }
+        ]
+    links_list = _normalize_links(body.links)
+    if not links_list and body.website_url and body.website_url.strip():
+        links_list = [{"label": "Website", "url": body.website_url.strip()}]
+
+    primary_website_url = links_list[0]["url"] if links_list else None
+    primary_contact = contacts_list[0] if contacts_list else None
+
     org = Organization(
         name_latin=body.org_name.strip(),
         org_type=body.org_type[:24],
         country=body.country[:64],
-        website_url=body.website_url.strip() if body.website_url else None,
-        website_domain=normalize_domain(body.website_url),
+        website_url=primary_website_url,
+        website_domain=normalize_domain(primary_website_url),
         source=body.source,
     )
     db.add(org)
     await db.flush()
 
     contact_id: uuid.UUID | None = None
-    if body.contact_name and (body.contact_email or body.contact_phone):
-        contact, _ = await resolve_or_create_contact(
-            db,
-            full_name=body.contact_name,
-            email=body.contact_email,
-            phone=body.contact_phone,
-            contact_roles=["other"],
-            country=body.country,
-            lifecycle_stage="lead",
-            role_event_source="sales_team_lead",
-            organization_id=org.id,
-        )
-        contact.source = contact.source or body.source
-        contact_id = contact.id
+    for c in contacts_list:
+        if c.get("name") and (c.get("email") or c.get("phone")):
+            contact, _ = await resolve_or_create_contact(
+                db,
+                full_name=c["name"],
+                email=c.get("email"),
+                phone=c.get("phone"),
+                contact_roles=["other"],
+                country=body.country,
+                lifecycle_stage="lead",
+                role_event_source="sales_team_lead",
+                organization_id=org.id,
+            )
+            contact.source = contact.source or body.source
+            if contact_id is None:
+                contact_id = contact.id
 
     vis = body.visibility if body.visibility in ("internal", "pool") else "pool"
     lead = SalesLead(
@@ -993,11 +1084,13 @@ async def create_team_lead(
         org_name=body.org_name.strip(),
         org_type=body.org_type.strip(),
         country=body.country.strip(),
-        website_url=body.website_url.strip() if body.website_url else None,
-        website_domain=normalize_domain(body.website_url),
-        contact_name=body.contact_name,
-        contact_email=str(body.contact_email).strip().lower() if body.contact_email else None,
-        contact_phone=body.contact_phone,
+        website_url=primary_website_url,
+        website_domain=normalize_domain(primary_website_url),
+        links=links_list,
+        contact_name=primary_contact["name"] if primary_contact else None,
+        contact_email=primary_contact["email"] if primary_contact else None,
+        contact_phone=primary_contact["phone"] if primary_contact else None,
+        contacts=contacts_list,
         visibility=vis,
         pool_status="pool" if vis == "pool" else "internal",
         stage_key="target_id",
@@ -1069,7 +1162,20 @@ async def update_admin_lead(
         val = getattr(body, field)
         if val is not None:
             setattr(lead, field, val)
-    if body.website_url is not None:
+    if body.contacts is not None:
+        normalized_contacts = _normalize_contacts(body.contacts)
+        lead.contacts = normalized_contacts
+        primary_c = normalized_contacts[0] if normalized_contacts else None
+        lead.contact_name = primary_c["name"] if primary_c else None
+        lead.contact_email = primary_c["email"] if primary_c else None
+        lead.contact_phone = primary_c["phone"] if primary_c else None
+    if body.links is not None:
+        normalized_links = _normalize_links(body.links)
+        lead.links = normalized_links
+        primary_url = normalized_links[0]["url"] if normalized_links else None
+        lead.website_url = primary_url
+        lead.website_domain = normalize_domain(primary_url)
+    elif body.website_url is not None:
         lead.website_domain = normalize_domain(body.website_url)
     if body.clear_internal_owner:
         lead.internal_owner_user_id = None

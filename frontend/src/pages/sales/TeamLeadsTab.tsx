@@ -1,11 +1,14 @@
-﻿import { useEffect, useState, type FormEvent } from "react";
+﻿import { useEffect, useRef, useState, type FormEvent } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
   Columns3,
   List,
   MessageSquare,
+  Plus,
   Send,
+  Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -17,6 +20,7 @@ import {
   listSalesAdminOwnersApi,
   listWebsiteLeadsForSalesPagedApi,
   sendWebsiteLeadToPoolApi,
+  uploadLeadAttachmentApi,
   type AdminLead,
   type AdminLeadsQueryParams,
   type SalesFullConfig,
@@ -154,6 +158,17 @@ export function TeamLeadsTab({
     "Event Lead",
   ];
 
+  const newLeadFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [newLeadContacts, setNewLeadContacts] = useState<
+    Array<{ name: string; role: string; email: string; phone: string }>
+  >([{ name: "", role: "", email: "", phone: "" }]);
+  const [newLeadLinks, setNewLeadLinks] = useState<Array<{ label: string; url: string }>>([
+    { label: "Website", url: "" },
+  ]);
+  const [newLeadAttachments, setNewLeadAttachments] = useState<
+    Array<{ file: File; label: string }>
+  >([]);
+
   const [newLeadForm, setNewLeadForm] = useState({
     org_name: "",
     org_type: leadSegments[0] ?? "School / School Group",
@@ -243,15 +258,35 @@ export function TeamLeadsTab({
   });
 
   const createLeadMut = useMutation({
-    mutationFn: () =>
-      createTeamLeadApi({
+    mutationFn: async () => {
+      const cleanedContacts = newLeadContacts
+        .map((c) => ({
+          name: c.name.trim() || undefined,
+          role: c.role.trim() || undefined,
+          email: c.email.trim() || undefined,
+          phone: c.phone.trim() || undefined,
+        }))
+        .filter((c) => c.name || c.role || c.email || c.phone);
+      const cleanedLinks = newLeadLinks
+        .map((lnk) => ({
+          label: lnk.label.trim() || undefined,
+          url: lnk.url.trim(),
+        }))
+        .filter((lnk) => lnk.url);
+
+      const primaryContact = cleanedContacts[0];
+      const primaryLink = cleanedLinks[0];
+
+      const created = await createTeamLeadApi({
         org_name: newLeadForm.org_name.trim(),
         org_type: newLeadForm.org_type,
         country: newLeadForm.country,
-        website_url: newLeadForm.website_url.trim() || undefined,
-        contact_name: newLeadForm.contact_name.trim() || undefined,
-        contact_email: newLeadForm.contact_email.trim() || undefined,
-        contact_phone: newLeadForm.contact_phone.trim() || undefined,
+        website_url: primaryLink?.url || undefined,
+        links: cleanedLinks,
+        contact_name: primaryContact?.name || undefined,
+        contact_email: primaryContact?.email || undefined,
+        contact_phone: primaryContact?.phone || undefined,
+        contacts: cleanedContacts,
         offering_ids: newLeadForm.offering_ids,
         product_ids: newLeadForm.product_ids,
         estimated_value_aed: newLeadForm.estimated_value_aed,
@@ -267,9 +302,24 @@ export function TeamLeadsTab({
         hide_contact_details: newLeadForm.hide_contact_details,
         pool_label: newLeadForm.pool_label.trim() || undefined,
         business_case: newLeadForm.business_case.trim() || undefined,
-      }),
-    onSuccess: async () => {
+      });
+
+      const failedFiles: string[] = [];
+      for (const item of newLeadAttachments) {
+        try {
+          await uploadLeadAttachmentApi(created.id, item.file, item.label.trim() || undefined);
+        } catch (err) {
+          failedFiles.push(`${item.file.name} (${getErrorMessage(err)})`);
+        }
+      }
+      return { created, failedFiles };
+    },
+    onSuccess: async ({ failedFiles }) => {
       setShowNewLeadModal(false);
+      setNewLeadContacts([{ name: "", role: "", email: "", phone: "" }]);
+      setNewLeadLinks([{ label: "Website", url: "" }]);
+      setNewLeadAttachments([]);
+      if (newLeadFileInputRef.current) newLeadFileInputRef.current.value = "";
       setNewLeadForm({
         org_name: "",
         org_type: leadSegments[0] ?? "School / School Group",
@@ -293,7 +343,11 @@ export function TeamLeadsTab({
         business_case: "",
       });
       await qc.invalidateQueries({ queryKey: ["sales"] });
-      toast.success("Lead saved (in-app notification only, no email)");
+      if (failedFiles.length > 0) {
+        toast.error(`Lead saved, but failed to upload: ${failedFiles.join(", ")}`);
+      } else {
+        toast.success("Lead saved (in-app notification only, no email)");
+      }
     },
     onError: (err) => toast.error(getErrorMessage(err)),
   });
@@ -990,7 +1044,7 @@ export function TeamLeadsTab({
           onClick={() => setShowNewLeadModal(false)}
         >
           <div
-            className="w-full max-w-xl rounded-[10px] border border-border bg-card p-6 flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-2xl rounded-[10px] border border-border bg-card p-6 flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -1127,44 +1181,211 @@ export function TeamLeadsTab({
                 />
               </div>
 
-              <label className="flex flex-col gap-1 text-xs font-semibold">
-                <span>Contact Name</span>
-                <input
-                  value={newLeadForm.contact_name}
-                  onChange={(e) => setNewLeadForm({ ...newLeadForm, contact_name: e.target.value })}
-                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-semibold">
-                <span>Contact Email</span>
-                <input
-                  type="email"
-                  value={newLeadForm.contact_email}
-                  onChange={(e) =>
-                    setNewLeadForm({ ...newLeadForm, contact_email: e.target.value })
-                  }
-                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-semibold">
-                <span>Contact Phone</span>
-                <input
-                  value={newLeadForm.contact_phone}
-                  onChange={(e) =>
-                    setNewLeadForm({ ...newLeadForm, contact_phone: e.target.value })
-                  }
-                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal tabular-nums"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-semibold">
-                <span>Website</span>
-                <input
-                  value={newLeadForm.website_url}
-                  onChange={(e) => setNewLeadForm({ ...newLeadForm, website_url: e.target.value })}
-                  placeholder="https://..."
-                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
-                />
-              </label>
+              <div className="sm:col-span-2 flex flex-col gap-2 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold">Contacts</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNewLeadContacts((prev) => [
+                        ...prev,
+                        { name: "", role: "", email: "", phone: "" },
+                      ])
+                    }
+                    className="h-7 px-2.5 inline-flex items-center gap-1 rounded-[10px] border border-border bg-background hover:border-primary text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Plus size={12} />
+                    Add contact
+                  </button>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {newLeadContacts.map((c, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2 items-center"
+                    >
+                      <input
+                        value={c.name}
+                        onChange={(e) =>
+                          setNewLeadContacts((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, name: e.target.value } : row)),
+                          )
+                        }
+                        placeholder="Name"
+                        className="h-9 px-2.5 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
+                      />
+                      <input
+                        value={c.role}
+                        onChange={(e) =>
+                          setNewLeadContacts((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, role: e.target.value } : row)),
+                          )
+                        }
+                        placeholder="Role / Title"
+                        className="h-9 px-2.5 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
+                      />
+                      <input
+                        type="email"
+                        value={c.email}
+                        onChange={(e) =>
+                          setNewLeadContacts((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, email: e.target.value } : row)),
+                          )
+                        }
+                        placeholder="Email"
+                        className="h-9 px-2.5 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
+                      />
+                      <input
+                        value={c.phone}
+                        onChange={(e) =>
+                          setNewLeadContacts((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, phone: e.target.value } : row)),
+                          )
+                        }
+                        placeholder="Phone"
+                        className="h-9 px-2.5 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewLeadContacts((prev) =>
+                            prev.length <= 1
+                              ? [{ name: "", role: "", email: "", phone: "" }]
+                              : prev.filter((_, i) => i !== idx),
+                          )
+                        }
+                        title="Remove contact"
+                        className="h-9 w-9 inline-flex items-center justify-center rounded-[10px] border border-border bg-background text-muted-foreground hover:text-rose-600 hover:border-rose-500/50 cursor-pointer shrink-0"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="sm:col-span-2 flex flex-col gap-2 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold">Links</span>
+                  <button
+                    type="button"
+                    onClick={() => setNewLeadLinks((prev) => [...prev, { label: "", url: "" }])}
+                    className="h-7 px-2.5 inline-flex items-center gap-1 rounded-[10px] border border-border bg-background hover:border-primary text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Plus size={12} />
+                    Add link
+                  </button>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {newLeadLinks.map((lnk, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-1 sm:grid-cols-[180px_1fr_auto] gap-2 items-center"
+                    >
+                      <input
+                        value={lnk.label}
+                        onChange={(e) =>
+                          setNewLeadLinks((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row)),
+                          )
+                        }
+                        placeholder="e.g. Website, LinkedIn"
+                        className="h-9 px-2.5 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
+                      />
+                      <input
+                        value={lnk.url}
+                        onChange={(e) =>
+                          setNewLeadLinks((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, url: e.target.value } : row)),
+                          )
+                        }
+                        placeholder="https://..."
+                        className="h-9 px-2.5 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewLeadLinks((prev) =>
+                            prev.length <= 1
+                              ? [{ label: "Website", url: "" }]
+                              : prev.filter((_, i) => i !== idx),
+                          )
+                        }
+                        title="Remove link"
+                        className="h-9 w-9 inline-flex items-center justify-center rounded-[10px] border border-border bg-background text-muted-foreground hover:text-rose-600 hover:border-rose-500/50 cursor-pointer shrink-0"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="sm:col-span-2 flex flex-col gap-2 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold">Attachments</span>
+                  <input
+                    ref={newLeadFileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      const picked = Array.from(e.target.files ?? []);
+                      if (picked.length > 0) {
+                        setNewLeadAttachments((prev) => [
+                          ...prev,
+                          ...picked.map((file) => ({ file, label: "" })),
+                        ]);
+                      }
+                      e.target.value = "";
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => newLeadFileInputRef.current?.click()}
+                    className="h-7 px-2.5 inline-flex items-center gap-1 rounded-[10px] border border-border bg-background hover:border-primary text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Upload size={12} />
+                    Add files
+                  </button>
+                </div>
+                {newLeadAttachments.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    {newLeadAttachments.map((item, idx) => (
+                      <div
+                        key={`${item.file.name}-${idx}`}
+                        className="grid grid-cols-1 sm:grid-cols-[1fr_200px_auto] gap-2 items-center rounded-[10px] border border-border bg-background px-2.5 py-2"
+                      >
+                        <span className="text-xs text-foreground truncate" title={item.file.name}>
+                          {item.file.name}
+                        </span>
+                        <input
+                          value={item.label}
+                          onChange={(e) =>
+                            setNewLeadAttachments((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, label: e.target.value } : row,
+                              ),
+                            )
+                          }
+                          placeholder="Label (e.g. Proposal)"
+                          className="h-8 px-2.5 rounded-[10px] border border-border bg-card text-foreground text-xs font-normal"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewLeadAttachments((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          title="Remove file"
+                          className="h-8 w-8 inline-flex items-center justify-center rounded-[10px] border border-border bg-card text-muted-foreground hover:text-rose-600 hover:border-rose-500/50 cursor-pointer shrink-0"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               {newLeadForm.visibility === "pool" && (
                 <>

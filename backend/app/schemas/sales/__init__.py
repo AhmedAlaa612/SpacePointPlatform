@@ -469,11 +469,24 @@ class PoolLeadOut(BaseModel):
     created_at: datetime
 
 
+class LeadContactItem(BaseModel):
+    name: str | None = None
+    role: str | None = None
+    email: str | None = None
+    phone: str | None = None
+
+
+class LeadLinkItem(BaseModel):
+    label: str | None = None
+    url: str
+
+
 class TeamLeadCreateIn(BaseModel):
     org_name: str = Field(min_length=2, max_length=255)
     org_type: str = Field(min_length=2, max_length=64)
     country: str = Field(min_length=2, max_length=100)
     website_url: str | None = None
+    links: list[LeadLinkItem] = Field(default_factory=list)
     offering_ids: list[uuid.UUID] = Field(default_factory=list)
     product_ids: list[uuid.UUID] = Field(default_factory=list)
     estimated_value_aed: float = Field(default=0, ge=0)
@@ -493,6 +506,7 @@ class TeamLeadCreateIn(BaseModel):
     contact_name: str | None = None
     contact_email: EmailStr | None = None
     contact_phone: str | None = None
+    contacts: list[LeadContactItem] = Field(default_factory=list)
     source: str = "Team"
 
 
@@ -512,9 +526,11 @@ class TeamLeadUpdateIn(BaseModel):
     org_type: str | None = None
     country: str | None = None
     website_url: str | None = None
+    links: list[LeadLinkItem] | None = None
     contact_name: str | None = None
     contact_email: str | None = None
     contact_phone: str | None = None
+    contacts: list[LeadContactItem] | None = None
     business_case: str | None = None
     stage_key: str | None = None
     priority: Literal["A", "B", "C"] | None = None
@@ -567,9 +583,11 @@ class AdminLeadOut(BaseModel):
     org_type: str
     country: str
     website_url: str | None = None
+    links: list[LeadLinkItem] = Field(default_factory=list)
     contact_name: str | None = None
     contact_email: str | None = None
     contact_phone: str | None = None
+    contacts: list[LeadContactItem] = Field(default_factory=list)
     visibility: str = "pool"
     pool_status: str
     stage_key: str
@@ -720,9 +738,11 @@ class AssignmentRowOut(BaseModel):
 class AssignmentDetailOut(AssignmentRowOut):
     org_type: str
     website_url: str | None = None
+    links: list[LeadLinkItem] = Field(default_factory=list)
     contact_name: str | None = None
     contact_email: str | None = None
     contact_phone: str | None = None
+    contacts: list[LeadContactItem] = Field(default_factory=list)
     business_case: str | None = None
     request_note: str | None = None
     loss_reason: str | None = None
