@@ -49,6 +49,7 @@ from app.services.sales.leads import (
     _batch_lead_products,
     _resolve_lead_contacts,
     _resolve_lead_links,
+    _resolve_lead_types,
     _stage_label_map,
 )
 from app.services import storage
@@ -862,6 +863,7 @@ async def get_assignment_detail(
         hide_contact_details=bool(lead.hide_contact_details),
         pool_label=lead.pool_label,
         pool_fit_summary=lead.pool_fit_summary,
+        lead_types=_resolve_lead_types(lead, base.offering_ids, prod_map.get(lead.id, [])),
         product_ids=prod_map.get(lead.id, []),
         attachments=[] if is_hidden else att_out,
         questions=q_map.get(lead.id, []),

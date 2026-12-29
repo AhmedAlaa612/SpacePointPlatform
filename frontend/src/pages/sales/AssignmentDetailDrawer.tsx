@@ -38,6 +38,7 @@ import {
   uploadLeadAttachmentApi,
   type AdminLead,
   type LeadAttachment,
+  type LeadTypeKey,
   type PipelineStage,
   type PoolQuestion,
   type SalesActivity,
@@ -74,8 +75,8 @@ type DrawerTab =
 const DEFAULT_SEGMENTS = [
   "School / School Group",
   "University",
-  "Government / Corporate",
-  "Private Organization",
+  "Government",
+  "Corporate",
   "Potential Franchise Partner",
 ];
 
@@ -208,6 +209,7 @@ export function AssignmentDetailDrawer({
     hide_contact_details: false,
     pool_label: "",
     pool_fit_summary: "",
+    lead_types: [] as LeadTypeKey[],
     offering_ids: [] as string[],
     product_ids: [] as string[],
   });
@@ -261,6 +263,7 @@ export function AssignmentDetailDrawer({
       hide_contact_details: source.hide_contact_details ?? false,
       pool_label: source.pool_label || "",
       pool_fit_summary: source.pool_fit_summary || "",
+      lead_types: (source.lead_types ?? []) as LeadTypeKey[],
       offering_ids: source.offering_ids ?? [],
       product_ids: source.product_ids ?? [],
     });
@@ -320,6 +323,7 @@ export function AssignmentDetailDrawer({
         hide_contact_details: editForm.hide_contact_details,
         pool_label: editForm.pool_label || undefined,
         pool_fit_summary: editForm.pool_fit_summary || undefined,
+        lead_types: editForm.lead_types,
         offering_ids: editForm.offering_ids,
         product_ids: editForm.product_ids,
       });
@@ -1082,6 +1086,16 @@ export function AssignmentDetailDrawer({
                         {formatAed(detail?.estimated_value_aed ?? 0)}
                       </strong>
                     </div>
+                    {detail?.lead_types && detail.lead_types.length > 0 && (
+                      <div className="sm:col-span-2">
+                        <span className="text-xs text-muted-foreground block">
+                          Lead Type
+                        </span>
+                        <strong className="capitalize">
+                          {detail.lead_types.join(", ")}
+                        </strong>
+                      </div>
+                    )}
                     {((detail?.links && detail.links.length > 0) || detail?.website_url) && (
                       <div className="sm:col-span-2 flex flex-col gap-1">
                         <span className="text-xs text-muted-foreground block">
@@ -1460,13 +1474,17 @@ export function AssignmentDetailDrawer({
 
                     <div className="flex flex-col gap-1.5">
                       <span className="text-xs font-semibold">
-                        Programs &amp; Products
+                        Lead Type
                       </span>
                       <LeadOfferingsPicker
                         offerings={salesOfferings}
                         products={salesProducts}
+                        selectedLeadTypes={editForm.lead_types}
                         selectedOfferingIds={editForm.offering_ids}
                         selectedProductIds={editForm.product_ids}
+                        onChangeLeadTypes={(types) =>
+                          setEditForm((f) => ({ ...f, lead_types: types }))
+                        }
                         onChangeOfferings={(ids) =>
                           setEditForm((f) => ({ ...f, offering_ids: ids }))
                         }

@@ -313,6 +313,8 @@ export interface PoolQuestion {
   created_at: string;
 }
 
+export type LeadTypeKey = "programs" | "products" | "partnerships";
+
 export interface LeadContactItem {
   name?: string | null;
   role?: string | null;
@@ -373,6 +375,7 @@ export interface AdminLead {
   pool_label?: string | null;
   pool_fit_summary?: string | null;
   loss_reason?: string | null;
+  lead_types?: LeadTypeKey[];
   offering_ids: string[];
   product_ids?: string[];
   attachments?: LeadAttachment[];
@@ -394,6 +397,7 @@ export interface PoolLead {
   source: string;
   stage_key: string;
   stage_label: string;
+  lead_types?: LeadTypeKey[];
   offering_ids: string[];
   product_ids?: string[];
   is_anonymized: boolean;
@@ -475,6 +479,7 @@ export interface AssignmentDetail extends AssignmentRow {
   hide_contact_details?: boolean;
   pool_label?: string | null;
   pool_fit_summary?: string | null;
+  lead_types?: LeadTypeKey[];
   product_ids?: string[];
   attachments?: LeadAttachment[];
   questions?: PoolQuestion[];
@@ -637,6 +642,7 @@ export async function submitPartnerLeadApi(body: {
   org_type: string;
   country: string;
   website_url?: string;
+  lead_types?: LeadTypeKey[];
   offering_ids: string[];
   product_ids?: string[];
   track_key: string;
@@ -941,6 +947,7 @@ export interface AdminLeadsQueryParams {
   country?: string;
   stage_key?: string;
   stage_keys?: string;
+  lead_types?: string;
   category?: string;
   sort?: string;
   page?: number;
@@ -1053,6 +1060,7 @@ export async function createTeamLeadApi(body: {
   country: string;
   website_url?: string;
   links?: LeadLinkItem[];
+  lead_types?: LeadTypeKey[];
   offering_ids: string[];
   product_ids?: string[];
   estimated_value_aed: number;
@@ -1102,6 +1110,7 @@ export async function updateAdminLeadApi(
     pool_label?: string;
     pool_fit_summary?: string;
     estimated_value_aed?: number;
+    lead_types?: LeadTypeKey[];
     offering_ids?: string[];
     product_ids?: string[];
   },

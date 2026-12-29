@@ -68,6 +68,35 @@ from app.services.sales.duplicates import normalize_domain
 from app.services.spine.identity import resolve_or_create_contact
 
 
+_VALID_LEAD_TYPES = ("programs", "products", "partnerships")
+
+
+def _normalize_lead_types(
+    raw: list[str] | None,
+    *,
+    has_offerings: bool = False,
+    has_products: bool = False,
+) -> list[str]:
+    selected = {str(x).strip().lower() for x in (raw or []) if x}
+    if has_offerings:
+        selected.add("programs")
+    if has_products:
+        selected.add("products")
+    return [k for k in _VALID_LEAD_TYPES if k in selected]
+
+
+def _resolve_lead_types(
+    lead: SalesLead,
+    offering_ids: list[uuid.UUID] | list[str] | None = None,
+    product_ids: list[uuid.UUID] | list[str] | None = None,
+) -> list[str]:
+    return _normalize_lead_types(
+        list(lead.lead_types or []),
+        has_offerings=bool(offering_ids),
+        has_products=bool(product_ids),
+    )
+
+
 def _normalize_contacts(items: list[LeadContactItem] | None) -> list[dict]:
     if not items:
         return []
@@ -441,6 +470,7 @@ async def hydrate_admin_leads(
                 pool_label=l.pool_label,
                 pool_fit_summary=l.pool_fit_summary,
                 loss_reason=l.loss_reason,
+                lead_types=_resolve_lead_types(l, off_map.get(l.id, []), prod_map.get(l.id, [])),
                 offering_ids=off_map.get(l.id, []),
                 product_ids=prod_map.get(l.id, []),
                 attachments=att_out,
@@ -541,6 +571,7 @@ async def list_pool_paged(
             source=r.source,
             stage_key=r.stage_key,
             stage_label=stage_labels.get(r.stage_key, r.stage_key),
+            lead_types=_resolve_lead_types(r, off_map.get(r.id, []), prod_map.get(r.id, [])),
             offering_ids=off_map.get(r.id, []),
             product_ids=prod_map.get(r.id, []),
             is_anonymized=r.is_anonymized_in_pool,
@@ -588,10 +619,15 @@ async def submit_partner_lead(
         if body.product_ids
         else []
     )
-    if not valid_offerings and not valid_products:
+    resolved_types = _normalize_lead_types(
+        body.lead_types,
+        has_offerings=bool(valid_offerings),
+        has_products=bool(valid_products),
+    )
+    if not valid_offerings and not valid_products and "partnerships" not in resolved_types:
         raise HTTPException(
             status_code=422,
-            detail="Select at least one valid program or product",
+            detail="Select at least one program, product, or Partnerships",
         )
 
     lead = SalesLead(
@@ -614,6 +650,7 @@ async def submit_partner_lead(
         estimated_value_aed=body.estimated_value_aed,
         business_case=body.business_case.strip(),
         existing_connection=body.existing_connection.strip(),
+        lead_types=resolved_types,
         is_anonymized_in_pool=True,
         pool_label=f"{body.org_type.strip()} ({body.country.strip()})",
     )
@@ -822,6 +859,7 @@ def build_admin_lead_filters(
     country: str | None = None,
     stage_key: str | None = None,
     stage_keys: str | None = None,
+    lead_types: str | None = None,
     category: str | None = None,
     now: datetime | None = None,
 ) -> list:
@@ -900,6 +938,9 @@ def build_admin_lead_filters(
         stage_list.append(stage_key.strip())
     if stage_list:
         filters.append(SalesLead.stage_key.in_(list(set(stage_list))))
+    type_list = [t for t in (x.lower() for x in _split_csv(lead_types)) if t in _VALID_LEAD_TYPES]
+    if type_list:
+        filters.append(or_(*[SalesLead.lead_types.contains([t]) for t in type_list]))
     if category == "programs":
         filters.append(SalesLead.id.in_(select(SalesLeadOffering.lead_id)))
     elif category == "products":
@@ -951,6 +992,7 @@ async def list_admin_leads_paged(
     country: str | None = None,
     stage_key: str | None = None,
     stage_keys: str | None = None,
+    lead_types: str | None = None,
     category: str | None = None,
     sort: str = "newest",
     page: int = 1,
@@ -970,6 +1012,7 @@ async def list_admin_leads_paged(
         country=country,
         stage_key=stage_key,
         stage_keys=stage_keys,
+        lead_types=lead_types,
         category=category,
     )
 
@@ -1097,6 +1140,11 @@ async def create_team_lead(
         priority=body.priority,
         estimated_value_aed=body.estimated_value_aed,
         business_case=body.business_case,
+        lead_types=_normalize_lead_types(
+            body.lead_types,
+            has_offerings=bool(valid_offerings),
+            has_products=bool(valid_products),
+        ),
         labels=normalize_labels(body.labels),
         next_action_at=body.next_action_at,
         next_action_note=body.next_action_note.strip() if body.next_action_note else None,
@@ -1215,6 +1263,40 @@ async def update_admin_lead(
         await db.flush()
         for pid in body.product_ids:
             db.add(SalesLeadProduct(lead_id=lead.id, shop_item_id=pid))
+
+    if body.lead_types is not None or body.offering_ids is not None or body.product_ids is not None:
+        base_types = body.lead_types if body.lead_types is not None else list(lead.lead_types or [])
+        has_off = (
+            bool(body.offering_ids)
+            if body.offering_ids is not None
+            else bool(
+                (
+                    await db.execute(
+                        select(SalesLeadOffering.estimator_program_id).where(
+                            SalesLeadOffering.lead_id == lead.id
+                        ).limit(1)
+                    )
+                ).first()
+            )
+        )
+        has_prod = (
+            bool(body.product_ids)
+            if body.product_ids is not None
+            else bool(
+                (
+                    await db.execute(
+                        select(SalesLeadProduct.shop_item_id).where(
+                            SalesLeadProduct.lead_id == lead.id
+                        ).limit(1)
+                    )
+                ).first()
+            )
+        )
+        lead.lead_types = _normalize_lead_types(
+            base_types,
+            has_offerings=has_off,
+            has_products=has_prod,
+        )
 
     if body.stage_key and body.stage_key != old_stage:
         stage_labels = await _stage_label_map(db)

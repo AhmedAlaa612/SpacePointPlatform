@@ -166,23 +166,49 @@ function SearchableChecklist({
 export function LeadOfferingsPicker({
   offerings,
   products,
+  selectedLeadTypes,
   selectedOfferingIds,
   selectedProductIds,
+  onChangeLeadTypes,
   onChangeOfferings,
   onChangeProducts,
 }: {
   offerings: Array<{ id: string; title: string }>;
   products: Array<{ id: string; title: string }>;
+  selectedLeadTypes?: Array<"programs" | "products" | "partnerships">;
   selectedOfferingIds: string[];
   selectedProductIds: string[];
+  onChangeLeadTypes?: (types: Array<"programs" | "products" | "partnerships">) => void;
   onChangeOfferings: (ids: string[]) => void;
   onChangeProducts: (ids: string[]) => void;
 }) {
   const [programsOpen, setProgramsOpen] = useState(selectedOfferingIds.length > 0);
   const [productsOpen, setProductsOpen] = useState(selectedProductIds.length > 0);
+  const [localPartnerships, setLocalPartnerships] = useState(false);
 
-  const showPrograms = programsOpen || selectedOfferingIds.length > 0;
-  const showProducts = productsOpen || selectedProductIds.length > 0;
+  const hasProgramsType = selectedLeadTypes?.includes("programs") ?? false;
+  const hasProductsType = selectedLeadTypes?.includes("products") ?? false;
+  const hasPartnershipsType = selectedLeadTypes
+    ? selectedLeadTypes.includes("partnerships")
+    : localPartnerships;
+
+  const showPrograms = programsOpen || hasProgramsType || selectedOfferingIds.length > 0;
+  const showProducts = productsOpen || hasProductsType || selectedProductIds.length > 0;
+
+  const toggleType = (
+    key: "programs" | "products" | "partnerships",
+    checked: boolean,
+  ) => {
+    if (!onChangeLeadTypes) return;
+    const next = new Set(selectedLeadTypes ?? []);
+    if (checked) next.add(key);
+    else next.delete(key);
+    if (selectedOfferingIds.length > 0 && key !== "programs") next.add("programs");
+    if (selectedProductIds.length > 0 && key !== "products") next.add("products");
+    onChangeLeadTypes(
+      (["programs", "products", "partnerships"] as const).filter((k) => next.has(k)),
+    );
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -194,6 +220,7 @@ export function LeadOfferingsPicker({
             onChange={(e) => {
               setProgramsOpen(e.target.checked);
               if (!e.target.checked) onChangeOfferings([]);
+              toggleType("programs", e.target.checked);
             }}
             className="accent-primary"
           />
@@ -207,10 +234,27 @@ export function LeadOfferingsPicker({
             onChange={(e) => {
               setProductsOpen(e.target.checked);
               if (!e.target.checked) onChangeProducts([]);
+              toggleType("products", e.target.checked);
             }}
             className="accent-primary"
           />
           <span>Products</span>
+        </label>
+
+        <label className="inline-flex items-center gap-2 text-sm font-semibold cursor-pointer">
+          <input
+            type="checkbox"
+            checked={hasPartnershipsType}
+            onChange={(e) => {
+              if (onChangeLeadTypes) {
+                toggleType("partnerships", e.target.checked);
+              } else {
+                setLocalPartnerships(e.target.checked);
+              }
+            }}
+            className="accent-primary"
+          />
+          <span>Partnerships</span>
         </label>
       </div>
 

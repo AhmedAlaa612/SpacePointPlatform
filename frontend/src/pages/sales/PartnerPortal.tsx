@@ -66,6 +66,7 @@ export default function PartnerPortal({ initialTab = "overview" }: { initialTab?
     org_type: "School / School Group",
     country: "UAE",
     website_url: "",
+    lead_types: [] as Array<"programs" | "products" | "partnerships">,
     offering_ids: [] as string[],
     product_ids: [] as string[],
     track_key: "active_bd",
@@ -147,6 +148,7 @@ export default function PartnerPortal({ initialTab = "overview" }: { initialTab?
         org_type: "School / School Group",
         country: "UAE",
         website_url: "",
+        lead_types: [],
         offering_ids: metaQuery.data?.offerings[0] ? [metaQuery.data.offerings[0].id] : [],
         product_ids: [],
         track_key: "active_bd",
@@ -186,8 +188,8 @@ export default function PartnerPortal({ initialTab = "overview" }: { initialTab?
       : [
           "School / School Group",
           "University",
-          "Government / Corporate",
-          "Private Organization",
+          "Government",
+          "Corporate",
           "Potential Franchise Partner",
         ];
   const offMap = new Map(meta.offerings.map((o) => [o.id, o]));
@@ -544,12 +546,14 @@ export default function PartnerPortal({ initialTab = "overview" }: { initialTab?
               </label>
 
               <div className="sm:col-span-2 flex flex-col gap-2">
-                <span className="text-sm font-medium">Programs &amp; Products</span>
+                <span className="text-sm font-medium">Lead Type</span>
                 <LeadOfferingsPicker
                   offerings={meta.offerings}
                   products={meta.shop_products ?? []}
+                  selectedLeadTypes={leadForm.lead_types}
                   selectedOfferingIds={leadForm.offering_ids}
                   selectedProductIds={leadForm.product_ids}
+                  onChangeLeadTypes={(types) => setLeadForm((f) => ({ ...f, lead_types: types }))}
                   onChangeOfferings={(ids) => setLeadForm((f) => ({ ...f, offering_ids: ids }))}
                   onChangeProducts={(ids) => setLeadForm((f) => ({ ...f, product_ids: ids }))}
                 />

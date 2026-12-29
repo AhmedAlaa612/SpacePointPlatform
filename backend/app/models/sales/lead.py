@@ -85,6 +85,7 @@ class SalesLead(Base):
     estimated_value_aed = Column(Numeric(12, 2), nullable=False, default=0, server_default="0")
     business_case = Column(Text, nullable=True)
     existing_connection = Column(String(255), nullable=True)
+    lead_types = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
     labels = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
     next_action_at = Column(DateTime(timezone=True), nullable=True, index=True)
     next_action_note = Column(String(255), nullable=True)

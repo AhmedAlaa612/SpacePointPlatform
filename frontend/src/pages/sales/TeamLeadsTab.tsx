@@ -23,6 +23,7 @@ import {
   uploadLeadAttachmentApi,
   type AdminLead,
   type AdminLeadsQueryParams,
+  type LeadTypeKey,
   type SalesFullConfig,
 } from "@/api/sales";
 import { CountrySelect } from "@/components/ui/CountrySelect";
@@ -120,6 +121,7 @@ export function TeamLeadsTab({
   const [labelFilters, setLabelFilters] = useState<string[]>([]);
   const [segmentFilters, setSegmentFilters] = useState<string[]>([]);
   const [stageFilters, setStageFilters] = useState<string[]>([]);
+  const [leadTypeFilters, setLeadTypeFilters] = useState<LeadTypeKey[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
 
@@ -145,8 +147,8 @@ export function TeamLeadsTab({
       : [
           "School / School Group",
           "University",
-          "Government / Corporate",
-          "Private Organization",
+          "Government",
+          "Corporate",
           "Potential Franchise Partner",
         ];
   const labelPresets = config.rules.lead_label_presets ?? [
@@ -177,6 +179,7 @@ export function TeamLeadsTab({
     contact_name: "",
     contact_email: "",
     contact_phone: "",
+    lead_types: [] as LeadTypeKey[],
     offering_ids: [] as string[],
     product_ids: [] as string[],
     estimated_value_aed: 35000,
@@ -210,6 +213,7 @@ export function TeamLeadsTab({
     labels: labelFilters.length ? labelFilters.join(",") : undefined,
     segments: segmentFilters.length ? segmentFilters.join(",") : undefined,
     stage_keys: stageFilters.length ? stageFilters.join(",") : undefined,
+    lead_types: leadTypeFilters.length ? leadTypeFilters.join(",") : undefined,
     page,
     page_size: pageSize,
   };
@@ -287,6 +291,7 @@ export function TeamLeadsTab({
         contact_email: primaryContact?.email || undefined,
         contact_phone: primaryContact?.phone || undefined,
         contacts: cleanedContacts,
+        lead_types: newLeadForm.lead_types,
         offering_ids: newLeadForm.offering_ids,
         product_ids: newLeadForm.product_ids,
         estimated_value_aed: newLeadForm.estimated_value_aed,
@@ -328,6 +333,7 @@ export function TeamLeadsTab({
         contact_name: "",
         contact_email: "",
         contact_phone: "",
+        lead_types: [],
         offering_ids: [],
         product_ids: [],
         estimated_value_aed: 35000,
@@ -653,12 +659,27 @@ export function TeamLeadsTab({
                   setPage(1);
                 },
               },
+              {
+                key: "lead_type",
+                label: "Lead Type",
+                options: [
+                  { value: "programs", label: "Programs" },
+                  { value: "products", label: "Products" },
+                  { value: "partnerships", label: "Partnerships" },
+                ],
+                selected: leadTypeFilters,
+                onChange: (next) => {
+                  setLeadTypeFilters(next as LeadTypeKey[]);
+                  setPage(1);
+                },
+              },
             ]}
             onClearAll={() => {
               setOwnerFilters([]);
               setLabelFilters([]);
               setSegmentFilters([]);
               setStageFilters([]);
+              setLeadTypeFilters([]);
               setPage(1);
             }}
           />
@@ -668,7 +689,8 @@ export function TeamLeadsTab({
       {(ownerFilters.length > 0 ||
         labelFilters.length > 0 ||
         segmentFilters.length > 0 ||
-        stageFilters.length > 0) && (
+        stageFilters.length > 0 ||
+        leadTypeFilters.length > 0) && (
         <div className="flex items-center flex-wrap gap-2 text-xs">
           {ownerFilters.length > 0 && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] border border-border text-foreground">
@@ -746,6 +768,23 @@ export function TeamLeadsTab({
               </button>
             </span>
           )}
+          {leadTypeFilters.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] border border-border text-foreground">
+              <strong className="text-muted-foreground font-semibold">Type:</strong>
+              <span className="capitalize">{leadTypeFilters.join(", ")}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLeadTypeFilters([]);
+                  setPage(1);
+                }}
+                aria-label="Clear lead type filters"
+                className="text-muted-foreground hover:text-rose-500 cursor-pointer"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -753,6 +792,7 @@ export function TeamLeadsTab({
               setLabelFilters([]);
               setSegmentFilters([]);
               setStageFilters([]);
+              setLeadTypeFilters([]);
               setPage(1);
             }}
             className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer px-1"
@@ -1166,12 +1206,16 @@ export function TeamLeadsTab({
               </label>
 
               <div className="sm:col-span-2 flex flex-col gap-1.5 text-xs font-semibold">
-                <span>Programs &amp; Products (Optional)</span>
+                <span>Lead Type</span>
                 <LeadOfferingsPicker
                   offerings={salesOfferings}
                   products={salesProducts}
+                  selectedLeadTypes={newLeadForm.lead_types}
                   selectedOfferingIds={newLeadForm.offering_ids}
                   selectedProductIds={newLeadForm.product_ids}
+                  onChangeLeadTypes={(types) =>
+                    setNewLeadForm((f) => ({ ...f, lead_types: types }))
+                  }
                   onChangeOfferings={(ids) =>
                     setNewLeadForm((f) => ({ ...f, offering_ids: ids }))
                   }

@@ -43,8 +43,8 @@ class SalesRulesConfig(BaseModel):
         default_factory=lambda: [
             "School / School Group",
             "University",
-            "Government / Corporate",
-            "Private Organization",
+            "Government",
+            "Corporate",
             "Potential Franchise Partner",
         ]
     )
@@ -417,11 +417,15 @@ class DuplicateMatchOut(BaseModel):
     reason: str
 
 
+LeadTypeKey = Literal["programs", "products", "partnerships"]
+
+
 class PartnerLeadSubmitIn(BaseModel):
     org_name: str = Field(min_length=2, max_length=255)
     org_type: str = Field(min_length=2, max_length=64)
     country: str = Field(min_length=2, max_length=100)
     website_url: str | None = None
+    lead_types: list[LeadTypeKey] = Field(default_factory=list)
     offering_ids: list[uuid.UUID] = Field(default_factory=list)
     product_ids: list[uuid.UUID] = Field(default_factory=list)
     track_key: str = Field(min_length=2, max_length=64)
@@ -460,6 +464,7 @@ class PoolLeadOut(BaseModel):
     source: str
     stage_key: str
     stage_label: str
+    lead_types: list[LeadTypeKey] = Field(default_factory=list)
     offering_ids: list[uuid.UUID] = Field(default_factory=list)
     product_ids: list[uuid.UUID] = Field(default_factory=list)
     is_anonymized: bool
@@ -487,6 +492,7 @@ class TeamLeadCreateIn(BaseModel):
     country: str = Field(min_length=2, max_length=100)
     website_url: str | None = None
     links: list[LeadLinkItem] = Field(default_factory=list)
+    lead_types: list[LeadTypeKey] = Field(default_factory=list)
     offering_ids: list[uuid.UUID] = Field(default_factory=list)
     product_ids: list[uuid.UUID] = Field(default_factory=list)
     estimated_value_aed: float = Field(default=0, ge=0)
@@ -545,6 +551,7 @@ class TeamLeadUpdateIn(BaseModel):
     hide_contact_details: bool | None = None
     pool_label: str | None = None
     pool_fit_summary: str | None = None
+    lead_types: list[LeadTypeKey] | None = None
     offering_ids: list[uuid.UUID] | None = None
     product_ids: list[uuid.UUID] | None = None
 
@@ -606,6 +613,7 @@ class AdminLeadOut(BaseModel):
     pool_label: str | None = None
     pool_fit_summary: str | None = None
     loss_reason: str | None = None
+    lead_types: list[LeadTypeKey] = Field(default_factory=list)
     offering_ids: list[uuid.UUID] = Field(default_factory=list)
     product_ids: list[uuid.UUID] = Field(default_factory=list)
     attachments: list[LeadAttachmentOut] = Field(default_factory=list)
@@ -761,6 +769,7 @@ class AssignmentDetailOut(AssignmentRowOut):
     hide_contact_details: bool = False
     pool_label: str | None = None
     pool_fit_summary: str | None = None
+    lead_types: list[LeadTypeKey] = Field(default_factory=list)
     product_ids: list[uuid.UUID] = Field(default_factory=list)
     attachments: list[LeadAttachmentOut] = Field(default_factory=list)
     questions: list[PoolQuestionOut] = Field(default_factory=list)
