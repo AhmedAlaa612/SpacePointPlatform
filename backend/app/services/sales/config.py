@@ -356,6 +356,8 @@ async def list_stages(db: AsyncSession, *, active_only: bool = False) -> list[Pi
             partner_can_set=r.partner_can_set,
             is_terminal=r.is_terminal,
             is_active=r.is_active,
+            exit_criteria=r.exit_criteria,
+            playbook_hint=r.playbook_hint,
         )
         for r in rows
     ]
@@ -374,6 +376,8 @@ async def create_stage(db: AsyncSession, body: PipelineStageCreate) -> PipelineS
         partner_can_set=body.partner_can_set,
         is_terminal=body.is_terminal,
         is_active=body.is_active,
+        exit_criteria=body.exit_criteria.strip() if body.exit_criteria else None,
+        playbook_hint=body.playbook_hint.strip() if body.playbook_hint else None,
     )
     db.add(row)
     await db.commit()
@@ -386,6 +390,8 @@ async def create_stage(db: AsyncSession, body: PipelineStageCreate) -> PipelineS
         partner_can_set=row.partner_can_set,
         is_terminal=row.is_terminal,
         is_active=row.is_active,
+        exit_criteria=row.exit_criteria,
+        playbook_hint=row.playbook_hint,
     )
 
 
@@ -399,6 +405,10 @@ async def update_stage(
         val = getattr(body, field)
         if val is not None:
             setattr(row, field, val)
+    if body.exit_criteria is not None:
+        row.exit_criteria = body.exit_criteria.strip() or None
+    if body.playbook_hint is not None:
+        row.playbook_hint = body.playbook_hint.strip() or None
     await db.commit()
     await db.refresh(row)
     return PipelineStageOut(
@@ -409,6 +419,8 @@ async def update_stage(
         partner_can_set=row.partner_can_set,
         is_terminal=row.is_terminal,
         is_active=row.is_active,
+        exit_criteria=row.exit_criteria,
+        playbook_hint=row.playbook_hint,
     )
 
 

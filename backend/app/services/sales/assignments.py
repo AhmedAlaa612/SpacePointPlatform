@@ -10,6 +10,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.models.inventory.commercial_document import CommercialDocument
 from app.models.sales.assignment import SalesAssignment, SalesAssignmentRequest
 from app.models.sales.commission import SalesCommission
@@ -24,11 +25,13 @@ from app.schemas.sales import (
     AssignmentDetailOut,
     AssignmentRequestOut,
     AssignmentRowOut,
+    CompetingRequestOut,
     LeadAttachmentOut,
     PartnerOverviewOut,
     SalesTimeLimitsConfig,
     SlaBadgeOut,
 )
+from app.services.email import try_send_email
 from app.services.notification import create_notification
 from app.services.contractor_agreements import (
     assert_partner_can_claim_or_submit,
@@ -375,8 +378,14 @@ async def request_pool_assignment(
     await ensure_sales_defaults_seeded(db)
     await assert_partner_can_claim_or_submit(db, partner_user)
 
+    now = datetime.now(timezone.utc)
     lead = await db.get(SalesLead, lead_id)
-    if not lead or lead.pool_status != "pool":
+    if (
+        not lead
+        or lead.visibility != "pool"
+        or lead.pool_status != "pool"
+        or (lead.parked_until is not None and lead.parked_until > now)
+    ):
         raise HTTPException(status_code=404, detail="Lead is not available in the pool")
 
     active, cap = await _get_partner_effective_cap_and_active(db, partner_user.id)
@@ -411,6 +420,42 @@ async def request_pool_assignment(
         request_note=request_note.strip() if request_note else None,
     )
     db.add(asg)
+    await db.flush()
+
+    admins = (
+        (
+            await db.execute(
+                select(User).where(
+                    User.status == "active",
+                    or_(User.roles.any("admin"), User.roles.any("operations")),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    track_label = next((t.label for t in rules.tracks if t.key == track_key), track_key)
+    for admin in admins:
+        await create_notification(
+            db,
+            user_id=admin.id,
+            title=f"Pool request: {lead.org_name}",
+            body=f"{partner_user.full_name} requested {lead.org_name} ({track_label}).",
+            type="sales_assignment_requested",
+            link="/bd/assignments",
+        )
+        if admin.email:
+            await try_send_email(
+                admin.email,
+                f"SpacePoint BD Pool Request: {lead.org_name}",
+                (
+                    f"Hi {admin.full_name},\n\n"
+                    f"{partner_user.full_name} requested assignment on {lead.org_name} ({track_label}).\n"
+                    + (f"Note: {request_note.strip()}\n\n" if request_note and request_note.strip() else "\n")
+                    + f"Review in portal: {settings.FRONTEND_URL}/bd/assignments\n\n— SpacePoint"
+                ),
+            )
+
     await db.commit()
     return (await _hydrate_assignment_rows(db, [asg], for_partner=True))[0]
 
@@ -465,6 +510,18 @@ async def decide_assignment_request(
             type="sales_assignment_rejected",
             link="/partners/assignments",
         )
+        rej_partner = await db.get(User, asg.partner_user_id)
+        if rej_partner and rej_partner.email:
+            await try_send_email(
+                rej_partner.email,
+                f"SpacePoint Assignment Request Update: {anon_label}",
+                (
+                    f"Hi {rej_partner.full_name},\n\n"
+                    f"Your request for {anon_label} was declined.\n"
+                    + (f"Reason: {clean_reason}\n\n" if clean_reason else "\n")
+                    + f"View portal: {settings.FRONTEND_URL}/partners/pool\n\n— SpacePoint"
+                ),
+            )
         await db.commit()
         return (await _hydrate_assignment_rows(db, [asg], for_partner=False))[0]
 
@@ -484,7 +541,10 @@ async def decide_assignment_request(
             asg.approved_at = now
             asg.last_update_at = now
             asg.expires_at = now + timedelta(days=time_limits.initial_protection_days)
+            lead.visibility = "internal"
             lead.pool_status = "assigned"
+            lead.parked_until = None
+            lead.park_reason = None
             if lead.stage_key == "target_id":
                 lead.stage_key = "initial_outreach"
             await db.flush()
@@ -557,8 +617,136 @@ async def decide_assignment_request(
         type="sales_assignment_approved",
         link="/partners/assignments",
     )
+    if partner_user and partner_user.email:
+        await try_send_email(
+            partner_user.email,
+            f"SpacePoint Assignment Approved: {lead.org_name}",
+            (
+                f"Hi {partner_user.full_name},\n\n"
+                f"{lead.org_name} has been assigned to you for {time_limits.initial_protection_days} days.\n"
+                + (f"Note: {clean_note}\n\n" if clean_note else "\n")
+                + f"Open assignment: {settings.FRONTEND_URL}/partners/assignments\n\n— SpacePoint"
+            ),
+        )
     await db.commit()
     return (await _hydrate_assignment_rows(db, [asg], for_partner=False))[0]
+
+
+async def list_competing_requests_for_lead(
+    db: AsyncSession, lead_id: uuid.UUID
+) -> list[CompetingRequestOut]:
+    """Side-by-side list of all open requested assignments for a lead."""
+    lead = await db.get(SalesLead, lead_id)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    reqs = (
+        (
+            await db.execute(
+                select(SalesAssignment)
+                .where(
+                    SalesAssignment.lead_id == lead_id,
+                    SalesAssignment.status == "requested",
+                )
+                .order_by(SalesAssignment.created_at.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not reqs:
+        return []
+
+    rules = await get_rules(db)
+    track_map = {t.key: t.label for t in rules.tracks}
+    puids = list({r.partner_user_id for r in reqs})
+
+    users_map = {
+        u.id: u
+        for u in (await db.execute(select(User).where(User.id.in_(puids)))).scalars().all()
+    }
+    profs_map = {
+        p.user_id: p
+        for p in (
+            await db.execute(
+                select(SalesPartnerProfile).where(SalesPartnerProfile.user_id.in_(puids))
+            )
+        )
+        .scalars()
+        .all()
+    }
+    active_counts = {
+        uid: int(cnt)
+        for uid, cnt in (
+            await db.execute(
+                select(SalesAssignment.partner_user_id, func.count(SalesAssignment.id))
+                .where(
+                    SalesAssignment.partner_user_id.in_(puids),
+                    SalesAssignment.status == "ongoing",
+                )
+                .group_by(SalesAssignment.partner_user_id)
+            )
+        ).all()
+    }
+    won_counts = {
+        uid: int(cnt)
+        for uid, cnt in (
+            await db.execute(
+                select(SalesAssignment.partner_user_id, func.count(SalesAssignment.id))
+                .where(
+                    SalesAssignment.partner_user_id.in_(puids),
+                    SalesAssignment.close_outcome == "won",
+                )
+                .group_by(SalesAssignment.partner_user_id)
+            )
+        ).all()
+    }
+    comm_totals = {
+        uid: float(total or 0)
+        for uid, total in (
+            await db.execute(
+                select(
+                    SalesCommission.partner_user_id,
+                    func.coalesce(func.sum(SalesCommission.commission_aed), 0),
+                )
+                .where(
+                    SalesCommission.partner_user_id.in_(puids),
+                    SalesCommission.status != "voided",
+                )
+                .group_by(SalesCommission.partner_user_id)
+            )
+        ).all()
+    }
+
+    out: list[CompetingRequestOut] = []
+    for r in reqs:
+        u = users_map.get(r.partner_user_id)
+        prof = profs_map.get(r.partner_user_id)
+        cap = (
+            prof.active_cap_override
+            if (prof and prof.active_cap_override is not None)
+            else rules.default_active_cap
+        )
+        out.append(
+            CompetingRequestOut(
+                assignment_id=r.id,
+                lead_id=r.lead_id,
+                partner_user_id=r.partner_user_id,
+                partner_name=u.full_name if u else "Partner",
+                partner_email=u.email if u else "",
+                partner_country=prof.country if prof else None,
+                track_key=r.track_key,
+                track_label=track_map.get(r.track_key, r.track_key),
+                commission_rate_pct=float(r.commission_rate_pct or 0),
+                request_note=r.request_note,
+                created_at=r.created_at,
+                active_assignments=active_counts.get(r.partner_user_id, 0),
+                effective_cap=int(cap),
+                won_count=won_counts.get(r.partner_user_id, 0),
+                collected_commissions_aed=comm_totals.get(r.partner_user_id, 0.0),
+            )
+        )
+    return out
 
 
 async def get_assignment_detail(
@@ -641,6 +829,10 @@ async def get_assignment_detail(
                 uploaded_at=raw.get("uploaded_at"),
             )
         )
+    owner_name: str | None = None
+    if lead.internal_owner_user_id:
+        owner_u = await db.get(User, lead.internal_owner_user_id)
+        owner_name = owner_u.full_name if owner_u else None
     return AssignmentDetailOut(
         **base.model_dump(),
         org_type=lead.org_type,
@@ -652,11 +844,20 @@ async def get_assignment_detail(
         request_note=asg.request_note,
         loss_reason=lead.loss_reason,
         source=lead.source,
+        visibility=lead.visibility or ("pool" if lead.pool_status == "pool" else "internal"),
         pool_status=lead.pool_status,
         priority=lead.priority,
+        internal_owner_user_id=lead.internal_owner_user_id if is_admin else None,
+        internal_owner_name=owner_name if is_admin else None,
+        labels=list(lead.labels or []) if is_admin else [],
+        next_action_at=lead.next_action_at if is_admin else None,
+        next_action_note=lead.next_action_note if is_admin else None,
+        parked_until=lead.parked_until if is_admin else None,
+        park_reason=lead.park_reason if is_admin else None,
         is_anonymized_in_pool=bool(lead.is_anonymized_in_pool),
         hide_contact_details=bool(lead.hide_contact_details),
         pool_label=lead.pool_label,
+        pool_fit_summary=lead.pool_fit_summary,
         product_ids=prod_map.get(lead.id, []),
         attachments=[] if is_hidden else att_out,
         questions=q_map.get(lead.id, []),
@@ -951,6 +1152,7 @@ async def return_assignment_to_pool(
     asg.status = "closed"
     asg.close_outcome = "released"
     asg.decision_reason = reason
+    lead.visibility = "pool"
     lead.pool_status = "pool"
 
     stage_labels = await _stage_label_map(db)
@@ -963,29 +1165,6 @@ async def return_assignment_to_pool(
             actor_name=admin_user.full_name,
             event_type="returned_to_pool",
             body=(reason or f"Returned to pool at stage {stage_name} with history preserved.").strip(),
-            is_internal=False,
-        )
-    )
-    await db.commit()
-    return await get_assignment_detail(db, admin_user, asg.id, is_admin=True)
-
-
-async def update_assignment_rate(
-    db: AsyncSession, admin_user: User, assignment_id: uuid.UUID, commission_rate_pct: float
-) -> AssignmentDetailOut:
-    asg = await db.get(SalesAssignment, assignment_id)
-    if not asg:
-        raise HTTPException(status_code=404, detail="Assignment not found")
-    old_rate = float(asg.commission_rate_pct or 0)
-    asg.commission_rate_pct = commission_rate_pct
-    db.add(
-        SalesLeadActivity(
-            lead_id=asg.lead_id,
-            assignment_id=asg.id,
-            actor_user_id=admin_user.id,
-            actor_name=admin_user.full_name,
-            event_type="rate_updated",
-            body=f"Commission rate updated from {old_rate}% to {commission_rate_pct}%.",
             is_internal=False,
         )
     )
@@ -1024,29 +1203,6 @@ async def close_assignment_lost(
             actor_name=admin_user.full_name,
             event_type="closed_lost",
             body=body_msg,
-            is_internal=False,
-        )
-    )
-    await db.commit()
-    return await get_assignment_detail(db, admin_user, asg.id, is_admin=True)
-
-
-async def update_assignment_rate(
-    db: AsyncSession, admin_user: User, assignment_id: uuid.UUID, commission_rate_pct: float
-) -> AssignmentDetailOut:
-    asg = await db.get(SalesAssignment, assignment_id)
-    if not asg:
-        raise HTTPException(status_code=404, detail="Assignment not found")
-    old_rate = float(asg.commission_rate_pct or 0)
-    asg.commission_rate_pct = commission_rate_pct
-    db.add(
-        SalesLeadActivity(
-            lead_id=asg.lead_id,
-            assignment_id=asg.id,
-            actor_user_id=admin_user.id,
-            actor_name=admin_user.full_name,
-            event_type="rate_updated",
-            body=f"Commission rate updated from {old_rate}% to {commission_rate_pct}%.",
             is_internal=False,
         )
     )
@@ -1146,29 +1302,6 @@ async def close_assignment_won(
         body=f"{lead.org_name} was marked Closed Won.",
         type="sales_deal_won",
         link="/partners/commissions",
-    )
-    await db.commit()
-    return await get_assignment_detail(db, admin_user, asg.id, is_admin=True)
-
-
-async def update_assignment_rate(
-    db: AsyncSession, admin_user: User, assignment_id: uuid.UUID, commission_rate_pct: float
-) -> AssignmentDetailOut:
-    asg = await db.get(SalesAssignment, assignment_id)
-    if not asg:
-        raise HTTPException(status_code=404, detail="Assignment not found")
-    old_rate = float(asg.commission_rate_pct or 0)
-    asg.commission_rate_pct = commission_rate_pct
-    db.add(
-        SalesLeadActivity(
-            lead_id=asg.lead_id,
-            assignment_id=asg.id,
-            actor_user_id=admin_user.id,
-            actor_name=admin_user.full_name,
-            event_type="rate_updated",
-            body=f"Commission rate updated from {old_rate}% to {commission_rate_pct}%.",
-            is_internal=False,
-        )
     )
     await db.commit()
     return await get_assignment_detail(db, admin_user, asg.id, is_admin=True)

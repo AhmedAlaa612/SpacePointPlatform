@@ -20,6 +20,7 @@ class SalesTimeLimitsConfig(BaseModel):
     expiry_warning_days: int = Field(default=7, ge=1, le=60)
     onboarding_deadline_days: int = Field(default=7, ge=1, le=90)
     onboarding_extension_days: int = Field(default=1, ge=1, le=30)
+    auto_reclaim_expired: bool = False
 
 
 class TrackConfig(BaseModel):
@@ -43,7 +44,18 @@ class SalesRulesConfig(BaseModel):
             "School / School Group",
             "University",
             "Government / Corporate",
+            "Private Organization",
             "Potential Franchise Partner",
+        ]
+    )
+    lead_label_presets: list[str] = Field(
+        default_factory=lambda: [
+            "Priority",
+            "Warm Intro",
+            "Institutional",
+            "Budget Approved",
+            "Follow Up",
+            "Event Lead",
         ]
     )
 
@@ -56,6 +68,8 @@ class PipelineStageOut(BaseModel):
     partner_can_set: bool
     is_terminal: bool
     is_active: bool
+    exit_criteria: str | None = None
+    playbook_hint: str | None = None
 
 
 class PipelineStageCreate(BaseModel):
@@ -65,6 +79,8 @@ class PipelineStageCreate(BaseModel):
     partner_can_set: bool = False
     is_terminal: bool = False
     is_active: bool = True
+    exit_criteria: str | None = None
+    playbook_hint: str | None = None
 
 
 class PipelineStageUpdate(BaseModel):
@@ -73,6 +89,8 @@ class PipelineStageUpdate(BaseModel):
     partner_can_set: bool | None = None
     is_terminal: bool | None = None
     is_active: bool | None = None
+    exit_criteria: str | None = None
+    playbook_hint: str | None = None
 
 
 class OfferingOut(BaseModel):
@@ -460,6 +478,13 @@ class TeamLeadCreateIn(BaseModel):
     product_ids: list[uuid.UUID] = Field(default_factory=list)
     estimated_value_aed: float = Field(default=0, ge=0)
     priority: Literal["A", "B", "C"] = "A"
+    # Keep default "pool" for backward compatibility with existing API callers/tests;
+    # frontend New Lead modal explicitly sends "internal" by default.
+    visibility: Literal["internal", "pool"] = "pool"
+    internal_owner_user_id: uuid.UUID | None = None
+    labels: list[str] = Field(default_factory=list)
+    next_action_at: datetime | None = None
+    next_action_note: str | None = Field(default=None, max_length=255)
     is_anonymized_in_pool: bool = True
     hide_contact_details: bool = False
     pool_label: str | None = None
@@ -494,6 +519,12 @@ class TeamLeadUpdateIn(BaseModel):
     stage_key: str | None = None
     priority: Literal["A", "B", "C"] | None = None
     estimated_value_aed: float | None = Field(default=None, ge=0)
+    internal_owner_user_id: uuid.UUID | None = None
+    clear_internal_owner: bool = False
+    labels: list[str] | None = None
+    next_action_at: datetime | None = None
+    clear_next_action: bool = False
+    next_action_note: str | None = Field(default=None, max_length=255)
     is_anonymized_in_pool: bool | None = None
     hide_contact_details: bool | None = None
     pool_label: str | None = None
@@ -530,6 +561,8 @@ class AdminLeadOut(BaseModel):
     primary_contact_id: uuid.UUID | None = None
     submitted_by_user_id: uuid.UUID | None = None
     submitted_by_name: str | None = None
+    internal_owner_user_id: uuid.UUID | None = None
+    internal_owner_name: str | None = None
     org_name: str
     org_type: str
     country: str
@@ -537,6 +570,7 @@ class AdminLeadOut(BaseModel):
     contact_name: str | None = None
     contact_email: str | None = None
     contact_phone: str | None = None
+    visibility: str = "pool"
     pool_status: str
     stage_key: str
     stage_label: str
@@ -544,15 +578,24 @@ class AdminLeadOut(BaseModel):
     estimated_value_aed: float
     business_case: str | None = None
     existing_connection: str | None = None
+    labels: list[str] = Field(default_factory=list)
+    next_action_at: datetime | None = None
+    next_action_note: str | None = None
+    parked_until: datetime | None = None
+    park_reason: str | None = None
     is_anonymized_in_pool: bool
     hide_contact_details: bool = False
     pool_label: str | None = None
+    pool_fit_summary: str | None = None
     loss_reason: str | None = None
     offering_ids: list[uuid.UUID] = Field(default_factory=list)
     product_ids: list[uuid.UUID] = Field(default_factory=list)
     attachments: list[LeadAttachmentOut] = Field(default_factory=list)
     questions: list[PoolQuestionOut] = Field(default_factory=list)
     activities: list[ActivityOut] = Field(default_factory=list)
+    pending_request_count: int = 0
+    assigned_partner_user_id: uuid.UUID | None = None
+    assigned_partner_name: str | None = None
     active_assignment_id: uuid.UUID | None = None
     latest_assignment_id: uuid.UUID | None = None
     created_at: datetime
@@ -684,11 +727,20 @@ class AssignmentDetailOut(AssignmentRowOut):
     request_note: str | None = None
     loss_reason: str | None = None
     source: str = "pool"
+    visibility: str = "pool"
     pool_status: str = "pool"
     priority: str = "B"
+    internal_owner_user_id: uuid.UUID | None = None
+    internal_owner_name: str | None = None
+    labels: list[str] = Field(default_factory=list)
+    next_action_at: datetime | None = None
+    next_action_note: str | None = None
+    parked_until: datetime | None = None
+    park_reason: str | None = None
     is_anonymized_in_pool: bool = True
     hide_contact_details: bool = False
     pool_label: str | None = None
+    pool_fit_summary: str | None = None
     product_ids: list[uuid.UUID] = Field(default_factory=list)
     attachments: list[LeadAttachmentOut] = Field(default_factory=list)
     questions: list[PoolQuestionOut] = Field(default_factory=list)
@@ -742,3 +794,180 @@ class CommissionUpdateIn(BaseModel):
     status: Literal["pending_approval", "approved", "paid", "voided"]
     payout_reference: str | None = None
     notes: str | None = None
+
+
+# ── CRM Library Upgrade Schemas ──────────────────────────────────────────────
+class LeadActivityCreateIn(BaseModel):
+    event_type: Literal["call", "email", "meeting", "note"] = "note"
+    body: str = Field(min_length=1)
+    is_internal: bool = True
+    next_action_at: datetime | None = None
+    next_action_note: str | None = Field(default=None, max_length=255)
+
+
+class LeadPoolVisibilityIn(BaseModel):
+    visibility: Literal["internal", "pool"]
+    is_anonymized_in_pool: bool | None = None
+    hide_contact_details: bool | None = None
+    pool_label: str | None = None
+    pool_fit_summary: str | None = None
+
+
+class LeadParkIn(BaseModel):
+    parked_until: datetime
+    park_reason: str | None = None
+
+
+class BulkLeadsActionIn(BaseModel):
+    lead_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    action: Literal[
+        "set_owner",
+        "set_stage",
+        "add_label",
+        "remove_label",
+        "push_to_pool",
+        "pull_from_pool",
+        "park",
+        "unpark",
+    ]
+    internal_owner_user_id: uuid.UUID | None = None
+    stage_key: str | None = None
+    label: str | None = None
+    parked_until: datetime | None = None
+    park_reason: str | None = None
+
+
+class LeadCountsOut(BaseModel):
+    all: int = 0
+    internal: int = 0
+    pool: int = 0
+    assigned: int = 0
+    overdue: int = 0
+    parked: int = 0
+    pending: int = 0
+
+
+class SalesAdminOwnerOut(BaseModel):
+    id: uuid.UUID
+    full_name: str
+    email: str
+
+
+class CompetingRequestOut(BaseModel):
+    assignment_id: uuid.UUID
+    lead_id: uuid.UUID
+    partner_user_id: uuid.UUID
+    partner_name: str
+    partner_email: str
+    partner_country: str | None = None
+    track_key: str
+    track_label: str
+    commission_rate_pct: float
+    request_note: str | None = None
+    created_at: datetime
+    active_assignments: int = 0
+    effective_cap: int = 5
+    won_count: int = 0
+    collected_commissions_aed: float = 0.0
+
+
+class AccountOrgSummaryOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    org_type: str
+    country: str | None = None
+    city: str | None = None
+    website_url: str | None = None
+    website_domain: str | None = None
+    trn: str | None = None
+    source: str | None = None
+
+
+class AccountContactOut(BaseModel):
+    id: uuid.UUID
+    full_name: str
+    email: str | None = None
+    phone: str | None = None
+    lifecycle_stage: str | None = None
+    contact_roles: list[str] = Field(default_factory=list)
+
+
+class AccountRelatedLeadOut(BaseModel):
+    id: uuid.UUID
+    org_name: str
+    pool_status: str
+    visibility: str
+    stage_key: str
+    stage_label: str
+    estimated_value_aed: float
+    created_at: datetime
+
+
+class AccountDocumentOut(BaseModel):
+    id: uuid.UUID
+    doc_type: str
+    doc_number: str
+    status: str
+    title: str | None = None
+    subtotal_aed: float
+    total_aed: float
+    issue_date: str | None = None
+
+
+class AccountHistoryOut(BaseModel):
+    organization: AccountOrgSummaryOut | None = None
+    contacts: list[AccountContactOut] = Field(default_factory=list)
+    related_leads: list[AccountRelatedLeadOut] = Field(default_factory=list)
+    commercial_documents: list[AccountDocumentOut] = Field(default_factory=list)
+
+
+class ExcelImportRowPreview(BaseModel):
+    row_index: int
+    org_name: str
+    org_type: str = "School / School Group"
+    country: str = "UAE"
+    website_url: str | None = None
+    contact_name: str | None = None
+    contact_email: str | None = None
+    contact_phone: str | None = None
+    estimated_value_aed: float = 0
+    labels: list[str] = Field(default_factory=list)
+    business_case: str | None = None
+    next_action_at: str | None = None
+    duplicate_warning: str | None = None
+    valid: bool = True
+
+
+class ExcelImportPreviewOut(BaseModel):
+    sheet_names: list[str] = Field(default_factory=list)
+    selected_sheet: str
+    column_mapping: dict[str, str] = Field(default_factory=dict)
+    total_rows: int = 0
+    duplicate_count: int = 0
+    rows: list[ExcelImportRowPreview] = Field(default_factory=list)
+
+
+class ExcelImportRowCommit(BaseModel):
+    org_name: str = Field(min_length=1, max_length=255)
+    org_type: str = "School / School Group"
+    country: str = "UAE"
+    website_url: str | None = None
+    contact_name: str | None = None
+    contact_email: str | None = None
+    contact_phone: str | None = None
+    estimated_value_aed: float = 0
+    labels: list[str] = Field(default_factory=list)
+    business_case: str | None = None
+    next_action_at: str | None = None
+
+
+class ExcelImportCommitIn(BaseModel):
+    rows: list[ExcelImportRowCommit] = Field(min_length=1, max_length=500)
+    default_owner_user_id: uuid.UUID | None = None
+    default_labels: list[str] = Field(default_factory=list)
+
+
+class ExcelImportCommitOut(BaseModel):
+    created_count: int
+    skipped_count: int = 0
+    lead_ids: list[uuid.UUID] = Field(default_factory=list)

@@ -11,6 +11,7 @@ export interface SalesTimeLimitsConfig {
   expiry_warning_days: number;
   onboarding_deadline_days: number;
   onboarding_extension_days: number;
+  auto_reclaim_expired?: boolean;
 }
 
 export interface TrackConfig {
@@ -30,6 +31,7 @@ export interface SalesRulesConfig {
   tracks: TrackConfig[];
   lead_sources: string[];
   lead_segments?: string[];
+  lead_label_presets?: string[];
 }
 
 export interface PipelineStage {
@@ -40,6 +42,8 @@ export interface PipelineStage {
   partner_can_set: boolean;
   is_terminal: boolean;
   is_active: boolean;
+  exit_criteria?: string | null;
+  playbook_hint?: string | null;
 }
 
 export interface SalesOffering {
@@ -328,6 +332,8 @@ export interface AdminLead {
   primary_contact_id?: string | null;
   submitted_by_user_id?: string | null;
   submitted_by_name?: string | null;
+  internal_owner_user_id?: string | null;
+  internal_owner_name?: string | null;
   org_name: string;
   org_type: string;
   country: string;
@@ -335,6 +341,7 @@ export interface AdminLead {
   contact_name?: string | null;
   contact_email?: string | null;
   contact_phone?: string | null;
+  visibility?: "internal" | "pool" | string;
   pool_status: string;
   stage_key: string;
   stage_label: string;
@@ -342,15 +349,24 @@ export interface AdminLead {
   estimated_value_aed: number;
   business_case?: string | null;
   existing_connection?: string | null;
+  labels?: string[];
+  next_action_at?: string | null;
+  next_action_note?: string | null;
+  parked_until?: string | null;
+  park_reason?: string | null;
   is_anonymized_in_pool: boolean;
   hide_contact_details?: boolean;
   pool_label?: string | null;
+  pool_fit_summary?: string | null;
   loss_reason?: string | null;
   offering_ids: string[];
   product_ids?: string[];
   attachments?: LeadAttachment[];
   questions?: PoolQuestion[];
   activities: SalesActivity[];
+  pending_request_count?: number;
+  assigned_partner_user_id?: string | null;
+  assigned_partner_name?: string | null;
   active_assignment_id?: string | null;
   latest_assignment_id?: string | null;
   created_at: string;
@@ -429,11 +445,20 @@ export interface AssignmentDetail extends AssignmentRow {
   request_note?: string | null;
   loss_reason?: string | null;
   source?: string;
+  visibility?: "internal" | "pool" | string;
   pool_status?: string;
   priority?: "A" | "B" | "C";
+  internal_owner_user_id?: string | null;
+  internal_owner_name?: string | null;
+  labels?: string[];
+  next_action_at?: string | null;
+  next_action_note?: string | null;
+  parked_until?: string | null;
+  park_reason?: string | null;
   is_anonymized_in_pool?: boolean;
   hide_contact_details?: boolean;
   pool_label?: string | null;
+  pool_fit_summary?: string | null;
   product_ids?: string[];
   attachments?: LeadAttachment[];
   questions?: PoolQuestion[];
@@ -770,21 +795,240 @@ export async function resolveAssignmentRequestApi(
   return data;
 }
 
+export interface LeadCounts {
+  all: number;
+  internal: number;
+  pool: number;
+  assigned: number;
+  overdue: number;
+  parked: number;
+  pending: number;
+}
+
+export interface SalesAdminOwner {
+  id: string;
+  full_name: string;
+  email: string;
+}
+
+export interface CompetingRequest {
+  assignment_id: string;
+  lead_id: string;
+  partner_user_id: string;
+  partner_name: string;
+  partner_email: string;
+  partner_country?: string | null;
+  track_key: string;
+  track_label: string;
+  commission_rate_pct: number;
+  request_note?: string | null;
+  created_at: string;
+  active_assignments: number;
+  effective_cap: number;
+  won_count: number;
+  collected_commissions_aed: number;
+}
+
+export interface AccountHistory {
+  organization?: {
+    id: string;
+    name: string;
+    org_type: string;
+    country?: string | null;
+    city?: string | null;
+    website_url?: string | null;
+    website_domain?: string | null;
+    trn?: string | null;
+    source?: string | null;
+  } | null;
+  contacts: Array<{
+    id: string;
+    full_name: string;
+    email?: string | null;
+    phone?: string | null;
+    lifecycle_stage?: string | null;
+    contact_roles: string[];
+  }>;
+  related_leads: Array<{
+    id: string;
+    org_name: string;
+    pool_status: string;
+    visibility: string;
+    stage_key: string;
+    stage_label: string;
+    estimated_value_aed: number;
+    created_at: string;
+  }>;
+  commercial_documents: Array<{
+    id: string;
+    doc_type: string;
+    doc_number: string;
+    status: string;
+    title?: string | null;
+    subtotal_aed: number;
+    total_aed: number;
+    issue_date?: string | null;
+  }>;
+}
+
+export interface ExcelImportRowPreview {
+  row_index: number;
+  org_name: string;
+  org_type: string;
+  country: string;
+  website_url?: string | null;
+  contact_name?: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
+  estimated_value_aed: number;
+  labels: string[];
+  business_case?: string | null;
+  next_action_at?: string | null;
+  duplicate_warning?: string | null;
+  valid: boolean;
+}
+
+export interface ExcelImportPreview {
+  sheet_names: string[];
+  selected_sheet: string;
+  column_mapping: Record<string, string>;
+  total_rows: number;
+  duplicate_count: number;
+  rows: ExcelImportRowPreview[];
+}
+
+export async function listSalesAdminOwnersApi() {
+  const { data } = await api.get<SalesAdminOwner[]>("/sales/admin/owners");
+  return data;
+}
+
+export async function getAdminLeadCountsApi() {
+  const { data } = await api.get<LeadCounts>("/sales/admin/leads/counts");
+  return data;
+}
+
 export async function listPendingLeadsAdminApi() {
   const { data } = await api.get<AdminLead[]>("/sales/admin/leads/pending");
   return data;
 }
 
-export async function listAdminLeadsPagedApi(params: {
+export interface AdminLeadsQueryParams {
+  view?: string;
   pool_status?: string;
   q?: string;
+  owner_user_id?: string;
+  owner_user_ids?: string;
+  label?: string;
+  labels?: string;
+  segment?: string;
+  segments?: string;
+  country?: string;
+  stage_key?: string;
+  stage_keys?: string;
+  category?: string;
+  sort?: string;
   page?: number;
   page_size?: number;
-}) {
+}
+
+export async function listAdminLeadsPagedApi(params: AdminLeadsQueryParams) {
   const { data } = await api.get<PaginatedResponse<AdminLead>>("/sales/admin/leads/paged", {
     params,
   });
   return data;
+}
+
+export async function bulkUpdateLeadsApi(body: {
+  lead_ids: string[];
+  action:
+    | "set_owner"
+    | "set_stage"
+    | "add_label"
+    | "remove_label"
+    | "push_to_pool"
+    | "pull_from_pool"
+    | "park"
+    | "unpark";
+  internal_owner_user_id?: string | null;
+  stage_key?: string;
+  label?: string;
+  parked_until?: string;
+  park_reason?: string;
+}) {
+  const { data } = await api.post<{ updated_count: number }>("/sales/admin/leads/bulk", body);
+  return data;
+}
+
+export async function downloadExcelImportTemplateApi() {
+  const res = await api.get("/sales/admin/leads/import-excel/template", {
+    responseType: "blob",
+  });
+  const blob = new Blob([res.data], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "spacepoint-leads-template.xlsx";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function previewExcelImportApi(file: File, sheetName?: string) {
+  const fd = new FormData();
+  fd.append("file", file);
+  if (sheetName) fd.append("sheet_name", sheetName);
+  const { data } = await api.post<ExcelImportPreview>(
+    "/sales/admin/leads/import-excel/preview",
+    fd,
+    { headers: { "Content-Type": "multipart/form-data" } },
+  );
+  return data;
+}
+
+export async function commitExcelImportApi(body: {
+  rows: Array<{
+    org_name: string;
+    org_type: string;
+    country: string;
+    website_url?: string | null;
+    contact_name?: string | null;
+    contact_email?: string | null;
+    contact_phone?: string | null;
+    estimated_value_aed: number;
+    labels: string[];
+    business_case?: string | null;
+    next_action_at?: string | null;
+  }>;
+  default_owner_user_id?: string | null;
+  default_labels: string[];
+}) {
+  const { data } = await api.post<{
+    created_count: number;
+    skipped_count: number;
+    lead_ids: string[];
+  }>("/sales/admin/leads/import-excel/commit", body);
+  return data;
+}
+
+export async function exportLeadsExcelApi(params: AdminLeadsQueryParams) {
+  const res = await api.get("/sales/admin/leads/export-excel", {
+    params,
+    responseType: "blob",
+  });
+  const blob = new Blob([res.data], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "spacepoint-leads.xlsx";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 export async function createTeamLeadApi(body: {
@@ -796,9 +1040,15 @@ export async function createTeamLeadApi(body: {
   product_ids?: string[];
   estimated_value_aed: number;
   priority: "A" | "B" | "C";
+  visibility?: "internal" | "pool";
+  internal_owner_user_id?: string | null;
+  labels?: string[];
+  next_action_at?: string | null;
+  next_action_note?: string | null;
   is_anonymized_in_pool: boolean;
   hide_contact_details?: boolean;
   pool_label?: string;
+  pool_fit_summary?: string;
   business_case?: string;
   contact_name?: string;
   contact_email?: string;
@@ -821,15 +1071,97 @@ export async function updateAdminLeadApi(
     business_case?: string;
     stage_key?: string;
     priority?: "A" | "B" | "C";
+    internal_owner_user_id?: string | null;
+    clear_internal_owner?: boolean;
+    labels?: string[];
+    next_action_at?: string | null;
+    clear_next_action?: boolean;
+    next_action_note?: string | null;
     is_anonymized_in_pool?: boolean;
     hide_contact_details?: boolean;
     pool_label?: string;
+    pool_fit_summary?: string;
     estimated_value_aed?: number;
     offering_ids?: string[];
     product_ids?: string[];
   },
 ) {
   const { data } = await api.patch<AdminLead>(`/sales/admin/leads/${leadId}`, body);
+  return data;
+}
+
+export async function logLeadActivityApi(
+  leadId: string,
+  body: {
+    event_type: "call" | "email" | "meeting" | "note";
+    body: string;
+    is_internal: boolean;
+    next_action_at?: string | null;
+    next_action_note?: string | null;
+  },
+) {
+  const { data } = await api.post<AdminLead>(`/sales/admin/leads/${leadId}/activities`, body);
+  return data;
+}
+
+export async function setLeadPoolVisibilityApi(
+  leadId: string,
+  body: {
+    visibility: "internal" | "pool";
+    is_anonymized_in_pool?: boolean;
+    hide_contact_details?: boolean;
+    pool_label?: string;
+    pool_fit_summary?: string;
+  },
+) {
+  const { data } = await api.post<AdminLead>(
+    `/sales/admin/leads/${leadId}/pool-visibility`,
+    body,
+  );
+  return data;
+}
+
+export async function parkLeadApi(
+  leadId: string,
+  body: { parked_until: string; park_reason?: string },
+) {
+  const { data } = await api.post<AdminLead>(`/sales/admin/leads/${leadId}/park`, body);
+  return data;
+}
+
+export async function unparkLeadApi(leadId: string) {
+  const { data } = await api.post<AdminLead>(`/sales/admin/leads/${leadId}/unpark`);
+  return data;
+}
+
+export async function closeLeadWonApi(
+  leadId: string,
+  body: {
+    commercial_document_id?: string;
+    eligible_collected_aed?: number;
+    receipt_number?: string;
+    notes?: string;
+  },
+) {
+  const { data } = await api.post<AdminLead>(`/sales/admin/leads/${leadId}/close-won`, body);
+  return data;
+}
+
+export async function closeLeadLostApi(
+  leadId: string,
+  body: { loss_reason: string; notes?: string },
+) {
+  const { data } = await api.post<AdminLead>(`/sales/admin/leads/${leadId}/close-lost`, body);
+  return data;
+}
+
+export async function listCompetingRequestsApi(leadId: string) {
+  const { data } = await api.get<CompetingRequest[]>(`/sales/admin/leads/${leadId}/requests`);
+  return data;
+}
+
+export async function getLeadAccountHistoryApi(leadId: string) {
+  const { data } = await api.get<AccountHistory>(`/sales/admin/leads/${leadId}/account-history`);
   return data;
 }
 
@@ -1071,6 +1403,8 @@ export async function createSalesStageApi(body: {
   partner_can_set: boolean;
   is_terminal: boolean;
   is_active: boolean;
+  exit_criteria?: string;
+  playbook_hint?: string;
 }) {
   const { data } = await api.post<PipelineStage>("/sales/admin/config/stages", body);
   return data;
@@ -1084,6 +1418,8 @@ export async function updateSalesStageApi(
     partner_can_set?: boolean;
     is_terminal?: boolean;
     is_active?: boolean;
+    exit_criteria?: string;
+    playbook_hint?: string;
   },
 ) {
   const { data } = await api.patch<PipelineStage>(`/sales/admin/config/stages/${stageId}`, body);

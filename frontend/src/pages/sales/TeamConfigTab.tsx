@@ -31,6 +31,7 @@ export function TeamConfigTab({ config }: { config: SalesFullConfig }) {
   const [tl, setTl] = useState(config.time_limits);
   const [rules, setRules] = useState<SalesRulesConfig>(config.rules);
   const [newSegment, setNewSegment] = useState("");
+  const [newLabelPreset, setNewLabelPreset] = useState("");
   const [docReqs, setDocReqs] = useState<BdDocumentRequirementConfig[]>(
     config.document_requirements ?? [],
   );
@@ -38,6 +39,8 @@ export function TeamConfigTab({ config }: { config: SalesFullConfig }) {
   const [newStageLabel, setNewStageLabel] = useState("");
   const [newStagePartnerCanSet, setNewStagePartnerCanSet] = useState(true);
   const [newStageTerminal, setNewStageTerminal] = useState(false);
+  const [newStagePlaybook, setNewStagePlaybook] = useState("");
+  const [newStageExit, setNewStageExit] = useState("");
 
   const [showAddMat, setShowAddMat] = useState(false);
   const [matTitle, setMatTitle] = useState("");
@@ -86,12 +89,16 @@ export function TeamConfigTab({ config }: { config: SalesFullConfig }) {
         partner_can_set: newStagePartnerCanSet,
         is_terminal: newStageTerminal,
         is_active: true,
+        playbook_hint: newStagePlaybook.trim() || undefined,
+        exit_criteria: newStageExit.trim() || undefined,
       });
     },
     onSuccess: async () => {
       setNewStageLabel("");
       setNewStagePartnerCanSet(true);
       setNewStageTerminal(false);
+      setNewStagePlaybook("");
+      setNewStageExit("");
       await refreshConfig();
       toast.success("Stage added");
     },
@@ -110,6 +117,8 @@ export function TeamConfigTab({ config }: { config: SalesFullConfig }) {
         partner_can_set?: boolean;
         is_terminal?: boolean;
         is_active?: boolean;
+        playbook_hint?: string;
+        exit_criteria?: string;
       };
     }) => updateSalesStageApi(id, body),
     onSuccess: async () => {
@@ -485,6 +494,15 @@ export function TeamConfigTab({ config }: { config: SalesFullConfig }) {
               className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm font-normal tabular-nums"
             />
           </label>
+          <label className="col-span-2 lg:col-span-4 inline-flex items-center gap-2 text-xs font-semibold cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={Boolean(tl.auto_reclaim_expired)}
+              onChange={(e) => setTl({ ...tl, auto_reclaim_expired: e.target.checked })}
+              className="accent-primary"
+            />
+            <span>Auto-reclaim expired partner assignments back to BD Pool</span>
+          </label>
           <div className="col-span-2 lg:col-span-4 flex justify-end pt-1">
             <button
               type="submit"
@@ -621,6 +639,83 @@ export function TeamConfigTab({ config }: { config: SalesFullConfig }) {
             </div>
           </div>
 
+          <div className="rounded-[10px] border border-border bg-card p-5 flex flex-col gap-3">
+            <div className="flex flex-col gap-0.5">
+              <h3 className="text-sm font-semibold">Template Lead Labels</h3>
+              <p className="text-xs text-muted-foreground">
+                Quick-pick labels shown on leads alongside free-text custom labels.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {(rules.lead_label_presets ?? []).map((lbl) => (
+                <span
+                  key={lbl}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] border border-primary/50 bg-transparent text-xs font-semibold"
+                >
+                  <span>{lbl}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${lbl}`}
+                    onClick={() => {
+                      const next = {
+                        ...rules,
+                        lead_label_presets: (rules.lead_label_presets ?? []).filter(
+                          (x) => x !== lbl,
+                        ),
+                      };
+                      setRules(next);
+                      saveRulesMut.mutate(next);
+                    }}
+                    className="text-muted-foreground hover:text-rose-500 cursor-pointer"
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="flex items-center gap-2 max-w-md">
+              <input
+                value={newLabelPreset}
+                onChange={(e) => setNewLabelPreset(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const clean = newLabelPreset.trim();
+                    if (!clean || (rules.lead_label_presets ?? []).includes(clean)) return;
+                    const next = {
+                      ...rules,
+                      lead_label_presets: [...(rules.lead_label_presets ?? []), clean],
+                    };
+                    setRules(next);
+                    setNewLabelPreset("");
+                    saveRulesMut.mutate(next);
+                  }
+                }}
+                placeholder="Add template label (e.g. Q1 Campaign)"
+                className="h-9 flex-1 px-3 rounded-[10px] border border-border bg-background text-xs"
+              />
+              <button
+                type="button"
+                disabled={!newLabelPreset.trim() || saveRulesMut.isPending}
+                onClick={() => {
+                  const clean = newLabelPreset.trim();
+                  if (!clean || (rules.lead_label_presets ?? []).includes(clean)) return;
+                  const next = {
+                    ...rules,
+                    lead_label_presets: [...(rules.lead_label_presets ?? []), clean],
+                  };
+                  setRules(next);
+                  setNewLabelPreset("");
+                  saveRulesMut.mutate(next);
+                }}
+                className="h-9 px-3.5 rounded-[10px] border border-border bg-background hover:border-primary text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Plus size={13} />
+                <span>Add</span>
+              </button>
+            </div>
+          </div>
+
           <div className="flex flex-col gap-3">
             <h3 className="font-display text-base font-bold">Pipeline Stages</h3>
 
@@ -630,41 +725,55 @@ export function TeamConfigTab({ config }: { config: SalesFullConfig }) {
                 if (!newStageLabel.trim()) return;
                 createStageMut.mutate();
               }}
-              className="rounded-[10px] border border-border bg-card p-3.5 flex flex-wrap items-center gap-3"
+              className="rounded-[10px] border border-border bg-card p-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center"
             >
               <input
                 required
                 value={newStageLabel}
                 onChange={(e) => setNewStageLabel(e.target.value)}
                 placeholder="New stage label (e.g. Demo Scheduled)"
-                className="h-9 px-3 rounded-[10px] border border-border bg-background text-sm flex-1 min-w-[200px]"
+                className="h-9 px-3 rounded-[10px] border border-border bg-background text-sm md:col-span-3"
               />
-              <label className="inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newStagePartnerCanSet}
-                  onChange={(e) => setNewStagePartnerCanSet(e.target.checked)}
-                  className="accent-primary"
-                />
-                <span>Partner Can Set</span>
-              </label>
-              <label className="inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newStageTerminal}
-                  onChange={(e) => setNewStageTerminal(e.target.checked)}
-                  className="accent-primary"
-                />
-                <span>Terminal</span>
-              </label>
-              <button
-                type="submit"
-                disabled={createStageMut.isPending}
-                className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
-              >
-                <Plus size={14} />
-                <span>Add Stage</span>
-              </button>
+              <input
+                value={newStagePlaybook}
+                onChange={(e) => setNewStagePlaybook(e.target.value)}
+                placeholder="Playbook hint (optional)"
+                className="h-9 px-3 rounded-[10px] border border-border bg-background text-xs md:col-span-3"
+              />
+              <input
+                value={newStageExit}
+                onChange={(e) => setNewStageExit(e.target.value)}
+                placeholder="Exit criteria (optional)"
+                className="h-9 px-3 rounded-[10px] border border-border bg-background text-xs md:col-span-3"
+              />
+              <div className="md:col-span-3 flex items-center justify-end gap-3 flex-wrap">
+                <label className="inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newStagePartnerCanSet}
+                    onChange={(e) => setNewStagePartnerCanSet(e.target.checked)}
+                    className="accent-primary"
+                  />
+                  <span>Partner</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newStageTerminal}
+                    onChange={(e) => setNewStageTerminal(e.target.checked)}
+                    className="accent-primary"
+                  />
+                  <span>Terminal</span>
+                </label>
+                <button
+                  type="submit"
+                  disabled={createStageMut.isPending}
+                  className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
+                >
+                  <Plus size={14} />
+                  <span>Add</span>
+                </button>
+              </div>
             </form>
 
             <div className="rounded-[10px] border border-border bg-card overflow-x-auto">
@@ -673,6 +782,8 @@ export function TeamConfigTab({ config }: { config: SalesFullConfig }) {
                   <tr className="bg-secondary border-b border-border text-xs uppercase text-muted-foreground">
                     <th className="text-left px-4 py-2.5 font-bold">Order</th>
                     <th className="text-left px-4 py-2.5 font-bold">Label</th>
+                    <th className="text-left px-4 py-2.5 font-bold">Playbook Hint</th>
+                    <th className="text-left px-4 py-2.5 font-bold">Exit Criteria</th>
                     <th className="text-left px-4 py-2.5 font-bold">Partner Can Set</th>
                     <th className="text-left px-4 py-2.5 font-bold">Terminal</th>
                     <th className="text-left px-4 py-2.5 font-bold">Active</th>
@@ -715,7 +826,37 @@ export function TeamConfigTab({ config }: { config: SalesFullConfig }) {
                               });
                             }
                           }}
-                          className="h-8 px-2.5 rounded-[10px] border border-border bg-background text-sm w-60"
+                          className="h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs w-40"
+                        />
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <input
+                          defaultValue={s.playbook_hint ?? ""}
+                          placeholder="Hint..."
+                          onBlur={(e) => {
+                            if (e.target.value !== (s.playbook_hint ?? "")) {
+                              stageMut.mutate({
+                                id: s.id,
+                                body: { playbook_hint: e.target.value },
+                              });
+                            }
+                          }}
+                          className="h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs w-48"
+                        />
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <input
+                          defaultValue={s.exit_criteria ?? ""}
+                          placeholder="Criteria..."
+                          onBlur={(e) => {
+                            if (e.target.value !== (s.exit_criteria ?? "")) {
+                              stageMut.mutate({
+                                id: s.id,
+                                body: { exit_criteria: e.target.value },
+                              });
+                            }
+                          }}
+                          className="h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs w-48"
                         />
                       </td>
                       <td className="px-4 py-2.5">

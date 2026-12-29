@@ -21,6 +21,8 @@ class SalesPipelineStage(Base):
     partner_can_set = Column(Boolean, nullable=False, default=False, server_default="false")
     is_terminal = Column(Boolean, nullable=False, default=False, server_default="false")
     is_active = Column(Boolean, nullable=False, default=True, server_default="true")
+    exit_criteria = Column(Text, nullable=True)
+    playbook_hint = Column(Text, nullable=True)
     created_at = Column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )

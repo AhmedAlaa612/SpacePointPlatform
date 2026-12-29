@@ -26,7 +26,6 @@ import {
   formatShortDate,
   LeadCategoryBadges,
   LeadOfferingsPicker,
-  outcomeTone,
   SalesBadge,
 } from "./common";
 
@@ -134,7 +133,7 @@ export default function PartnerPortal({ initialTab = "overview" }: { initialTab?
       setRequestLead(null);
       setReqNote("");
       await qc.invalidateQueries({ queryKey: ["sales", "partner"] });
-      toast.success("Assignment request submitted for review");
+      toast.success("Assignment request submitted (email + notification sent)");
     },
     onError: (err) => toast.error(getErrorMessage(err)),
   });
@@ -159,7 +158,7 @@ export default function PartnerPortal({ initialTab = "overview" }: { initialTab?
         contact_phone: "",
       });
       await qc.invalidateQueries({ queryKey: ["sales", "partner"] });
-      toast.success(res.message || "Lead submitted for team review");
+      toast.success(res.message || "Lead submitted for team review (no email sent)");
     },
     onError: (err) => toast.error(getErrorMessage(err)),
   });
@@ -188,6 +187,7 @@ export default function PartnerPortal({ initialTab = "overview" }: { initialTab?
           "School / School Group",
           "University",
           "Government / Corporate",
+          "Private Organization",
           "Potential Franchise Partner",
         ];
   const offMap = new Map(meta.offerings.map((o) => [o.id, o]));
@@ -407,9 +407,8 @@ export default function PartnerPortal({ initialTab = "overview" }: { initialTab?
                       <tr key={row.id} className="border-b border-border last:border-b-0">
                         <td className="px-4 py-3.5">
                           <div className="font-semibold">{row.display_label}</div>
-                          <div className="flex flex-wrap gap-1.5 mt-1.5">
-                            {row.is_anonymized && <SalesBadge>Anonymized</SalesBadge>}
-                            <SalesBadge>Source: {row.source}</SalesBadge>
+                          <div className="text-xs text-muted-foreground mt-0.5">
+                            Source: {row.source}
                           </div>
                         </td>
                         <td className="px-4 py-3.5">{row.org_type}</td>
@@ -422,10 +421,10 @@ export default function PartnerPortal({ initialTab = "overview" }: { initialTab?
                             prodMap={prodMap}
                           />
                         </td>
-                        <td className="px-4 py-3.5">
-                          <SalesBadge tone={row.stage_key !== "target_id" ? "purple" : "neutral"}>
+                        <td className="px-4 py-3.5 text-xs">
+                          <span className={row.stage_key !== "target_id" ? "text-primary font-semibold" : "text-muted-foreground"}>
                             {row.stage_label}
-                          </SalesBadge>
+                          </span>
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -445,7 +444,7 @@ export default function PartnerPortal({ initialTab = "overview" }: { initialTab?
                               </span>
                             </button>
                             {row.already_requested ? (
-                              <SalesBadge tone="purple">Requested</SalesBadge>
+                              <span className="text-xs font-semibold text-primary">Requested</span>
                             ) : (
                               <button
                                 type="button"
@@ -724,10 +723,10 @@ export default function PartnerPortal({ initialTab = "overview" }: { initialTab?
                               })}
                             </div>
                           </td>
-                          <td className="px-4 py-3.5">
-                            <SalesBadge tone="purple">
-                              {row.track_label} {row.commission_rate_pct}%
-                            </SalesBadge>
+                          <td className="px-4 py-3.5 text-xs">
+                            <span className="text-primary font-semibold">
+                              {row.track_label} ({row.commission_rate_pct}%)
+                            </span>
                           </td>
                           <td className="px-4 py-3.5">{row.stage_label}</td>
                           <td className="px-4 py-3.5 tabular-nums">
@@ -735,20 +734,37 @@ export default function PartnerPortal({ initialTab = "overview" }: { initialTab?
                               ? `${row.days_remaining}d left`
                               : "—"}
                           </td>
-                          <td className="px-4 py-3.5">
-                            <div className="flex flex-wrap gap-1.5">
+                          <td className="px-4 py-3.5 text-xs">
+                            <div className="flex flex-wrap gap-2">
                               {row.status === "ongoing" ? (
                                 row.sla_badges.map((b, i) => (
-                                  <SalesBadge key={i} tone={b.tone}>
+                                  <span
+                                    key={i}
+                                    className={
+                                      b.tone === "rose"
+                                        ? "text-rose-600 dark:text-rose-400 font-semibold"
+                                        : b.tone === "green"
+                                          ? "text-green-600 dark:text-green-400 font-semibold"
+                                          : "text-muted-foreground font-medium"
+                                    }
+                                  >
                                     {b.label}
-                                  </SalesBadge>
+                                  </span>
                                 ))
                               ) : row.status === "requested" ? (
-                                <SalesBadge tone="purple">Requested</SalesBadge>
+                                <span className="text-primary font-semibold">Requested</span>
                               ) : (
-                                <SalesBadge tone={outcomeTone(row.close_outcome)}>
+                                <span
+                                  className={
+                                    row.close_outcome === "won"
+                                      ? "text-green-600 dark:text-green-400 font-semibold"
+                                      : row.close_outcome === "lost" || row.close_outcome === "rejected"
+                                        ? "text-rose-600 dark:text-rose-400 font-semibold"
+                                        : "text-muted-foreground font-medium"
+                                  }
+                                >
                                   Closed ({row.close_outcome || "done"})
-                                </SalesBadge>
+                                </span>
                               )}
                             </div>
                           </td>

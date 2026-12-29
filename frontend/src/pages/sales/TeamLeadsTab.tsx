@@ -1,25 +1,24 @@
-﻿import { useState, type FormEvent } from "react";
+﻿import { useEffect, useState, type FormEvent } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertCircle,
   Building2,
   Columns3,
-  Globe,
   List,
   MessageSquare,
-  Plus,
   Send,
   X,
 } from "lucide-react";
 import {
+  bulkUpdateLeadsApi,
   createTeamLeadApi,
   decidePendingLeadApi,
   listAdminLeadsPagedApi,
   listPendingLeadsAdminApi,
+  listSalesAdminOwnersApi,
   listWebsiteLeadsForSalesPagedApi,
   sendWebsiteLeadToPoolApi,
-  updateAdminLeadApi,
   type AdminLead,
+  type AdminLeadsQueryParams,
   type SalesFullConfig,
 } from "@/api/sales";
 import { CountrySelect } from "@/components/ui/CountrySelect";
@@ -30,34 +29,112 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { DEFAULT_PAGE_SIZE } from "@/types/pagination";
 import { getErrorMessage } from "@/lib/utils";
 import { AssignmentDetailDrawer } from "./AssignmentDetailDrawer";
+import { CompetingRequestsModal } from "./CompetingRequestsModal";
+import { ExcelImportModal } from "./ExcelImportModal";
 import {
   formatAed,
   formatShortDate,
-  LeadCategoryBadges,
+  LeadLabelChips,
   LeadOfferingsPicker,
-  poolStatusTone,
-  SalesBadge,
+  MultiFilterPopover,
+  SearchableSelect,
 } from "./common";
 
-export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
+export type LeadViewTab = "all" | "internal" | "pool" | "assigned" | "overdue" | "parked";
+
+function isLeadOverdue(l: AdminLead): boolean {
+  if (!l.next_action_at) return false;
+  if (l.pool_status === "closed_won" || l.pool_status === "closed_lost") return false;
+  if (l.parked_until && new Date(l.parked_until).getTime() > Date.now()) return false;
+  return new Date(l.next_action_at).getTime() < Date.now();
+}
+
+function isLeadParked(l: AdminLead): boolean {
+  if (!l.parked_until) return false;
+  return new Date(l.parked_until).getTime() > Date.now();
+}
+
+function statusLabel(l: AdminLead): { text: string; className: string } {
+  if (l.pool_status === "closed_won") {
+    return { text: "Won", className: "text-green-600 dark:text-green-400 font-semibold" };
+  }
+  if (l.pool_status === "closed_lost") {
+    return { text: "Lost", className: "text-rose-600 dark:text-rose-400 font-semibold" };
+  }
+  if (isLeadParked(l)) {
+    return { text: "Parked", className: "text-muted-foreground font-medium" };
+  }
+  if (l.pool_status === "assigned") {
+    return { text: "Assigned", className: "text-primary font-semibold" };
+  }
+  if (l.visibility === "pool" && l.pool_status === "pool") {
+    return { text: "BD Pool", className: "text-foreground font-medium" };
+  }
+  return { text: "Internal", className: "text-muted-foreground font-medium" };
+}
+
+export function TeamLeadsTab({
+  config,
+  viewTab = "all",
+  showNewLeadModal: showNewLeadModalProp,
+  setShowNewLeadModal: setShowNewLeadModalProp,
+  showImportModal: showImportModalProp,
+  setShowImportModal: setShowImportModalProp,
+  showWebLeadsModal: showWebLeadsModalProp,
+  setShowWebLeadsModal: setShowWebLeadsModalProp,
+}: {
+  config: SalesFullConfig;
+  viewTab?: LeadViewTab;
+  onViewTabChange?: (next: LeadViewTab) => void;
+  showNewLeadModal?: boolean;
+  setShowNewLeadModal?: (v: boolean) => void;
+  showImportModal?: boolean;
+  setShowImportModal?: (v: boolean) => void;
+  showWebLeadsModal?: boolean;
+  setShowWebLeadsModal?: (v: boolean) => void;
+}) {
   const toast = useToast();
   const qc = useQueryClient();
 
   const [viewMode, setViewMode] = useState<"board" | "table">("board");
-  const [categoryFilter, setCategoryFilter] = useState<"all" | "programs" | "products">("all");
+  const [localNewLead, setLocalNewLead] = useState(false);
+  const [localImport, setLocalImport] = useState(false);
+  const [localWebLeads, setLocalWebLeads] = useState(false);
+  const showNewLeadModal = showNewLeadModalProp ?? localNewLead;
+  const setShowNewLeadModal = setShowNewLeadModalProp ?? setLocalNewLead;
+  const showImportModal = showImportModalProp ?? localImport;
+  const setShowImportModal = setShowImportModalProp ?? setLocalImport;
+  const showWebLeadsModal = showWebLeadsModalProp ?? localWebLeads;
+  const setShowWebLeadsModal = setShowWebLeadsModalProp ?? setLocalWebLeads;
+  useEffect(() => {
+    setPage(1);
+    setSelectedIds(new Set());
+  }, [viewTab]);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 250);
+  const [ownerFilters, setOwnerFilters] = useState<string[]>([]);
+  const [labelFilters, setLabelFilters] = useState<string[]>([]);
+  const [segmentFilters, setSegmentFilters] = useState<string[]>([]);
+  const [stageFilters, setStageFilters] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
 
-  const [showNewLeadModal, setShowNewLeadModal] = useState(false);
-  const [showWebLeadsModal, setShowWebLeadsModal] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkOwner, setBulkOwner] = useState("");
+  const [bulkStage, setBulkStage] = useState("");
+  const [bulkLabel, setBulkLabel] = useState("");
+  const [bulkParkDate, setBulkParkDate] = useState("");
+  const [showBulkPark, setShowBulkPark] = useState(false);
+
   const [webPage, setWebPage] = useState(1);
   const [webPageSize, setWebPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [inspectedLead, setInspectedLead] = useState<AdminLead | null>(null);
+  const [requestsModalLead, setRequestsModalLead] = useState<AdminLead | null>(null);
 
   const salesOfferings = config.offerings.filter((o) => o.show_in_sales);
-  const salesProducts = (config.shop_products ?? []).filter((p) => p.show_in_sales && p.is_published);
+  const salesProducts = (config.shop_products ?? []).filter(
+    (p) => p.show_in_sales && p.is_published,
+  );
   const leadSegments =
     config.rules.lead_segments && config.rules.lead_segments.length > 0
       ? config.rules.lead_segments
@@ -65,42 +142,66 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
           "School / School Group",
           "University",
           "Government / Corporate",
+          "Private Organization",
           "Potential Franchise Partner",
         ];
-  const offMap = new Map(config.offerings.map((o) => [o.id, o]));
-  const prodMap = new Map((config.shop_products ?? []).map((p) => [p.id, p]));
+  const labelPresets = config.rules.lead_label_presets ?? [
+    "Priority",
+    "Warm Intro",
+    "Institutional",
+    "Budget Approved",
+    "Follow Up",
+    "Event Lead",
+  ];
 
   const [newLeadForm, setNewLeadForm] = useState({
     org_name: "",
-    org_type: "School / School Group",
+    org_type: leadSegments[0] ?? "School / School Group",
     country: "United Arab Emirates",
     website_url: "",
     contact_name: "",
     contact_email: "",
     contact_phone: "",
-    offering_ids: salesOfferings[0] ? [salesOfferings[0].id] : ([] as string[]),
+    offering_ids: [] as string[],
     product_ids: [] as string[],
     estimated_value_aed: 35000,
-    priority: "A" as "A" | "B" | "C",
+    priority: "B" as "A" | "B" | "C",
+    visibility: "internal" as "internal" | "pool",
+    internal_owner_user_id: "",
+    labels: [] as string[],
+    next_action_at: "",
+    next_action_note: "",
     is_anonymized_in_pool: true,
     hide_contact_details: false,
     pool_label: "",
     business_case: "",
   });
 
+  const ownersQuery = useQuery({
+    queryKey: ["sales", "admin", "owners"],
+    queryFn: listSalesAdminOwnersApi,
+  });
+  const owners = ownersQuery.data ?? [];
+
   const pendingQuery = useQuery({
     queryKey: ["sales", "admin", "leads", "pending"],
     queryFn: listPendingLeadsAdminApi,
   });
 
+  const queryParams: AdminLeadsQueryParams = {
+    view: viewTab === "all" ? undefined : viewTab,
+    q: debouncedSearch || undefined,
+    owner_user_ids: ownerFilters.length ? ownerFilters.join(",") : undefined,
+    labels: labelFilters.length ? labelFilters.join(",") : undefined,
+    segments: segmentFilters.length ? segmentFilters.join(",") : undefined,
+    stage_keys: stageFilters.length ? stageFilters.join(",") : undefined,
+    page,
+    page_size: pageSize,
+  };
+
   const leadsQuery = useQuery({
-    queryKey: ["sales", "admin", "leads", debouncedSearch, page, pageSize],
-    queryFn: () =>
-      listAdminLeadsPagedApi({
-        q: debouncedSearch || undefined,
-        page,
-        page_size: pageSize,
-      }),
+    queryKey: ["sales", "admin", "leads", "list", queryParams],
+    queryFn: () => listAdminLeadsPagedApi(queryParams),
     placeholderData: keepPreviousData,
   });
 
@@ -115,12 +216,10 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
     mutationFn: ({
       leadId,
       action,
-      linkOrgId,
     }: {
       leadId: string;
       action: "approve_and_assign_submitter" | "approve_to_pool" | "reject";
-      linkOrgId?: string;
-    }) => decidePendingLeadApi(leadId, { action, link_organization_id: linkOrgId }),
+    }) => decidePendingLeadApi(leadId, { action }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["sales"] });
       toast.success("Lead decision saved");
@@ -128,11 +227,17 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
     onError: (err) => toast.error(getErrorMessage(err)),
   });
 
-  const toggleAnonMut = useMutation({
-    mutationFn: ({ leadId, val }: { leadId: string; val: boolean }) =>
-      updateAdminLeadApi(leadId, { is_anonymized_in_pool: val }),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["sales", "admin", "leads"] });
+  const bulkMut = useMutation({
+    mutationFn: bulkUpdateLeadsApi,
+    onSuccess: async (res) => {
+      setSelectedIds(new Set());
+      setBulkOwner("");
+      setBulkStage("");
+      setBulkLabel("");
+      setShowBulkPark(false);
+      setBulkParkDate("");
+      await qc.invalidateQueries({ queryKey: ["sales"] });
+      toast.success(`Updated ${res.updated_count} leads`);
     },
     onError: (err) => toast.error(getErrorMessage(err)),
   });
@@ -140,11 +245,26 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
   const createLeadMut = useMutation({
     mutationFn: () =>
       createTeamLeadApi({
-        ...newLeadForm,
+        org_name: newLeadForm.org_name.trim(),
+        org_type: newLeadForm.org_type,
+        country: newLeadForm.country,
         website_url: newLeadForm.website_url.trim() || undefined,
         contact_name: newLeadForm.contact_name.trim() || undefined,
         contact_email: newLeadForm.contact_email.trim() || undefined,
         contact_phone: newLeadForm.contact_phone.trim() || undefined,
+        offering_ids: newLeadForm.offering_ids,
+        product_ids: newLeadForm.product_ids,
+        estimated_value_aed: newLeadForm.estimated_value_aed,
+        priority: newLeadForm.priority,
+        visibility: newLeadForm.visibility,
+        internal_owner_user_id: newLeadForm.internal_owner_user_id || null,
+        labels: newLeadForm.labels,
+        next_action_at: newLeadForm.next_action_at
+          ? new Date(`${newLeadForm.next_action_at}T09:00:00Z`).toISOString()
+          : null,
+        next_action_note: newLeadForm.next_action_note.trim() || null,
+        is_anonymized_in_pool: newLeadForm.is_anonymized_in_pool,
+        hide_contact_details: newLeadForm.hide_contact_details,
         pool_label: newLeadForm.pool_label.trim() || undefined,
         business_case: newLeadForm.business_case.trim() || undefined,
       }),
@@ -152,23 +272,28 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
       setShowNewLeadModal(false);
       setNewLeadForm({
         org_name: "",
-        org_type: "School / School Group",
+        org_type: leadSegments[0] ?? "School / School Group",
         country: "United Arab Emirates",
         website_url: "",
         contact_name: "",
         contact_email: "",
         contact_phone: "",
-        offering_ids: salesOfferings[0] ? [salesOfferings[0].id] : [],
+        offering_ids: [],
         product_ids: [],
         estimated_value_aed: 35000,
-        priority: "A",
+        priority: "B",
+        visibility: "internal",
+        internal_owner_user_id: "",
+        labels: [],
+        next_action_at: "",
+        next_action_note: "",
         is_anonymized_in_pool: true,
         hide_contact_details: false,
         pool_label: "",
         business_case: "",
       });
-      await qc.invalidateQueries({ queryKey: ["sales", "admin", "leads"] });
-      toast.success("Lead added to Pool");
+      await qc.invalidateQueries({ queryKey: ["sales"] });
+      toast.success("Lead saved (in-app notification only, no email)");
     },
     onError: (err) => toast.error(getErrorMessage(err)),
   });
@@ -182,267 +307,528 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
     onError: (err) => toast.error(getErrorMessage(err)),
   });
 
-  const matchesCategory = (l: AdminLead) =>
-    categoryFilter === "programs"
-      ? l.offering_ids.length > 0
-      : categoryFilter === "products"
-        ? (l.product_ids?.length ?? 0) > 0
-        : true;
-  const pending = (pendingQuery.data ?? []).filter(matchesCategory);
-  const allLeads = (leadsQuery.data?.items ?? []).filter(matchesCategory);
-  const pool = allLeads.filter((l) => l.pool_status === "pool");
-  const assigned = allLeads.filter((l) => l.pool_status === "assigned");
-  const closed = allLeads.filter((l) => l.pool_status === "closed_won" || l.pool_status === "closed_lost");
+  const pending = pendingQuery.data ?? [];
+  const allLeads = leadsQuery.data?.items ?? [];
 
-  const renderLeadCard = (l: AdminLead, showAnonToggle: boolean) => {
-    const hasPrograms = l.offering_ids.length > 0;
-    const hasProducts = (l.product_ids?.length ?? 0) > 0;
-    const openQuestionCount = (l.questions ?? []).filter((q) => q.status === "open").length;
+  // Derive label filter options from presets + labels on current page
+  const allLabelOptions = Array.from(
+    new Set([
+      ...labelPresets,
+      ...allLeads.flatMap((l) => l.labels ?? []),
+    ]),
+  )
+    .sort()
+    .map((lbl) => ({ value: lbl, label: lbl }));
+
+  const ownerOptions = owners.map((o) => ({
+    value: o.id,
+    label: o.full_name,
+    sublabel: o.email,
+  }));
+  const segmentOptions = leadSegments.map((s) => ({ value: s, label: s }));
+  const stageOptions = [...config.stages]
+    .filter((s) => s.is_active)
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((s) => ({ value: s.key, label: s.label }));
+
+  const internalCol = allLeads.filter(
+    (l) => l.pool_status === "internal" && !isLeadParked(l),
+  );
+  const poolCol = allLeads.filter(
+    (l) => l.visibility === "pool" && l.pool_status === "pool" && !isLeadParked(l),
+  );
+  const assignedCol = allLeads.filter((l) => l.pool_status === "assigned");
+  const closedCol = allLeads.filter(
+    (l) => l.pool_status === "closed_won" || l.pool_status === "closed_lost",
+  );
+  const parkedCol = allLeads.filter(
+    (l) => isLeadParked(l) && l.pool_status !== "closed_won" && l.pool_status !== "closed_lost",
+  );
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === allLeads.length && allLeads.length > 0) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(allLeads.map((l) => l.id)));
+    }
+  };
+
+  const renderLeadCard = (l: AdminLead) => {
     const activityCount = (l.activities ?? []).length;
-    const hasChips =
-      hasPrograms ||
-      hasProducts ||
-      openQuestionCount > 0 ||
-      l.pool_status === "closed_won" ||
-      l.pool_status === "closed_lost" ||
-      l.is_anonymized_in_pool;
+    const pendingReqs = l.pending_request_count ?? 0;
+    const overdue = isLeadOverdue(l);
+    const st = statusLabel(l);
+    const isSelected = inspectedLead?.id === l.id;
 
     return (
-      <div key={l.id} className="flex flex-col gap-1.5">
-        <button
-          type="button"
-          onClick={() => setInspectedLead(l)}
-          className="w-full text-left rounded-[10px] border border-border bg-transparent hover:border-primary p-3.5 flex flex-col gap-2.5 transition-colors cursor-pointer"
-        >
-          <div className="flex items-center justify-between gap-2 w-full">
-            <span className="font-mono text-xs font-bold text-foreground">
-              {l.source}
-            </span>
-            <span className="font-bold text-xs text-foreground tabular-nums">
-              {formatAed(l.estimated_value_aed)}
-            </span>
-          </div>
+      <div
+        key={l.id}
+        onClick={() => setInspectedLead(l)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setInspectedLead(l);
+          }
+        }}
+        className={`w-full text-left rounded-[10px] border bg-transparent hover:border-primary p-3.5 flex flex-col gap-2.5 transition-colors cursor-pointer ${
+          isSelected ? "border-primary" : "border-[#D7D2CB]"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 w-full">
+          <span className="font-mono text-xs font-semibold text-muted-foreground">
+            {l.internal_owner_name || l.source}
+          </span>
+          <span className="font-bold text-xs text-foreground tabular-nums">
+            {formatAed(l.estimated_value_aed)}
+          </span>
+        </div>
 
-          <div className="space-y-0.5 w-full">
-            <div className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-              <Building2 size={12} className="text-primary shrink-0" />
-              <span>{l.org_name}</span>
-            </div>
-            <div className="text-xs text-muted-foreground">
-              {l.org_type}
-              {l.country ? ` — ${l.country}` : ""}
-            </div>
+        <div className="space-y-0.5 w-full">
+          <div className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+            <Building2 size={12} className="text-primary shrink-0" />
+            <span>{l.org_name}</span>
           </div>
+          <div className="text-xs text-muted-foreground">
+            {l.org_type}
+            {l.country ? ` — ${l.country}` : ""}
+          </div>
+        </div>
 
-          <div className="flex items-center justify-between text-xs pt-1 border-t border-border text-muted-foreground w-full">
-            <span>{l.stage_label}</span>
+        {(l.labels?.length ?? 0) > 0 && <LeadLabelChips labels={l.labels} />}
+
+        <div className="flex items-center justify-between text-xs pt-1.5 border-t border-border text-muted-foreground w-full gap-2">
+          <span>{l.stage_label}</span>
+          <div className="flex items-center gap-2.5">
+            {overdue ? (
+              <span className="text-rose-600 dark:text-rose-400 font-semibold tabular-nums">
+                Overdue
+              </span>
+            ) : l.next_action_at ? (
+              <span className="tabular-nums">{formatShortDate(l.next_action_at)}</span>
+            ) : null}
             {activityCount > 0 && (
               <span className="inline-flex items-center gap-1 text-primary font-semibold tabular-nums">
-                <MessageSquare size={11} /> {activityCount}
+                <MessageSquare size={11} />
+                {activityCount}
               </span>
             )}
           </div>
+        </div>
 
-          {hasChips && (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] w-full">
-              {hasPrograms && (
-                <span className="px-2 py-0.5 rounded-[10px] border-[3px] border-primary/70 bg-transparent font-bold text-primary">
-                  Programs
-                </span>
-              )}
-              {hasProducts && (
-                <span className="px-2 py-0.5 rounded-[10px] border-[3px] border-green-600/50 bg-transparent font-semibold text-green-700 dark:text-green-400">
-                  Products
-                </span>
-              )}
-              {openQuestionCount > 0 && (
-                <span className="px-2 py-0.5 rounded-[10px] border-[3px] border-amber-500/60 bg-transparent font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                  {openQuestionCount} Open Q
-                </span>
-              )}
-              {l.pool_status === "closed_won" && (
-                <span className="px-2 py-0.5 rounded-[10px] border-[3px] border-green-600/50 bg-transparent font-semibold text-green-700 dark:text-green-400">
-                  Won
-                </span>
-              )}
-              {l.pool_status === "closed_lost" && (
-                <span className="px-2 py-0.5 rounded-[10px] border-[3px] border-rose-600/50 bg-transparent font-semibold text-rose-700 dark:text-rose-400">
-                  Lost
-                </span>
-              )}
-              {l.is_anonymized_in_pool && (
-                <span className="px-2 py-0.5 rounded-[10px] border-[3px] border-border bg-transparent font-semibold text-muted-foreground">
-                  Anonymized
-                </span>
-              )}
-            </div>
-          )}
-        </button>
-
-        {showAnonToggle && (
-          <label className="inline-flex items-center gap-2 px-1 text-xs text-muted-foreground cursor-pointer">
-            <input
-              type="checkbox"
-              checked={l.is_anonymized_in_pool}
-              onChange={(e) => toggleAnonMut.mutate({ leadId: l.id, val: e.target.checked })}
-              className="accent-primary"
-            />
-            <span>Hide name in partner pool</span>
-          </label>
+        {(pendingReqs > 0 || l.assigned_partner_name || l.pool_status === "closed_won" || l.pool_status === "closed_lost") && (
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className={st.className}>
+              {l.assigned_partner_name ? l.assigned_partner_name : st.text}
+            </span>
+            {pendingReqs > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRequestsModalLead(l);
+                }}
+                className="text-xs font-semibold text-primary hover:underline cursor-pointer tabular-nums"
+              >
+                View requests ({pendingReqs})
+              </button>
+            )}
+          </div>
         )}
       </div>
     );
   };
 
+  const boardColumns =
+    viewTab === "parked"
+      ? [{ id: "parked", title: "Parked", items: parkedCol, empty: "No parked leads" }]
+      : [
+          { id: "internal", title: "Internal", items: internalCol, empty: "No internal leads" },
+          { id: "pool", title: "BD Pool", items: poolCol, empty: "No leads in pool" },
+          { id: "assigned", title: "Assigned", items: assignedCol, empty: "No assigned leads" },
+          { id: "closed", title: "Closed", items: closedCol, empty: "No closed leads" },
+        ];
+
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       {pending.length > 0 && (
         <div className="flex flex-col gap-3">
-          <h2 className="font-display text-lg font-bold flex items-center gap-2">
-            <AlertCircle size={17} />
-            <span>Pending Lead Review ({pending.length})</span>
+          <h2 className="font-display text-base font-bold">
+            Pending Submissions ({pending.length})
           </h2>
           {pending.map((l) => (
-              <div
-                key={l.id}
-                className="rounded-[10px] border border-border bg-card p-5 flex flex-col gap-4"
-              >
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div className="flex items-center flex-wrap gap-2">
-                    <strong className="text-base">{l.org_name}</strong>
-                    <SalesBadge tone="purple">Source: {l.source}</SalesBadge>
-                    {l.submitted_by_name && (
-                      <SalesBadge>Submitted by {l.submitted_by_name}</SalesBadge>
-                    )}
-                  </div>
-                  <LeadCategoryBadges
-                    offeringIds={l.offering_ids}
-                    productIds={l.product_ids}
-                    offMap={offMap}
-                    prodMap={prodMap}
-                  />
-                </div>
-
-                <div className="rounded-[10px] border border-border p-4 flex flex-col gap-1.5 text-sm">
-                  <span className="text-xs font-bold uppercase text-muted-foreground mb-1">
-                    Submission Details (Manual Review)
+            <div
+              key={l.id}
+              className="rounded-[10px] border border-border bg-card p-4 flex flex-col gap-3"
+            >
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex flex-col gap-0.5">
+                  <strong className="text-sm text-foreground">{l.org_name}</strong>
+                  <span className="text-xs text-muted-foreground">
+                    {l.org_type} — {l.country}
+                    {l.submitted_by_name ? ` — Submitted by ${l.submitted_by_name}` : ""}
                   </span>
-                  <div><strong>Segment:</strong> {l.org_type}</div>
-                  <div><strong>Country:</strong> {l.country}</div>
-                  <div><strong>Website:</strong> {l.website_url || "—"}</div>
-                  <div><strong>Connection:</strong> {l.existing_connection || "—"}</div>
-                  <div><strong>Business Case:</strong> {l.business_case || "—"}</div>
                 </div>
-
-                <div className="flex items-center justify-end flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={decideMut.isPending}
-                    onClick={() => decideMut.mutate({ leadId: l.id, action: "reject" })}
-                    className="h-9 px-3.5 rounded-[10px] border border-rose-300 dark:border-rose-800 bg-rose-100 dark:bg-rose-950/50 text-rose-800 dark:text-rose-400 text-xs font-semibold cursor-pointer"
-                  >
-                    Reject Lead
-                  </button>
-                  <button
-                    type="button"
-                    disabled={decideMut.isPending}
-                    onClick={() =>
-                      decideMut.mutate({
-                        leadId: l.id,
-                        action: "approve_to_pool",
-                      })
-                    }
-                    className="h-9 px-3.5 rounded-[10px] border border-border bg-card text-xs font-semibold hover:bg-secondary cursor-pointer"
-                  >
-                    Approve to Pool
-                  </button>
-                  <button
-                    type="button"
-                    disabled={decideMut.isPending}
-                    onClick={() =>
-                      decideMut.mutate({
-                        leadId: l.id,
-                        action: "approve_and_assign_submitter",
-                      })
-                    }
-                    className="h-9 px-4 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
-                  >
-                    Approve &amp; Assign to Submitter
-                  </button>
-                </div>
+                <span className="text-xs font-bold tabular-nums">
+                  {formatAed(l.estimated_value_aed)}
+                </span>
               </div>
+              {l.business_case && (
+                <p className="text-xs text-foreground/90 whitespace-pre-wrap">{l.business_case}</p>
+              )}
+              <div className="flex items-center justify-end flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={decideMut.isPending}
+                  onClick={() => decideMut.mutate({ leadId: l.id, action: "reject" })}
+                  className="h-8 px-3 rounded-[10px] border border-rose-600/50 bg-transparent text-rose-700 dark:text-rose-400 text-xs font-semibold cursor-pointer"
+                >
+                  Reject
+                </button>
+                <button
+                  type="button"
+                  disabled={decideMut.isPending}
+                  onClick={() => decideMut.mutate({ leadId: l.id, action: "approve_to_pool" })}
+                  className="h-8 px-3 rounded-[10px] border border-border bg-background text-xs font-semibold hover:bg-secondary cursor-pointer"
+                >
+                  Approve to Pool
+                </button>
+                <button
+                  type="button"
+                  disabled={decideMut.isPending}
+                  onClick={() =>
+                    decideMut.mutate({
+                      leadId: l.id,
+                      action: "approve_and_assign_submitter",
+                    })
+                  }
+                  className="h-8 px-3.5 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
+                >
+                  Approve &amp; Assign
+                </button>
+              </div>
+            </div>
           ))}
         </div>
       )}
 
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center flex-wrap gap-2.5">
+        <div className="flex items-center flex-wrap gap-2">
           <div className="inline-flex rounded-[10px] border border-border bg-card p-1 gap-1">
             <button
               type="button"
               onClick={() => setViewMode("board")}
-              className={`h-8 px-3 inline-flex items-center gap-1.5 rounded-[10px] text-xs font-semibold cursor-pointer ${
+              className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-[10px] text-xs font-semibold cursor-pointer ${
                 viewMode === "board" ? "bg-secondary text-foreground" : "text-muted-foreground"
               }`}
             >
-              <Columns3 size={14} />
+              <Columns3 size={13} />
               <span>Board</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode("table")}
-              className={`h-8 px-3 inline-flex items-center gap-1.5 rounded-[10px] text-xs font-semibold cursor-pointer ${
+              className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-[10px] text-xs font-semibold cursor-pointer ${
                 viewMode === "table" ? "bg-secondary text-foreground" : "text-muted-foreground"
               }`}
             >
-              <List size={14} />
+              <List size={13} />
               <span>Table</span>
             </button>
           </div>
+
           <input
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Search leads"
-            className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm w-56"
+            placeholder="Search leads..."
+            className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs text-foreground w-48"
           />
-          <div className="inline-flex rounded-[10px] border border-border bg-card p-1 gap-1">
-            {(["all", "programs", "products"] as const).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategoryFilter(cat)}
-                className={`h-8 px-3 rounded-[10px] text-xs font-semibold capitalize cursor-pointer ${
-                  categoryFilter === cat ? "bg-secondary text-foreground" : "text-muted-foreground"
-                }`}
-              >
-                {cat === "all" ? "All" : cat}
-              </button>
-            ))}
-          </div>
-        </div>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setShowWebLeadsModal(true)}
-            className="h-9 px-3.5 inline-flex items-center gap-2 rounded-[10px] border border-border bg-card text-xs font-semibold hover:bg-secondary cursor-pointer"
-          >
-            <Globe size={14} />
-            <span>Website Leads</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowNewLeadModal(true)}
-            className="h-9 px-4 inline-flex items-center gap-1.5 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
-          >
-            <Plus size={14} />
-            <span>New Team Lead</span>
-          </button>
+          <MultiFilterPopover
+            groups={[
+              {
+                key: "owner",
+                label: "Owner",
+                options: ownerOptions,
+                selected: ownerFilters,
+                onChange: (next) => {
+                  setOwnerFilters(next);
+                  setPage(1);
+                },
+              },
+              {
+                key: "label",
+                label: "Label",
+                options: allLabelOptions,
+                selected: labelFilters,
+                onChange: (next) => {
+                  setLabelFilters(next);
+                  setPage(1);
+                },
+              },
+              {
+                key: "segment",
+                label: "Segment",
+                options: segmentOptions,
+                selected: segmentFilters,
+                onChange: (next) => {
+                  setSegmentFilters(next);
+                  setPage(1);
+                },
+              },
+              {
+                key: "stage",
+                label: "Stage",
+                options: stageOptions,
+                selected: stageFilters,
+                onChange: (next) => {
+                  setStageFilters(next);
+                  setPage(1);
+                },
+              },
+            ]}
+            onClearAll={() => {
+              setOwnerFilters([]);
+              setLabelFilters([]);
+              setSegmentFilters([]);
+              setStageFilters([]);
+              setPage(1);
+            }}
+          />
         </div>
       </div>
+
+      {(ownerFilters.length > 0 ||
+        labelFilters.length > 0 ||
+        segmentFilters.length > 0 ||
+        stageFilters.length > 0) && (
+        <div className="flex items-center flex-wrap gap-2 text-xs">
+          {ownerFilters.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] border border-border text-foreground">
+              <strong className="text-muted-foreground font-semibold">Owner:</strong>
+              <span>
+                {ownerFilters
+                  .map((id) => ownerOptions.find((o) => o.value === id)?.label ?? id)
+                  .join(", ")}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOwnerFilters([]);
+                  setPage(1);
+                }}
+                aria-label="Clear owner filters"
+                className="text-muted-foreground hover:text-rose-500 cursor-pointer"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          )}
+          {labelFilters.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] border border-border text-foreground">
+              <strong className="text-muted-foreground font-semibold">Label:</strong>
+              <span>{labelFilters.join(", ")}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLabelFilters([]);
+                  setPage(1);
+                }}
+                aria-label="Clear label filters"
+                className="text-muted-foreground hover:text-rose-500 cursor-pointer"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          )}
+          {segmentFilters.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] border border-border text-foreground">
+              <strong className="text-muted-foreground font-semibold">Segment:</strong>
+              <span>{segmentFilters.join(", ")}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSegmentFilters([]);
+                  setPage(1);
+                }}
+                aria-label="Clear segment filters"
+                className="text-muted-foreground hover:text-rose-500 cursor-pointer"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          )}
+          {stageFilters.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] border border-border text-foreground">
+              <strong className="text-muted-foreground font-semibold">Stage:</strong>
+              <span>
+                {stageFilters
+                  .map((k) => stageOptions.find((s) => s.value === k)?.label ?? k)
+                  .join(", ")}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setStageFilters([]);
+                  setPage(1);
+                }}
+                aria-label="Clear stage filters"
+                className="text-muted-foreground hover:text-rose-500 cursor-pointer"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setOwnerFilters([]);
+              setLabelFilters([]);
+              setSegmentFilters([]);
+              setStageFilters([]);
+              setPage(1);
+            }}
+            className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer px-1"
+          >
+            Clear all
+          </button>
+        </div>
+      )}
+
+      {viewMode === "table" && selectedIds.size > 0 && (
+        <div className="rounded-[10px] border border-primary/50 bg-card px-4 py-2.5 flex items-center flex-wrap gap-2.5 text-xs">
+          <strong className="tabular-nums">{selectedIds.size} selected</strong>
+          <SearchableSelect
+            value={bulkOwner}
+            onChange={(ownerId) => {
+              setBulkOwner(ownerId);
+              if (ownerId) {
+                bulkMut.mutate({
+                  lead_ids: Array.from(selectedIds),
+                  action: "set_owner",
+                  internal_owner_user_id: ownerId,
+                });
+              }
+            }}
+            options={ownerOptions}
+            placeholder="Assign owner"
+            searchPlaceholder="Search owners..."
+            className="w-40"
+          />
+          <SearchableSelect
+            value={bulkStage}
+            onChange={(stKey) => {
+              setBulkStage(stKey);
+              if (stKey) {
+                bulkMut.mutate({
+                  lead_ids: Array.from(selectedIds),
+                  action: "set_stage",
+                  stage_key: stKey,
+                });
+              }
+            }}
+            options={stageOptions}
+            placeholder="Move stage"
+            searchPlaceholder="Search stages..."
+            className="w-36"
+          />
+          <SearchableSelect
+            value={bulkLabel}
+            onChange={(lbl) => {
+              setBulkLabel(lbl);
+              if (lbl) {
+                bulkMut.mutate({
+                  lead_ids: Array.from(selectedIds),
+                  action: "add_label",
+                  label: lbl,
+                });
+              }
+            }}
+            options={allLabelOptions}
+            placeholder="Add label"
+            searchPlaceholder="Search labels..."
+            className="w-36"
+          />
+          <button
+            type="button"
+            disabled={bulkMut.isPending}
+            onClick={() =>
+              bulkMut.mutate({
+                lead_ids: Array.from(selectedIds),
+                action: "push_to_pool",
+              })
+            }
+            className="h-8 px-3 rounded-[10px] border border-border bg-background hover:border-primary font-semibold cursor-pointer"
+          >
+            Push to Pool
+          </button>
+          <button
+            type="button"
+            disabled={bulkMut.isPending}
+            onClick={() =>
+              bulkMut.mutate({
+                lead_ids: Array.from(selectedIds),
+                action: "pull_from_pool",
+              })
+            }
+            className="h-8 px-3 rounded-[10px] border border-border bg-background hover:border-primary font-semibold cursor-pointer"
+          >
+            Pull from Pool
+          </button>
+          {showBulkPark ? (
+            <div className="inline-flex items-center gap-1.5">
+              <input
+                type="date"
+                value={bulkParkDate}
+                onChange={(e) => setBulkParkDate(e.target.value)}
+                className="h-8 px-2 rounded-[10px] border border-border bg-background text-xs"
+              />
+              <button
+                type="button"
+                disabled={!bulkParkDate || bulkMut.isPending}
+                onClick={() =>
+                  bulkMut.mutate({
+                    lead_ids: Array.from(selectedIds),
+                    action: "park",
+                    parked_until: new Date(`${bulkParkDate}T09:00:00Z`).toISOString(),
+                  })
+                }
+                className="h-8 px-3 rounded-[10px] bg-primary text-primary-foreground font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Confirm Park
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowBulkPark(true)}
+              className="h-8 px-3 rounded-[10px] border border-border bg-background hover:border-primary font-semibold cursor-pointer"
+            >
+              Park
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSelectedIds(new Set())}
+            className="h-8 px-2.5 text-muted-foreground hover:text-foreground font-semibold cursor-pointer ml-auto"
+          >
+            Clear
+          </button>
+        </div>
+      )}
 
       {leadsQuery.isLoading ? (
         <Spinner />
@@ -456,42 +842,100 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-secondary border-b border-border text-xs uppercase text-muted-foreground">
+                  <th className="px-3 py-3 text-left w-8">
+                    <input
+                      type="checkbox"
+                      checked={allLeads.length > 0 && selectedIds.size === allLeads.length}
+                      onChange={toggleSelectAll}
+                      className="accent-primary"
+                    />
+                  </th>
                   <th className="text-left px-4 py-3 font-bold">Organization</th>
-                  <th className="text-left px-4 py-3 font-bold">Source</th>
-                  <th className="text-left px-4 py-3 font-bold">Offerings</th>
+                  <th className="text-left px-4 py-3 font-bold">Owner</th>
+                  <th className="text-left px-4 py-3 font-bold">Labels</th>
                   <th className="text-left px-4 py-3 font-bold">Status</th>
                   <th className="text-left px-4 py-3 font-bold">Stage</th>
+                  <th className="text-left px-4 py-3 font-bold">Next Action</th>
                   <th className="text-left px-4 py-3 font-bold">Est. Value</th>
                 </tr>
               </thead>
               <tbody>
-                {allLeads.map((l) => (
-                  <tr
-                    key={l.id}
-                    onClick={() => setInspectedLead(l)}
-                    className="border-b border-border last:border-b-0 hover:bg-secondary/60 cursor-pointer"
-                  >
-                    <td className="px-4 py-3.5 font-semibold">{l.org_name}</td>
-                    <td className="px-4 py-3.5">
-                      <SalesBadge>{l.source}</SalesBadge>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <LeadCategoryBadges
-                        offeringIds={l.offering_ids}
-                        productIds={l.product_ids}
-                        offMap={offMap}
-                        prodMap={prodMap}
-                      />
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <SalesBadge tone={poolStatusTone(l.pool_status)}>
-                        {l.pool_status.replace("_", " ")}
-                      </SalesBadge>
-                    </td>
-                    <td className="px-4 py-3.5">{l.stage_label}</td>
-                    <td className="px-4 py-3.5 tabular-nums">{formatAed(l.estimated_value_aed)}</td>
-                  </tr>
-                ))}
+                {allLeads.map((l) => {
+                  const st = statusLabel(l);
+                  const overdue = isLeadOverdue(l);
+                  const pendingReqs = l.pending_request_count ?? 0;
+                  return (
+                    <tr
+                      key={l.id}
+                      onClick={() => setInspectedLead(l)}
+                      className="border-b border-border last:border-b-0 hover:bg-secondary/60 cursor-pointer"
+                    >
+                      <td
+                        className="px-3 py-3.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(l.id)}
+                          onChange={() => toggleSelect(l.id)}
+                          className="accent-primary"
+                        />
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="font-semibold text-foreground">{l.org_name}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {l.org_type} — {l.country}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-muted-foreground">
+                        {l.internal_owner_name || "Unassigned"}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <LeadLabelChips labels={l.labels} />
+                      </td>
+                      <td className="px-4 py-3.5 text-xs">
+                        <div className="flex flex-col gap-0.5">
+                          <span className={st.className}>{st.text}</span>
+                          {pendingReqs > 0 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRequestsModalLead(l);
+                              }}
+                              className="text-left text-primary hover:underline font-semibold cursor-pointer tabular-nums"
+                            >
+                              View requests ({pendingReqs})
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs">{l.stage_label}</td>
+                      <td className="px-4 py-3.5 text-xs tabular-nums">
+                        {isLeadParked(l) ? (
+                          <span className="text-muted-foreground">
+                            Parked until {formatShortDate(l.parked_until)}
+                          </span>
+                        ) : l.next_action_at ? (
+                          <span
+                            className={
+                              overdue
+                                ? "text-rose-600 dark:text-rose-400 font-semibold"
+                                : "text-foreground"
+                            }
+                          >
+                            {formatShortDate(l.next_action_at)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 tabular-nums font-semibold text-xs">
+                        {formatAed(l.estimated_value_aed)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -507,12 +951,12 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
           />
         </>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-          {[
-            { id: "pool", title: "Pool", items: pool, empty: "No leads in pool", showAnon: true },
-            { id: "assigned", title: "Assigned", items: assigned, empty: "No assigned leads", showAnon: false },
-            { id: "closed", title: "Closed", items: closed, empty: "No closed leads", showAnon: false },
-          ].map((col) => (
+        <div
+          className={`grid grid-cols-1 gap-4 items-start ${
+            boardColumns.length === 1 ? "lg:grid-cols-1" : "md:grid-cols-2 xl:grid-cols-4"
+          }`}
+        >
+          {boardColumns.map((col) => (
             <div
               key={col.id}
               className="rounded-[10px] border border-border bg-card/60 p-3 flex flex-col gap-3 min-h-[320px]"
@@ -521,7 +965,7 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
                 <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
                   {col.title}
                 </h3>
-                <span className="px-2 py-0.5 rounded-[10px] border-[3px] border-border bg-transparent text-[11px] font-bold text-muted-foreground tabular-nums">
+                <span className="text-xs font-bold text-muted-foreground tabular-nums">
                   {col.items.length}
                 </span>
               </div>
@@ -532,7 +976,7 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
                 </div>
               ) : (
                 <div className="flex flex-col gap-2.5">
-                  {col.items.map((l) => renderLeadCard(l, col.showAnon))}
+                  {col.items.map((l) => renderLeadCard(l))}
                 </div>
               )}
             </div>
@@ -546,11 +990,11 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
           onClick={() => setShowNewLeadModal(false)}
         >
           <div
-            className="w-full max-w-lg rounded-[10px] border border-border bg-card p-6 flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-xl rounded-[10px] border border-border bg-card p-6 flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-bold">New Team Lead</h3>
+              <h3 className="font-display text-lg font-bold">New Lead</h3>
               <button
                 type="button"
                 onClick={() => setShowNewLeadModal(false)}
@@ -566,40 +1010,109 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
               }}
               className="grid grid-cols-1 sm:grid-cols-2 gap-3"
             >
-              <label className="flex flex-col gap-1 text-sm font-medium sm:col-span-2">
+              <div className="sm:col-span-2 inline-flex rounded-[10px] border border-border bg-background p-1 gap-1 w-fit">
+                {(["internal", "pool"] as const).map((vis) => (
+                  <button
+                    key={vis}
+                    type="button"
+                    onClick={() => setNewLeadForm({ ...newLeadForm, visibility: vis })}
+                    className={`h-8 px-3 rounded-[10px] text-xs font-semibold cursor-pointer ${
+                      newLeadForm.visibility === vis
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    {vis === "internal" ? "Internal Library" : "Post to BD Pool"}
+                  </button>
+                ))}
+              </div>
+
+              <label className="flex flex-col gap-1 text-xs font-semibold sm:col-span-2">
                 <span>Organization Name</span>
                 <input
                   required
                   value={newLeadForm.org_name}
                   onChange={(e) => setNewLeadForm({ ...newLeadForm, org_name: e.target.value })}
-                  className="h-10 px-3 rounded-[10px] border border-border bg-background text-foreground"
+                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-sm font-normal"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-sm font-medium">
+
+              <div className="flex flex-col gap-1 text-xs font-semibold">
                 <span>Segment</span>
-                <select
+                <SearchableSelect
                   value={newLeadForm.org_type}
-                  onChange={(e) => setNewLeadForm({ ...newLeadForm, org_type: e.target.value })}
-                  className="h-10 px-3 rounded-[10px] border border-border bg-background text-foreground"
-                >
-                  {leadSegments.map((seg) => (
-                    <option key={seg} value={seg}>
-                      {seg}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-sm font-medium">
+                  onChange={(val) => setNewLeadForm({ ...newLeadForm, org_type: val })}
+                  options={segmentOptions}
+                  placeholder="Select segment"
+                  searchPlaceholder="Search segments..."
+                />
+              </div>
+
+              <label className="flex flex-col gap-1 text-xs font-semibold">
                 <span>Country</span>
                 <CountrySelect
                   required
                   value={newLeadForm.country}
                   onChange={(val) => setNewLeadForm({ ...newLeadForm, country: val })}
-                  className="h-10 px-3 rounded-[10px] border border-border bg-background text-foreground"
+                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
                 />
               </label>
-              <div className="sm:col-span-2 flex flex-col gap-1.5">
-                <span className="text-sm font-medium">Programs &amp; Products</span>
+
+              <div className="flex flex-col gap-1 text-xs font-semibold">
+                <span>Internal Owner</span>
+                <SearchableSelect
+                  value={newLeadForm.internal_owner_user_id}
+                  onChange={(val) =>
+                    setNewLeadForm({ ...newLeadForm, internal_owner_user_id: val })
+                  }
+                  options={ownerOptions}
+                  placeholder="Assign to me"
+                  searchPlaceholder="Search team members..."
+                  allowClear
+                />
+              </div>
+
+              <label className="flex flex-col gap-1 text-xs font-semibold">
+                <span>Estimated Value (AED)</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={newLeadForm.estimated_value_aed}
+                  onChange={(e) =>
+                    setNewLeadForm({
+                      ...newLeadForm,
+                      estimated_value_aed: Number(e.target.value) || 0,
+                    })
+                  }
+                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal tabular-nums"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs font-semibold">
+                <span>Next Action Date</span>
+                <input
+                  type="date"
+                  value={newLeadForm.next_action_at}
+                  onChange={(e) =>
+                    setNewLeadForm({ ...newLeadForm, next_action_at: e.target.value })
+                  }
+                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal tabular-nums"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold">
+                <span>Next Action Note</span>
+                <input
+                  value={newLeadForm.next_action_note}
+                  onChange={(e) =>
+                    setNewLeadForm({ ...newLeadForm, next_action_note: e.target.value })
+                  }
+                  placeholder="e.g. Call dean about Q2 pilot"
+                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
+                />
+              </label>
+
+              <div className="sm:col-span-2 flex flex-col gap-1.5 text-xs font-semibold">
+                <span>Programs &amp; Products (Optional)</span>
                 <LeadOfferingsPicker
                   offerings={salesOfferings}
                   products={salesProducts}
@@ -613,117 +1126,136 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
                   }
                 />
               </div>
-              <label className="flex flex-col gap-1 text-sm font-medium">
-                <span>Estimated Value (AED)</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={newLeadForm.estimated_value_aed}
-                  onChange={(e) =>
-                    setNewLeadForm({ ...newLeadForm, estimated_value_aed: Number(e.target.value) || 0 })
-                  }
-                  className="h-10 px-3 rounded-[10px] border border-border bg-background text-foreground tabular-nums"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm font-medium">
-                <span>Pool Label</span>
-                <input
-                  value={newLeadForm.pool_label}
-                  onChange={(e) => setNewLeadForm({ ...newLeadForm, pool_label: e.target.value })}
-                  placeholder="Anonymized target label"
-                  className="h-10 px-3 rounded-[10px] border border-border bg-background text-foreground"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm font-medium sm:col-span-2">
-                <span>Website (Optional)</span>
-                <input
-                  value={newLeadForm.website_url}
-                  onChange={(e) => setNewLeadForm({ ...newLeadForm, website_url: e.target.value })}
-                  placeholder="https://..."
-                  className="h-10 px-3 rounded-[10px] border border-border bg-background text-foreground"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm font-medium">
+
+              <label className="flex flex-col gap-1 text-xs font-semibold">
                 <span>Contact Name</span>
                 <input
                   value={newLeadForm.contact_name}
                   onChange={(e) => setNewLeadForm({ ...newLeadForm, contact_name: e.target.value })}
-                  placeholder="Decision maker name"
-                  className="h-10 px-3 rounded-[10px] border border-border bg-background text-foreground"
+                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-sm font-medium">
+              <label className="flex flex-col gap-1 text-xs font-semibold">
                 <span>Contact Email</span>
                 <input
                   type="email"
                   value={newLeadForm.contact_email}
-                  onChange={(e) => setNewLeadForm({ ...newLeadForm, contact_email: e.target.value })}
-                  placeholder="name@org.com"
-                  className="h-10 px-3 rounded-[10px] border border-border bg-background text-foreground"
+                  onChange={(e) =>
+                    setNewLeadForm({ ...newLeadForm, contact_email: e.target.value })
+                  }
+                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-sm font-medium sm:col-span-2">
+              <label className="flex flex-col gap-1 text-xs font-semibold">
                 <span>Contact Phone</span>
                 <input
                   value={newLeadForm.contact_phone}
-                  onChange={(e) => setNewLeadForm({ ...newLeadForm, contact_phone: e.target.value })}
-                  placeholder="+971..."
-                  className="h-10 px-3 rounded-[10px] border border-border bg-background text-foreground tabular-nums"
+                  onChange={(e) =>
+                    setNewLeadForm({ ...newLeadForm, contact_phone: e.target.value })
+                  }
+                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal tabular-nums"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-sm font-medium sm:col-span-2">
-                <span>Description</span>
+              <label className="flex flex-col gap-1 text-xs font-semibold">
+                <span>Website</span>
+                <input
+                  value={newLeadForm.website_url}
+                  onChange={(e) => setNewLeadForm({ ...newLeadForm, website_url: e.target.value })}
+                  placeholder="https://..."
+                  className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
+                />
+              </label>
+
+              {newLeadForm.visibility === "pool" && (
+                <>
+                  <label className="flex flex-col gap-1 text-xs font-semibold sm:col-span-2">
+                    <span>Pool Label</span>
+                    <input
+                      value={newLeadForm.pool_label}
+                      onChange={(e) =>
+                        setNewLeadForm({ ...newLeadForm, pool_label: e.target.value })
+                      }
+                      placeholder="Anonymized target label shown in BD Pool"
+                      className="h-9 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
+                    />
+                  </label>
+                  <div className="flex flex-wrap items-center gap-5 sm:col-span-2">
+                    <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newLeadForm.is_anonymized_in_pool}
+                        onChange={(e) =>
+                          setNewLeadForm({
+                            ...newLeadForm,
+                            is_anonymized_in_pool: e.target.checked,
+                          })
+                        }
+                        className="accent-primary"
+                      />
+                      <span>Hide name in partner pool</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newLeadForm.hide_contact_details}
+                        onChange={(e) =>
+                          setNewLeadForm({
+                            ...newLeadForm,
+                            hide_contact_details: e.target.checked,
+                          })
+                        }
+                        className="accent-primary"
+                      />
+                      <span>Hide contact details</span>
+                    </label>
+                  </div>
+                </>
+              )}
+
+              <label className="flex flex-col gap-1 text-xs font-semibold sm:col-span-2">
+                <span>Notes</span>
                 <textarea
                   rows={3}
                   value={newLeadForm.business_case}
-                  onChange={(e) => setNewLeadForm({ ...newLeadForm, business_case: e.target.value })}
-                  placeholder="Context, institution notes, or fit details..."
-                  className="p-3 rounded-[10px] border border-border bg-background text-foreground text-sm"
+                  onChange={(e) =>
+                    setNewLeadForm({ ...newLeadForm, business_case: e.target.value })
+                  }
+                  className="p-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-normal"
                 />
               </label>
-              <div className="flex flex-wrap items-center gap-5 sm:col-span-2">
-                <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newLeadForm.is_anonymized_in_pool}
-                    onChange={(e) =>
-                      setNewLeadForm({ ...newLeadForm, is_anonymized_in_pool: e.target.checked })
-                    }
-                    className="accent-primary"
-                  />
-                  <span>Hide name in partner pool</span>
-                </label>
-                <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newLeadForm.hide_contact_details}
-                    onChange={(e) =>
-                      setNewLeadForm({ ...newLeadForm, hide_contact_details: e.target.checked })
-                    }
-                    className="accent-primary"
-                  />
-                  <span>Hide contact details</span>
-                </label>
-              </div>
-              <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowNewLeadModal(false)}
-                  className="h-9 px-4 rounded-[10px] border border-border bg-card text-xs font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={createLeadMut.isPending}
-                  className="h-9 px-4 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
-                >
-                  Add to Pool
-                </button>
+
+              <div className="sm:col-span-2 flex items-center justify-between flex-wrap gap-2 pt-2 border-t border-border">
+                <span className="text-xs text-muted-foreground">
+                  Notifies admins in-app — no email sent.
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowNewLeadModal(false)}
+                    className="h-9 px-4 rounded-[10px] border border-border bg-background text-xs font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={createLeadMut.isPending}
+                    className="h-9 px-4 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
+                  >
+                    {newLeadForm.visibility === "pool" ? "Save to BD Pool" : "Save Lead"}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
         </div>
+      )}
+
+      {showImportModal && (
+        <ExcelImportModal
+          owners={owners}
+          labelPresets={labelPresets}
+          onClose={() => setShowImportModal(false)}
+        />
       )}
 
       {showWebLeadsModal && (
@@ -760,7 +1292,11 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
                       <div className="flex flex-col gap-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <strong>{w.organization_name || w.contact_name || w.email}</strong>
-                          {w.reference_code && <SalesBadge>{w.reference_code}</SalesBadge>}
+                          {w.reference_code && (
+                            <span className="font-mono text-xs text-muted-foreground">
+                              {w.reference_code}
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs text-muted-foreground flex flex-wrap gap-3">
                           <span>{w.program_name || "Custom Program"}</span>
@@ -771,7 +1307,9 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
                         </div>
                       </div>
                       {w.sent_to_pool ? (
-                        <SalesBadge tone="green">Sent to Pool</SalesBadge>
+                        <span className="text-xs font-semibold text-green-600 dark:text-green-400">
+                          Sent to Pool
+                        </span>
                       ) : (
                         <button
                           type="button"
@@ -800,15 +1338,28 @@ export function TeamLeadsTab({ config }: { config: SalesFullConfig }) {
         </div>
       )}
 
+      {requestsModalLead && (
+        <CompetingRequestsModal
+          leadId={requestsModalLead.id}
+          orgName={requestsModalLead.org_name}
+          onClose={() => setRequestsModalLead(null)}
+        />
+      )}
+
       {inspectedLead && (
         <AssignmentDetailDrawer
-          lead={inspectedLead}
+          lead={
+            allLeads.find((l) => l.id === inspectedLead.id) ??
+            pending.find((l) => l.id === inspectedLead.id) ??
+            inspectedLead
+          }
           mode="admin"
           stages={config.stages}
           offerings={config.offerings}
           shopProducts={config.shop_products}
           rules={config.rules}
           timeLimits={config.time_limits}
+          owners={owners}
           onClose={() => setInspectedLead(null)}
         />
       )}

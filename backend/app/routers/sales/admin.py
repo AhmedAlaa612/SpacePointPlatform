@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +18,7 @@ from app.models.user import User
 from app.schemas.instructors import InvitationCodeCreate, InvitationCodeUpdate
 from app.schemas.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PaginatedResponse
 from app.schemas.sales import (
+    AccountHistoryOut,
     AdminLeadOut,
     ApplicantDeadlineUpdateIn,
     ApplicantReviewIn,
@@ -27,11 +29,20 @@ from app.schemas.sales import (
     AssignmentRowOut,
     AssignmentUpdateIn,
     BdDocumentRequirementConfig,
+    BulkLeadsActionIn,
     CloseLostIn,
     CloseWonIn,
     CommissionFromReceiptIn,
     CommissionOut,
     CommissionUpdateIn,
+    CompetingRequestOut,
+    ExcelImportCommitIn,
+    ExcelImportCommitOut,
+    ExcelImportPreviewOut,
+    LeadActivityCreateIn,
+    LeadCountsOut,
+    LeadParkIn,
+    LeadPoolVisibilityIn,
     OfferingOut,
     OfferingSalesUpdate,
     OnboardingItemCreate,
@@ -49,6 +60,7 @@ from app.schemas.sales import (
     PipelineStageUpdate,
     PoolQuestionAnswerIn,
     ReturnToPoolIn,
+    SalesAdminOwnerOut,
     SalesFullConfigOut,
     SalesResourceCreate,
     SalesResourceOut,
@@ -68,6 +80,7 @@ from app.services.sales.assignments import (
     decide_assignment_request,
     get_assignment_detail,
     list_admin_assignments_paged,
+    list_competing_requests_for_lead,
     log_assignment_update,
     resolve_assignment_request,
     return_assignment_to_pool,
@@ -88,10 +101,10 @@ from app.services.sales.config import (
     delete_resource,
     delete_stage,
     get_full_config,
+    update_document_requirements,
     update_offering_sales_config,
     update_onboarding_item,
     update_onboarding_stage,
-    update_document_requirements,
     update_resource,
     update_rules,
     update_shop_product_sales_config,
@@ -99,15 +112,31 @@ from app.services.sales.config import (
     update_time_limits,
     upload_onboarding_item_asset,
 )
+from app.services.sales.excel_io import (
+    build_excel_import_template,
+    commit_excel_import,
+    export_leads_excel,
+    preview_excel_import,
+)
 from app.services.sales.leads import (
     answer_pool_lead_question,
+    bulk_update_leads,
+    close_lead_lost,
+    close_lead_won,
     create_team_lead,
     decide_pending_lead,
     delete_lead_attachment,
+    get_admin_lead_counts,
+    get_lead_account_history,
     list_admin_leads_paged,
     list_pending_leads_admin,
+    list_sales_admin_owners,
     list_website_leads_for_sales_paged,
+    log_lead_activity,
+    park_lead,
     send_website_lead_to_pool,
+    set_lead_pool_visibility,
+    unpark_lead,
     update_admin_lead,
     upload_lead_attachment,
 )
@@ -250,6 +279,22 @@ async def resolve_request_route(
 
 
 # ── Leads & Website Leads Bridge ─────────────────────────────────────────────
+@router.get("/owners", response_model=list[SalesAdminOwnerOut])
+async def list_sales_admin_owners_route(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_sales_admin),
+):
+    return await list_sales_admin_owners(db)
+
+
+@router.get("/leads/counts", response_model=LeadCountsOut)
+async def get_admin_lead_counts_route(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_sales_admin),
+):
+    return await get_admin_lead_counts(db)
+
+
 @router.get("/leads/pending", response_model=list[AdminLeadOut])
 async def list_pending_leads_route(
     db: AsyncSession = Depends(get_db),
@@ -260,15 +305,117 @@ async def list_pending_leads_route(
 
 @router.get("/leads/paged", response_model=PaginatedResponse[AdminLeadOut])
 async def list_admin_leads_paged_route(
+    view: str | None = None,
     pool_status: str | None = None,
     q: str | None = None,
+    owner_user_id: uuid.UUID | None = None,
+    owner_user_ids: str | None = None,
+    label: str | None = None,
+    labels: str | None = None,
+    segment: str | None = None,
+    segments: str | None = None,
+    country: str | None = None,
+    stage_key: str | None = None,
+    stage_keys: str | None = None,
+    category: str | None = None,
+    sort: str = "newest",
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_sales_admin),
 ):
     return await list_admin_leads_paged(
-        db, pool_status=pool_status, q=q, page=page, page_size=page_size
+        db,
+        view=view,
+        pool_status=pool_status,
+        q=q,
+        owner_user_id=owner_user_id,
+        owner_user_ids=owner_user_ids,
+        label=label,
+        labels=labels,
+        segment=segment,
+        segments=segments,
+        country=country,
+        stage_key=stage_key,
+        stage_keys=stage_keys,
+        category=category,
+        sort=sort,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/leads/bulk")
+async def bulk_update_leads_route(
+    body: BulkLeadsActionIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_sales_admin),
+):
+    return await bulk_update_leads(db, current_user, body)
+
+
+@router.get("/leads/import-excel/template")
+async def download_excel_import_template_route(
+    _: User = Depends(require_sales_admin),
+):
+    xlsx_bytes = build_excel_import_template()
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="spacepoint-leads-template.xlsx"'},
+    )
+
+
+@router.post("/leads/import-excel/preview", response_model=ExcelImportPreviewOut)
+async def preview_excel_import_route(
+    file: UploadFile = File(...),
+    sheet_name: str | None = Form(default=None),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_sales_admin),
+):
+    data = await file.read()
+    return await preview_excel_import(db, data, sheet_name=sheet_name)
+
+
+@router.post("/leads/import-excel/commit", response_model=ExcelImportCommitOut)
+async def commit_excel_import_route(
+    body: ExcelImportCommitIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_sales_admin),
+):
+    return await commit_excel_import(db, current_user, body)
+
+
+@router.get("/leads/export-excel")
+async def export_leads_excel_route(
+    view: str | None = None,
+    pool_status: str | None = None,
+    q: str | None = None,
+    owner_user_id: uuid.UUID | None = None,
+    label: str | None = None,
+    segment: str | None = None,
+    country: str | None = None,
+    stage_key: str | None = None,
+    category: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_sales_admin),
+):
+    xlsx_bytes = await export_leads_excel(
+        db,
+        view=view,
+        pool_status=pool_status,
+        q=q,
+        owner_user_id=owner_user_id,
+        label=label,
+        segment=segment,
+        country=country,
+        stage_key=stage_key,
+        category=category,
+    )
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="spacepoint-leads.xlsx"'},
     )
 
 
@@ -289,6 +436,83 @@ async def update_admin_lead_route(
     current_user: User = Depends(require_sales_admin),
 ):
     return await update_admin_lead(db, current_user, lead_id, body)
+
+
+@router.post("/leads/{lead_id}/activities", response_model=AdminLeadOut)
+async def log_lead_activity_route(
+    lead_id: uuid.UUID,
+    body: LeadActivityCreateIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_sales_admin),
+):
+    return await log_lead_activity(db, current_user, lead_id, body)
+
+
+@router.post("/leads/{lead_id}/pool-visibility", response_model=AdminLeadOut)
+async def set_lead_pool_visibility_route(
+    lead_id: uuid.UUID,
+    body: LeadPoolVisibilityIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_sales_admin),
+):
+    return await set_lead_pool_visibility(db, current_user, lead_id, body)
+
+
+@router.post("/leads/{lead_id}/park", response_model=AdminLeadOut)
+async def park_lead_route(
+    lead_id: uuid.UUID,
+    body: LeadParkIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_sales_admin),
+):
+    return await park_lead(db, current_user, lead_id, body)
+
+
+@router.post("/leads/{lead_id}/unpark", response_model=AdminLeadOut)
+async def unpark_lead_route(
+    lead_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_sales_admin),
+):
+    return await unpark_lead(db, current_user, lead_id)
+
+
+@router.post("/leads/{lead_id}/close-won", response_model=AdminLeadOut)
+async def close_lead_won_route(
+    lead_id: uuid.UUID,
+    body: CloseWonIn | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_sales_admin),
+):
+    return await close_lead_won(db, current_user, lead_id, body)
+
+
+@router.post("/leads/{lead_id}/close-lost", response_model=AdminLeadOut)
+async def close_lead_lost_route(
+    lead_id: uuid.UUID,
+    body: CloseLostIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_sales_admin),
+):
+    return await close_lead_lost(db, current_user, lead_id, body)
+
+
+@router.get("/leads/{lead_id}/requests", response_model=list[CompetingRequestOut])
+async def list_competing_requests_route(
+    lead_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_sales_admin),
+):
+    return await list_competing_requests_for_lead(db, lead_id)
+
+
+@router.get("/leads/{lead_id}/account-history", response_model=AccountHistoryOut)
+async def get_lead_account_history_route(
+    lead_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_sales_admin),
+):
+    return await get_lead_account_history(db, lead_id)
 
 
 @router.post("/leads/{lead_id}/attachments", response_model=AdminLeadOut)

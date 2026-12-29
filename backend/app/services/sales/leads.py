@@ -6,11 +6,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.sales.assignment import SalesAssignment
+from app.models.inventory.commercial_document import CommercialDocument
 from app.models.inventory.shop_item import ShopItem
+from app.models.sales.assignment import SalesAssignment
+from app.models.sales.commission import SalesCommission
 from app.models.sales.config import SalesPipelineStage
 from app.models.sales.lead import (
     SalesLead,
@@ -18,21 +20,35 @@ from app.models.sales.lead import (
     SalesLeadOffering,
     SalesLeadProduct,
 )
+from app.models.spine.contact import Contact
 from app.models.spine.organization import Organization
 from app.models.user import User
 from app.models.website_estimator import WebsiteEstimatorProgram
 from app.models.website_newsletter import WebsiteLead
 from app.schemas.pagination import build_page, clamp_pagination
 from app.schemas.sales import (
+    AccountContactOut,
+    AccountDocumentOut,
+    AccountHistoryOut,
+    AccountOrgSummaryOut,
+    AccountRelatedLeadOut,
     ActivityOut,
     AdminLeadOut,
+    BulkLeadsActionIn,
+    CloseLostIn,
+    CloseWonIn,
+    LeadActivityCreateIn,
     LeadAttachmentOut,
+    LeadCountsOut,
+    LeadParkIn,
+    LeadPoolVisibilityIn,
     PartnerLeadSubmitIn,
     PendingLeadDecisionIn,
     PoolLeadOut,
     PoolQuestionAnswerIn,
     PoolQuestionIn,
     PoolQuestionOut,
+    SalesAdminOwnerOut,
     TeamLeadCreateIn,
     TeamLeadUpdateIn,
     WebsiteLeadForSalesOut,
@@ -48,6 +64,75 @@ from app.services.sales.config import (
 )
 from app.services.sales.duplicates import normalize_domain
 from app.services.spine.identity import resolve_or_create_contact
+
+
+def normalize_labels(raw: list[str] | None) -> list[str]:
+    """Trim, drop blanks, dedupe case-insensitively while preserving order."""
+    if not raw:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        clean = str(item or "").strip()[:48]
+        if not clean:
+            continue
+        low = clean.lower()
+        if low in seen:
+            continue
+        seen.add(low)
+        out.append(clean)
+        if len(out) >= 20:
+            break
+    return out
+
+
+async def _notify_sales_admins_in_app(
+    db: AsyncSession,
+    *,
+    title: str,
+    body: str,
+    notif_type: str,
+    link: str = "/bd/leads",
+    exclude_user_id: uuid.UUID | None = None,
+) -> None:
+    """In-app notification ONLY (never sends emails) for lead creation/import."""
+    rows = (
+        await db.execute(
+            select(User.id).where(
+                User.status == "active",
+                or_(User.roles.any("admin"), User.roles.any("operations")),
+            )
+        )
+    ).scalars().all()
+    for uid in rows:
+        if exclude_user_id is not None and uid == exclude_user_id:
+            continue
+        await create_notification(
+            db,
+            user_id=uid,
+            title=title,
+            body=body[:240],
+            type=notif_type,
+            link=link,
+        )
+
+
+async def list_sales_admin_owners(db: AsyncSession) -> list[SalesAdminOwnerOut]:
+    rows = (
+        (
+            await db.execute(
+                select(User)
+                .where(
+                    User.status == "active",
+                    or_(User.roles.any("admin"), User.roles.any("operations")),
+                )
+                .order_by(User.full_name.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [SalesAdminOwnerOut(id=u.id, full_name=u.full_name, email=u.email) for u in rows]
 
 
 async def _stage_label_map(db: AsyncSession) -> dict[str, str]:
@@ -175,31 +260,51 @@ async def hydrate_admin_leads(
     q_map = await _batch_lead_pool_questions(db, lead_ids)
     act_map = await _batch_lead_activities(db, lead_ids)
 
-    sub_ids = list({l.submitted_by_user_id for l in leads if l.submitted_by_user_id})
-    user_names: dict[uuid.UUID, str] = {}
-    if sub_ids:
-        urows = (
-            await db.execute(select(User.id, User.full_name).where(User.id.in_(sub_ids)))
-        ).all()
-        user_names = {uid: uname for uid, uname in urows}
+    sub_ids = list(
+        {
+            uid
+            for l in leads
+            for uid in (l.submitted_by_user_id, l.internal_owner_user_id)
+            if uid is not None
+        }
+    )
 
     asg_rows = (
         await db.execute(
-            select(SalesAssignment.id, SalesAssignment.lead_id, SalesAssignment.status)
+            select(
+                SalesAssignment.id,
+                SalesAssignment.lead_id,
+                SalesAssignment.status,
+                SalesAssignment.partner_user_id,
+            )
             .where(SalesAssignment.lead_id.in_(lead_ids))
             .order_by(SalesAssignment.created_at.desc())
         )
     ).all()
     active_asg_map: dict[uuid.UUID, uuid.UUID] = {}
+    active_partner_map: dict[uuid.UUID, uuid.UUID] = {}
     requested_asg_map: dict[uuid.UUID, uuid.UUID] = {}
+    requested_count_map: dict[uuid.UUID, int] = {}
     latest_asg_map: dict[uuid.UUID, uuid.UUID] = {}
-    for aid, lid, astatus in asg_rows:
+    for aid, lid, astatus, puid in asg_rows:
         if lid not in latest_asg_map:
             latest_asg_map[lid] = aid
         if astatus == "ongoing" and lid not in active_asg_map:
             active_asg_map[lid] = aid
-        elif astatus == "requested" and lid not in requested_asg_map:
-            requested_asg_map[lid] = aid
+            if puid is not None:
+                active_partner_map[lid] = puid
+                sub_ids.append(puid)
+        elif astatus == "requested":
+            requested_count_map[lid] = requested_count_map.get(lid, 0) + 1
+            if lid not in requested_asg_map:
+                requested_asg_map[lid] = aid
+
+    user_names: dict[uuid.UUID, str] = {}
+    if sub_ids:
+        urows = (
+            await db.execute(select(User.id, User.full_name).where(User.id.in_(list(set(sub_ids)))))
+        ).all()
+        user_names = {uid: uname for uid, uname in urows}
 
     result: list[AdminLeadOut] = []
     for l in leads:
@@ -226,6 +331,7 @@ async def hydrate_admin_leads(
                     uploaded_at=raw.get("uploaded_at"),
                 )
             )
+        assigned_puid = active_partner_map.get(l.id)
         result.append(
             AdminLeadOut(
                 id=l.id,
@@ -236,6 +342,8 @@ async def hydrate_admin_leads(
                 primary_contact_id=l.primary_contact_id,
                 submitted_by_user_id=l.submitted_by_user_id,
                 submitted_by_name=user_names.get(l.submitted_by_user_id) if l.submitted_by_user_id else None,
+                internal_owner_user_id=l.internal_owner_user_id,
+                internal_owner_name=user_names.get(l.internal_owner_user_id) if l.internal_owner_user_id else None,
                 org_name=l.org_name,
                 org_type=l.org_type,
                 country=l.country,
@@ -243,6 +351,7 @@ async def hydrate_admin_leads(
                 contact_name=l.contact_name,
                 contact_email=l.contact_email,
                 contact_phone=l.contact_phone,
+                visibility=l.visibility or ("pool" if l.pool_status == "pool" else "internal"),
                 pool_status=l.pool_status,
                 stage_key=l.stage_key,
                 stage_label=stage_labels.get(l.stage_key, l.stage_key),
@@ -250,15 +359,24 @@ async def hydrate_admin_leads(
                 estimated_value_aed=float(l.estimated_value_aed or 0),
                 business_case=l.business_case,
                 existing_connection=l.existing_connection,
+                labels=list(l.labels or []),
+                next_action_at=l.next_action_at,
+                next_action_note=l.next_action_note,
+                parked_until=l.parked_until,
+                park_reason=l.park_reason,
                 is_anonymized_in_pool=l.is_anonymized_in_pool,
                 hide_contact_details=bool(l.hide_contact_details),
                 pool_label=l.pool_label,
+                pool_fit_summary=l.pool_fit_summary,
                 loss_reason=l.loss_reason,
                 offering_ids=off_map.get(l.id, []),
                 product_ids=prod_map.get(l.id, []),
                 attachments=att_out,
                 questions=q_map.get(l.id, []),
                 activities=act_map.get(l.id, []),
+                pending_request_count=requested_count_map.get(l.id, 0),
+                assigned_partner_user_id=assigned_puid,
+                assigned_partner_name=user_names.get(assigned_puid) if assigned_puid else None,
                 active_assignment_id=active_asg_map.get(l.id) or requested_asg_map.get(l.id),
                 latest_assignment_id=latest_asg_map.get(l.id),
                 created_at=l.created_at,
@@ -279,7 +397,12 @@ async def list_pool_paged(
     page_size: int = 20,
 ) -> dict:
     safe_page, safe_size, offset = clamp_pagination(page, page_size)
-    filters = [SalesLead.pool_status == "pool"]
+    now = datetime.now(timezone.utc)
+    filters = [
+        SalesLead.visibility == "pool",
+        SalesLead.pool_status == "pool",
+        or_(SalesLead.parked_until.is_(None), SalesLead.parked_until <= now),
+    ]
     if q:
         like_q = f"%{q.strip()}%"
         filters.append(
@@ -412,6 +535,7 @@ async def submit_partner_lead(
         contact_name=body.contact_name.strip() if body.contact_name else None,
         contact_email=str(body.contact_email).strip().lower() if body.contact_email else None,
         contact_phone=body.contact_phone.strip() if body.contact_phone else None,
+        visibility="internal",
         pool_status="pending_approval",
         stage_key="target_id",
         priority="B",
@@ -436,6 +560,13 @@ async def submit_partner_lead(
             body=body.business_case.strip(),
             is_internal=False,
         )
+    )
+    await _notify_sales_admins_in_app(
+        db,
+        title=f"New lead submitted: {lead.org_name}",
+        body=f"{partner_user.full_name} submitted {lead.org_name} for review.",
+        notif_type="sales_lead_submitted",
+        link="/bd/leads",
     )
     await db.commit()
     return {"id": str(lead.id), "message": "Lead submitted for team review"}
@@ -469,6 +600,7 @@ async def decide_pending_lead(
         raise HTTPException(status_code=400, detail="Lead is not pending approval")
 
     if body.action == "reject":
+        lead.visibility = "internal"
         lead.pool_status = "rejected"
         lead.decision_reason = body.reason
         db.add(
@@ -532,6 +664,7 @@ async def decide_pending_lead(
         lead.pool_label = body.pool_label.strip()
 
     if body.action == "approve_to_pool":
+        lead.visibility = "pool"
         lead.pool_status = "pool"
         db.add(
             SalesLeadActivity(
@@ -554,6 +687,7 @@ async def decide_pending_lead(
         rate_pct = resolve_commission_rate_pct(rules)
         now = datetime.now(timezone.utc)
 
+        lead.visibility = "internal"
         lead.pool_status = "assigned"
         if lead.stage_key == "target_id":
             lead.stage_key = "initial_outreach"
@@ -596,27 +730,183 @@ async def decide_pending_lead(
     return (await hydrate_admin_leads(db, [lead]))[0]
 
 
+def _split_csv(val: str | None) -> list[str]:
+    if not val:
+        return []
+    return [part.strip() for part in val.split(",") if part.strip()]
+
+
+def build_admin_lead_filters(
+    *,
+    view: str | None = None,
+    pool_status: str | None = None,
+    q: str | None = None,
+    owner_user_id: uuid.UUID | None = None,
+    owner_user_ids: str | None = None,
+    label: str | None = None,
+    labels: str | None = None,
+    segment: str | None = None,
+    segments: str | None = None,
+    country: str | None = None,
+    stage_key: str | None = None,
+    stage_keys: str | None = None,
+    category: str | None = None,
+    now: datetime | None = None,
+) -> list:
+    now_dt = now or datetime.now(timezone.utc)
+    filters: list = [SalesLead.pool_status != "rejected"]
+    not_parked = or_(SalesLead.parked_until.is_(None), SalesLead.parked_until <= now_dt)
+
+    if pool_status:
+        filters.append(SalesLead.pool_status == pool_status)
+    elif view == "internal":
+        filters.extend(
+            [
+                SalesLead.visibility == "internal",
+                SalesLead.pool_status == "internal",
+                not_parked,
+            ]
+        )
+    elif view == "pool":
+        filters.extend(
+            [
+                SalesLead.visibility == "pool",
+                SalesLead.pool_status == "pool",
+                not_parked,
+            ]
+        )
+    elif view == "assigned":
+        filters.append(SalesLead.pool_status == "assigned")
+    elif view == "overdue":
+        filters.extend(
+            [
+                SalesLead.next_action_at.is_not(None),
+                SalesLead.next_action_at < now_dt,
+                SalesLead.pool_status.notin_(["closed_won", "closed_lost", "pending_approval", "rejected"]),
+                not_parked,
+            ]
+        )
+    elif view == "parked":
+        filters.extend(
+            [
+                SalesLead.parked_until.is_not(None),
+                SalesLead.parked_until > now_dt,
+                SalesLead.pool_status.notin_(["closed_won", "closed_lost", "rejected"]),
+            ]
+        )
+    else:
+        filters.append(SalesLead.pool_status != "pending_approval")
+
+    owner_list: list[uuid.UUID] = []
+    if owner_user_id is not None:
+        owner_list.append(owner_user_id)
+    for raw_uid in _split_csv(owner_user_ids):
+        try:
+            owner_list.append(uuid.UUID(raw_uid))
+        except ValueError:
+            continue
+    if owner_list:
+        filters.append(SalesLead.internal_owner_user_id.in_(list(set(owner_list))))
+
+    label_list = _split_csv(labels)
+    if label and label.strip():
+        label_list.append(label.strip())
+    if label_list:
+        filters.append(or_(*[SalesLead.labels.contains([lbl]) for lbl in label_list]))
+
+    segment_list = _split_csv(segments)
+    if segment and segment.strip():
+        segment_list.append(segment.strip())
+    if segment_list:
+        filters.append(SalesLead.org_type.in_(list(set(segment_list))))
+
+    if country and country.strip():
+        filters.append(SalesLead.country == country.strip())
+
+    stage_list = _split_csv(stage_keys)
+    if stage_key and stage_key.strip():
+        stage_list.append(stage_key.strip())
+    if stage_list:
+        filters.append(SalesLead.stage_key.in_(list(set(stage_list))))
+    if category == "programs":
+        filters.append(SalesLead.id.in_(select(SalesLeadOffering.lead_id)))
+    elif category == "products":
+        filters.append(SalesLead.id.in_(select(SalesLeadProduct.lead_id)))
+
+    if q and q.strip():
+        like_q = f"%{q.strip()}%"
+        filters.append(
+            or_(
+                SalesLead.title.ilike(like_q),
+                SalesLead.org_name.ilike(like_q),
+                SalesLead.country.ilike(like_q),
+                SalesLead.contact_name.ilike(like_q),
+                SalesLead.contact_email.ilike(like_q),
+                SalesLead.pool_label.ilike(like_q),
+            )
+        )
+    return filters
+
+
+async def get_admin_lead_counts(db: AsyncSession) -> LeadCountsOut:
+    now_dt = datetime.now(timezone.utc)
+    counts: dict[str, int] = {}
+    for view_key in ("all", "internal", "pool", "assigned", "overdue", "parked"):
+        flt = build_admin_lead_filters(view=view_key, now=now_dt)
+        val = (await db.execute(select(func.count(SalesLead.id)).where(*flt))).scalar() or 0
+        counts[view_key] = int(val)
+    pending = (
+        await db.execute(
+            select(func.count(SalesLead.id)).where(SalesLead.pool_status == "pending_approval")
+        )
+    ).scalar() or 0
+    counts["pending"] = int(pending)
+    return LeadCountsOut(**counts)
+
+
 async def list_admin_leads_paged(
     db: AsyncSession,
     *,
+    view: str | None = None,
     pool_status: str | None = None,
     q: str | None = None,
+    owner_user_id: uuid.UUID | None = None,
+    owner_user_ids: str | None = None,
+    label: str | None = None,
+    labels: str | None = None,
+    segment: str | None = None,
+    segments: str | None = None,
+    country: str | None = None,
+    stage_key: str | None = None,
+    stage_keys: str | None = None,
+    category: str | None = None,
+    sort: str = "newest",
     page: int = 1,
     page_size: int = 20,
 ) -> dict:
     safe_page, safe_size, offset = clamp_pagination(page, page_size)
-    filters = [SalesLead.pool_status != "rejected"]
-    if pool_status:
-        filters.append(SalesLead.pool_status == pool_status)
+    filters = build_admin_lead_filters(
+        view=view,
+        pool_status=pool_status,
+        q=q,
+        owner_user_id=owner_user_id,
+        owner_user_ids=owner_user_ids,
+        label=label,
+        labels=labels,
+        segment=segment,
+        segments=segments,
+        country=country,
+        stage_key=stage_key,
+        stage_keys=stage_keys,
+        category=category,
+    )
+
+    if sort == "value_desc":
+        order_clause = [SalesLead.estimated_value_aed.desc(), SalesLead.created_at.desc()]
+    elif sort == "next_action_asc":
+        order_clause = [SalesLead.next_action_at.asc().nullslast(), SalesLead.created_at.desc()]
     else:
-        filters.append(SalesLead.pool_status != "pending_approval")
-    if q:
-        like_q = f"%{q.strip()}%"
-        filters.append(
-            SalesLead.title.ilike(like_q)
-            | SalesLead.org_name.ilike(like_q)
-            | SalesLead.country.ilike(like_q)
-        )
+        order_clause = [SalesLead.created_at.desc()]
 
     total = (await db.execute(select(func.count(SalesLead.id)).where(*filters))).scalar() or 0
     rows = (
@@ -624,7 +914,7 @@ async def list_admin_leads_paged(
             await db.execute(
                 select(SalesLead)
                 .where(*filters)
-                .order_by(SalesLead.created_at.desc())
+                .order_by(*order_clause)
                 .offset(offset)
                 .limit(safe_size)
             )
@@ -664,11 +954,6 @@ async def create_team_lead(
         if body.product_ids
         else []
     )
-    if not valid_offerings and not valid_products:
-        raise HTTPException(
-            status_code=422,
-            detail="Select at least one valid program or product",
-        )
 
     org = Organization(
         name_latin=body.org_name.strip(),
@@ -697,13 +982,14 @@ async def create_team_lead(
         contact.source = contact.source or body.source
         contact_id = contact.id
 
+    vis = body.visibility if body.visibility in ("internal", "pool") else "pool"
     lead = SalesLead(
         title=f"{body.org_name.strip()} Opportunity",
         source=body.source,
         organization_id=org.id,
         primary_contact_id=contact_id,
         submitted_by_user_id=admin_user.id,
-        internal_owner_user_id=admin_user.id,
+        internal_owner_user_id=body.internal_owner_user_id or admin_user.id,
         org_name=body.org_name.strip(),
         org_type=body.org_type.strip(),
         country=body.country.strip(),
@@ -712,11 +998,15 @@ async def create_team_lead(
         contact_name=body.contact_name,
         contact_email=str(body.contact_email).strip().lower() if body.contact_email else None,
         contact_phone=body.contact_phone,
-        pool_status="pool",
+        visibility=vis,
+        pool_status="pool" if vis == "pool" else "internal",
         stage_key="target_id",
         priority=body.priority,
         estimated_value_aed=body.estimated_value_aed,
         business_case=body.business_case,
+        labels=normalize_labels(body.labels),
+        next_action_at=body.next_action_at,
+        next_action_note=body.next_action_note.strip() if body.next_action_note else None,
         is_anonymized_in_pool=body.is_anonymized_in_pool,
         hide_contact_details=body.hide_contact_details,
         pool_label=(body.pool_label or f"{body.org_type.strip()} ({body.country.strip()})").strip(),
@@ -734,9 +1024,17 @@ async def create_team_lead(
             actor_user_id=admin_user.id,
             actor_name=admin_user.full_name,
             event_type="submitted",
-            body="Added to pool.",
-            is_internal=False,
+            body="Added to BD Pool." if vis == "pool" else "Added to internal lead library.",
+            is_internal=(vis == "internal"),
         )
+    )
+    await _notify_sales_admins_in_app(
+        db,
+        title=f"New lead: {lead.org_name}",
+        body=f"{admin_user.full_name} added {lead.org_name} ({'BD Pool' if vis == 'pool' else 'Internal'}).",
+        notif_type="sales_lead_created",
+        link="/bd/leads",
+        exclude_user_id=admin_user.id,
     )
     await db.commit()
     return (await hydrate_admin_leads(db, [lead]))[0]
@@ -773,6 +1071,20 @@ async def update_admin_lead(
             setattr(lead, field, val)
     if body.website_url is not None:
         lead.website_domain = normalize_domain(body.website_url)
+    if body.clear_internal_owner:
+        lead.internal_owner_user_id = None
+    elif body.internal_owner_user_id is not None:
+        lead.internal_owner_user_id = body.internal_owner_user_id
+    if body.labels is not None:
+        lead.labels = normalize_labels(body.labels)
+    if body.clear_next_action:
+        lead.next_action_at = None
+        lead.next_action_note = None
+    else:
+        if body.next_action_at is not None:
+            lead.next_action_at = body.next_action_at
+        if body.next_action_note is not None:
+            lead.next_action_note = body.next_action_note.strip() or None
 
     if body.offering_ids is not None:
         old_rows = (
@@ -910,6 +1222,7 @@ async def send_website_lead_to_pool(
         contact_name=wl.contact_name,
         contact_email=wl.email,
         contact_phone=wl.phone,
+        visibility="pool",
         pool_status="pool",
         stage_key="target_id",
         priority="A",
@@ -1114,3 +1427,541 @@ async def answer_pool_lead_question(
 
     await db.commit()
     return (await hydrate_admin_leads(db, [lead]))[0]
+
+
+# ── CRM Library Actions (Activity, Pool Visibility, Park, Internal Close, Bulk, History) ──
+async def log_lead_activity(
+    db: AsyncSession, admin_user: User, lead_id: uuid.UUID, body: LeadActivityCreateIn
+) -> AdminLeadOut:
+    lead = await db.get(SalesLead, lead_id)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    activity_body = body.body.strip()
+    followup_parts: list[str] = []
+    if body.next_action_at is not None:
+        followup_parts.append(body.next_action_at.strftime("%d %b %Y"))
+    if body.next_action_note and body.next_action_note.strip():
+        followup_parts.append(body.next_action_note.strip())
+    if followup_parts:
+        activity_body = f"{activity_body}\n\nNext follow-up: {' — '.join(followup_parts)}"
+
+    db.add(
+        SalesLeadActivity(
+            lead_id=lead.id,
+            actor_user_id=admin_user.id,
+            actor_name=admin_user.full_name,
+            event_type=body.event_type,
+            body=activity_body,
+            is_internal=body.is_internal,
+        )
+    )
+    if body.next_action_at is not None:
+        lead.next_action_at = body.next_action_at
+    if body.next_action_note is not None:
+        lead.next_action_note = body.next_action_note.strip() or None
+    await db.commit()
+    return (await hydrate_admin_leads(db, [lead]))[0]
+
+
+async def set_lead_pool_visibility(
+    db: AsyncSession, admin_user: User, lead_id: uuid.UUID, body: LeadPoolVisibilityIn
+) -> AdminLeadOut:
+    lead = await db.get(SalesLead, lead_id)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    if lead.pool_status in ("closed_won", "closed_lost", "rejected", "pending_approval"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot change pool visibility for a {lead.pool_status.replace('_', ' ')} lead",
+        )
+    if lead.pool_status == "assigned":
+        raise HTTPException(
+            status_code=400,
+            detail="Return the active assignment to pool before changing visibility",
+        )
+
+    if body.is_anonymized_in_pool is not None:
+        lead.is_anonymized_in_pool = body.is_anonymized_in_pool
+    if body.hide_contact_details is not None:
+        lead.hide_contact_details = body.hide_contact_details
+    if body.pool_label is not None:
+        lead.pool_label = body.pool_label.strip() or f"{lead.org_type} ({lead.country})"
+    if body.pool_fit_summary is not None:
+        lead.pool_fit_summary = body.pool_fit_summary.strip() or None
+
+    if body.visibility == "pool":
+        lead.visibility = "pool"
+        lead.pool_status = "pool"
+        lead.parked_until = None
+        lead.park_reason = None
+        if not lead.pool_label:
+            lead.pool_label = f"{lead.org_type} ({lead.country})"
+        db.add(
+            SalesLeadActivity(
+                lead_id=lead.id,
+                actor_user_id=admin_user.id,
+                actor_name=admin_user.full_name,
+                event_type="pushed_to_pool",
+                body="Published to BD Pool.",
+                is_internal=False,
+            )
+        )
+    else:
+        lead.visibility = "internal"
+        lead.pool_status = "internal"
+        open_reqs = (
+            (
+                await db.execute(
+                    select(SalesAssignment).where(
+                        SalesAssignment.lead_id == lead.id,
+                        SalesAssignment.status == "requested",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        anon_label = (
+            (lead.pool_label or f"{lead.org_type} ({lead.country})")
+            if lead.is_anonymized_in_pool
+            else lead.org_name
+        )
+        for req in open_reqs:
+            req.status = "closed"
+            req.close_outcome = "voided"
+            req.decision_reason = "Opportunity withdrawn from BD Pool."
+            await create_notification(
+                db,
+                user_id=req.partner_user_id,
+                title="Opportunity Withdrawn",
+                body=f"{anon_label} is no longer available in the BD Pool.",
+                type="sales_assignment_rejected",
+                link="/partners/assignments",
+            )
+        db.add(
+            SalesLeadActivity(
+                lead_id=lead.id,
+                actor_user_id=admin_user.id,
+                actor_name=admin_user.full_name,
+                event_type="pulled_from_pool",
+                body=(
+                    f"Pulled from BD Pool back to internal library ({len(open_reqs)} pending request(s) voided)."
+                    if open_reqs
+                    else "Pulled from BD Pool back to internal library."
+                ),
+                is_internal=True,
+            )
+        )
+
+    await db.commit()
+    return (await hydrate_admin_leads(db, [lead]))[0]
+
+
+async def park_lead(
+    db: AsyncSession, admin_user: User, lead_id: uuid.UUID, body: LeadParkIn
+) -> AdminLeadOut:
+    lead = await db.get(SalesLead, lead_id)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    if lead.pool_status in ("closed_won", "closed_lost", "rejected"):
+        raise HTTPException(status_code=400, detail="Cannot park a closed lead")
+    lead.parked_until = body.parked_until
+    lead.park_reason = body.park_reason.strip() if body.park_reason else None
+    until_str = body.parked_until.strftime("%d %b %Y")
+    msg = f"Parked until {until_str}."
+    if lead.park_reason:
+        msg += f" Reason: {lead.park_reason}"
+    db.add(
+        SalesLeadActivity(
+            lead_id=lead.id,
+            actor_user_id=admin_user.id,
+            actor_name=admin_user.full_name,
+            event_type="parked",
+            body=msg,
+            is_internal=True,
+        )
+    )
+    await db.commit()
+    return (await hydrate_admin_leads(db, [lead]))[0]
+
+
+async def unpark_lead(
+    db: AsyncSession, admin_user: User, lead_id: uuid.UUID
+) -> AdminLeadOut:
+    lead = await db.get(SalesLead, lead_id)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    lead.parked_until = None
+    lead.park_reason = None
+    db.add(
+        SalesLeadActivity(
+            lead_id=lead.id,
+            actor_user_id=admin_user.id,
+            actor_name=admin_user.full_name,
+            event_type="unparked",
+            body="Unparked and returned to active list.",
+            is_internal=True,
+        )
+    )
+    await db.commit()
+    return (await hydrate_admin_leads(db, [lead]))[0]
+
+
+async def close_lead_lost(
+    db: AsyncSession, admin_user: User, lead_id: uuid.UUID, body: CloseLostIn
+) -> AdminLeadOut:
+    lead = await db.get(SalesLead, lead_id)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    ongoing = (
+        await db.execute(
+            select(SalesAssignment).where(
+                SalesAssignment.lead_id == lead.id,
+                SalesAssignment.status == "ongoing",
+            )
+        )
+    ).scalars().first()
+    if ongoing is not None:
+        from app.services.sales.assignments import close_assignment_lost
+
+        await close_assignment_lost(db, admin_user, ongoing.id, body.loss_reason, body.notes)
+        lead = await db.get(SalesLead, lead_id)
+        lead.visibility = "internal"
+        lead.parked_until = None
+        await db.commit()
+        return (await hydrate_admin_leads(db, [lead]))[0]
+
+    open_reqs = (
+        await db.execute(
+            select(SalesAssignment).where(
+                SalesAssignment.lead_id == lead.id,
+                SalesAssignment.status == "requested",
+            )
+        )
+    ).scalars().all()
+    for req in open_reqs:
+        req.status = "closed"
+        req.close_outcome = "voided"
+        req.decision_reason = "Opportunity closed."
+
+    lead.visibility = "internal"
+    lead.pool_status = "closed_lost"
+    lead.loss_reason = body.loss_reason.strip()
+    lead.parked_until = None
+    lead.park_reason = None
+    msg = f"Closed Lost ({lead.loss_reason})"
+    if body.notes and body.notes.strip():
+        msg += f": {body.notes.strip()}"
+    db.add(
+        SalesLeadActivity(
+            lead_id=lead.id,
+            actor_user_id=admin_user.id,
+            actor_name=admin_user.full_name,
+            event_type="closed_lost",
+            body=msg,
+            is_internal=True,
+        )
+    )
+    await db.commit()
+    return (await hydrate_admin_leads(db, [lead]))[0]
+
+
+async def close_lead_won(
+    db: AsyncSession, admin_user: User, lead_id: uuid.UUID, body: CloseWonIn | None = None
+) -> AdminLeadOut:
+    payload = body or CloseWonIn()
+    lead = await db.get(SalesLead, lead_id)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    ongoing = (
+        await db.execute(
+            select(SalesAssignment).where(
+                SalesAssignment.lead_id == lead.id,
+                SalesAssignment.status == "ongoing",
+            )
+        )
+    ).scalars().first()
+    if ongoing is not None:
+        from app.services.sales.assignments import close_assignment_won
+
+        await close_assignment_won(
+            db,
+            admin_user,
+            ongoing.id,
+            commercial_document_id=payload.commercial_document_id,
+            eligible_collected_aed=payload.eligible_collected_aed,
+            receipt_number=payload.receipt_number,
+            notes=payload.notes,
+        )
+        lead = await db.get(SalesLead, lead_id)
+        lead.visibility = "internal"
+        lead.parked_until = None
+        await db.commit()
+        return (await hydrate_admin_leads(db, [lead]))[0]
+
+    open_reqs = (
+        await db.execute(
+            select(SalesAssignment).where(
+                SalesAssignment.lead_id == lead.id,
+                SalesAssignment.status == "requested",
+            )
+        )
+    ).scalars().all()
+    for req in open_reqs:
+        req.status = "closed"
+        req.close_outcome = "voided"
+        req.decision_reason = "Opportunity closed."
+
+    lead.visibility = "internal"
+    lead.pool_status = "closed_won"
+    lead.parked_until = None
+    lead.park_reason = None
+
+    if lead.organization_id is None:
+        org = Organization(
+            name_latin=lead.org_name,
+            org_type=lead.org_type[:24],
+            country=lead.country[:64],
+            website_url=lead.website_url,
+            website_domain=lead.website_domain,
+            source=lead.source,
+        )
+        db.add(org)
+        await db.flush()
+        lead.organization_id = org.id
+
+    if payload.commercial_document_id is not None:
+        doc = await db.get(CommercialDocument, payload.commercial_document_id)
+        if not doc or doc.doc_type != "receipt":
+            raise HTTPException(status_code=422, detail="Linked document must be a receipt")
+        doc.sales_lead_id = lead.id
+
+    db.add(
+        SalesLeadActivity(
+            lead_id=lead.id,
+            actor_user_id=admin_user.id,
+            actor_name=admin_user.full_name,
+            event_type="closed_won",
+            body=(payload.notes or "Closed Won internally and converted to client.").strip(),
+            is_internal=True,
+        )
+    )
+    await db.commit()
+    return (await hydrate_admin_leads(db, [lead]))[0]
+
+
+async def bulk_update_leads(
+    db: AsyncSession, admin_user: User, body: BulkLeadsActionIn
+) -> dict[str, int]:
+    rows = (
+        (await db.execute(select(SalesLead).where(SalesLead.id.in_(body.lead_ids))))
+        .scalars()
+        .all()
+    )
+    updated = 0
+    clean_label = (body.label or "").strip()[:48]
+    stage_labels = await _stage_label_map(db) if body.action == "set_stage" else {}
+
+    for lead in rows:
+        if body.action == "set_owner":
+            lead.internal_owner_user_id = body.internal_owner_user_id
+            updated += 1
+        elif body.action == "set_stage" and body.stage_key:
+            if lead.stage_key != body.stage_key:
+                lead.stage_key = body.stage_key
+                db.add(
+                    SalesLeadActivity(
+                        lead_id=lead.id,
+                        actor_user_id=admin_user.id,
+                        actor_name=admin_user.full_name,
+                        event_type="stage_changed",
+                        body=f"Stage changed to {stage_labels.get(body.stage_key, body.stage_key)} (bulk).",
+                        is_internal=False,
+                    )
+                )
+            updated += 1
+        elif body.action == "add_label" and clean_label:
+            cur = list(lead.labels or [])
+            if all(existing.lower() != clean_label.lower() for existing in cur):
+                lead.labels = normalize_labels([*cur, clean_label])
+            updated += 1
+        elif body.action == "remove_label" and clean_label:
+            lead.labels = [x for x in (lead.labels or []) if x.lower() != clean_label.lower()]
+            updated += 1
+        elif body.action == "push_to_pool":
+            if lead.pool_status in ("internal", "pool"):
+                lead.visibility = "pool"
+                lead.pool_status = "pool"
+                lead.parked_until = None
+                lead.park_reason = None
+                if not lead.pool_label:
+                    lead.pool_label = f"{lead.org_type} ({lead.country})"
+                updated += 1
+        elif body.action == "pull_from_pool":
+            if lead.pool_status in ("internal", "pool"):
+                lead.visibility = "internal"
+                lead.pool_status = "internal"
+                updated += 1
+        elif body.action == "park" and body.parked_until is not None:
+            if lead.pool_status not in ("closed_won", "closed_lost", "rejected"):
+                lead.parked_until = body.parked_until
+                lead.park_reason = body.park_reason.strip() if body.park_reason else None
+                updated += 1
+        elif body.action == "unpark":
+            lead.parked_until = None
+            lead.park_reason = None
+            updated += 1
+
+    await db.commit()
+    return {"updated_count": updated}
+
+
+async def get_lead_account_history(db: AsyncSession, lead_id: uuid.UUID) -> AccountHistoryOut:
+    lead = await db.get(SalesLead, lead_id)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    stage_labels = await _stage_label_map(db)
+    org: Organization | None = None
+    if lead.organization_id:
+        org = await db.get(Organization, lead.organization_id)
+    elif lead.website_domain:
+        org = (
+            await db.execute(
+                select(Organization).where(
+                    func.lower(Organization.website_domain) == lead.website_domain.lower()
+                )
+            )
+        ).scalars().first()
+
+    org_out = (
+        AccountOrgSummaryOut(
+            id=org.id,
+            name=org.name_latin,
+            org_type=org.org_type,
+            country=org.country,
+            city=org.city,
+            website_url=org.website_url,
+            website_domain=org.website_domain,
+            trn=org.trn,
+            source=org.source,
+        )
+        if org
+        else None
+    )
+
+    contacts_out: list[AccountContactOut] = []
+    if org:
+        crows = (
+            (
+                await db.execute(
+                    select(Contact)
+                    .where(Contact.organization_id == org.id)
+                    .order_by(Contact.created_at.desc())
+                    .limit(50)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        contacts_out = [
+            AccountContactOut(
+                id=c.id,
+                full_name=c.full_name,
+                email=c.email,
+                phone=c.primary_phone_e164 or c.whatsapp_e164,
+                lifecycle_stage=c.lifecycle_stage,
+                contact_roles=list(c.contact_roles or []),
+            )
+            for c in crows
+        ]
+    elif lead.primary_contact_id:
+        c = await db.get(Contact, lead.primary_contact_id)
+        if c:
+            contacts_out.append(
+                AccountContactOut(
+                    id=c.id,
+                    full_name=c.full_name,
+                    email=c.email,
+                    phone=c.primary_phone_e164 or c.whatsapp_e164,
+                    lifecycle_stage=c.lifecycle_stage,
+                    contact_roles=list(c.contact_roles or []),
+                )
+            )
+
+    rel_filters = [SalesLead.pool_status != "rejected"]
+    match_ors = []
+    if org:
+        match_ors.append(SalesLead.organization_id == org.id)
+    if lead.website_domain:
+        match_ors.append(func.lower(SalesLead.website_domain) == lead.website_domain.lower())
+    related_out: list[AccountRelatedLeadOut] = []
+    if match_ors:
+        rrows = (
+            (
+                await db.execute(
+                    select(SalesLead)
+                    .where(*rel_filters, or_(*match_ors))
+                    .order_by(SalesLead.created_at.desc())
+                    .limit(30)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        related_out = [
+            AccountRelatedLeadOut(
+                id=r.id,
+                org_name=r.org_name,
+                pool_status=r.pool_status,
+                visibility=r.visibility or "internal",
+                stage_key=r.stage_key,
+                stage_label=stage_labels.get(r.stage_key, r.stage_key),
+                estimated_value_aed=float(r.estimated_value_aed or 0),
+                created_at=r.created_at,
+            )
+            for r in rrows
+        ]
+
+    doc_ors = [CommercialDocument.sales_lead_id == lead.id]
+    if org:
+        doc_ors.append(CommercialDocument.organization_id == org.id)
+    if lead.org_name:
+        doc_ors.append(
+            func.lower(CommercialDocument.client_organization_name) == lead.org_name.strip().lower()
+        )
+    drows = (
+        (
+            await db.execute(
+                select(CommercialDocument)
+                .where(or_(*doc_ors))
+                .order_by(CommercialDocument.created_at.desc())
+                .limit(30)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    docs_out = [
+        AccountDocumentOut(
+            id=d.id,
+            doc_type=d.doc_type,
+            doc_number=d.doc_number,
+            status=d.status,
+            title=d.title,
+            subtotal_aed=float(d.subtotal_aed or 0),
+            total_aed=float(d.total_aed or 0),
+            issue_date=d.issue_date.isoformat() if d.issue_date else None,
+        )
+        for d in drows
+    ]
+
+    return AccountHistoryOut(
+        organization=org_out,
+        contacts=contacts_out,
+        related_leads=related_out,
+        commercial_documents=docs_out,
+    )

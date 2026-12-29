@@ -62,7 +62,15 @@ class SalesLead(Base):
     contact_email = Column(String(255), nullable=True)
     contact_phone = Column(String(64), nullable=True)
 
-    # pending_approval | pool | assigned | closed_won | closed_lost | rejected
+    # internal | pool
+    visibility = Column(
+        String(16),
+        nullable=False,
+        default="pool",
+        server_default="pool",
+        index=True,
+    )
+    # internal | pending_approval | pool | assigned | closed_won | closed_lost | rejected
     pool_status = Column(
         String(32),
         nullable=False,
@@ -75,6 +83,11 @@ class SalesLead(Base):
     estimated_value_aed = Column(Numeric(12, 2), nullable=False, default=0, server_default="0")
     business_case = Column(Text, nullable=True)
     existing_connection = Column(String(255), nullable=True)
+    labels = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    next_action_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    next_action_note = Column(String(255), nullable=True)
+    parked_until = Column(DateTime(timezone=True), nullable=True, index=True)
+    park_reason = Column(Text, nullable=True)
 
     is_anonymized_in_pool = Column(Boolean, nullable=False, default=True, server_default="true")
     hide_contact_details = Column(Boolean, nullable=False, default=False, server_default="false")

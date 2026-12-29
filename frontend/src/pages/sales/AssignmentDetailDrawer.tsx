@@ -2,7 +2,6 @@
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Clock,
   ExternalLink,
   MessageSquare,
   Paperclip,
@@ -15,17 +14,24 @@ import {
   answerPoolLeadQuestionApi,
   closeAssignmentLostApi,
   closeAssignmentWonApi,
+  closeLeadLostApi,
+  closeLeadWonApi,
   createAssignmentRequestApi,
   decideAssignmentRequestApi,
   deleteLeadAttachmentApi,
   getAdminAssignmentDetailApi,
+  getLeadAccountHistoryApi,
   getPartnerAssignmentDetailApi,
   handoffReferralApi,
   listSalesReceiptsApi,
+  logLeadActivityApi,
+  parkLeadApi,
   postAdminAssignmentUpdateApi,
   postPartnerUpdateApi,
   resolveAssignmentRequestApi,
   returnAssignmentToPoolApi,
+  setLeadPoolVisibilityApi,
+  unparkLeadApi,
   updateAdminLeadApi,
   updateAssignmentRateApi,
   uploadLeadAttachmentApi,
@@ -34,6 +40,7 @@ import {
   type PipelineStage,
   type PoolQuestion,
   type SalesActivity,
+  type SalesAdminOwner,
   type SalesOffering,
   type SalesRulesConfig,
   type SalesTimeLimitsConfig,
@@ -47,17 +54,27 @@ import { getErrorMessage } from "@/lib/utils";
 import {
   formatAed,
   formatShortDate,
+  LeadLabelsPicker,
   LeadOfferingsPicker,
-  poolStatusTone,
   SalesBadge,
+  SearchableSelect,
 } from "./common";
 
-type DrawerTab = "updates" | "details" | "attachments" | "extend" | "info" | "qa";
+type DrawerTab =
+  | "updates"
+  | "details"
+  | "pool"
+  | "account"
+  | "attachments"
+  | "extend"
+  | "info"
+  | "qa";
 
 const DEFAULT_SEGMENTS = [
   "School / School Group",
   "University",
   "Government / Corporate",
+  "Private Organization",
   "Potential Franchise Partner",
 ];
 
@@ -70,6 +87,7 @@ export function AssignmentDetailDrawer({
   shopProducts = [],
   rules,
   timeLimits,
+  owners = [],
   onClose,
   onLeadUpdated,
 }: {
@@ -81,6 +99,7 @@ export function AssignmentDetailDrawer({
   shopProducts?: ShopProductOffering[];
   rules: SalesRulesConfig;
   timeLimits: SalesTimeLimitsConfig;
+  owners?: SalesAdminOwner[];
   onClose: () => void;
   onLeadUpdated?: () => void;
 }) {
@@ -92,9 +111,13 @@ export function AssignmentDetailDrawer({
     assignmentId || lead?.active_assignment_id || lead?.latest_assignment_id || null;
 
   const [tab, setTab] = useState<DrawerTab>(
-    !assignmentId && lead ? "details" : "updates",
+    !assignmentId && lead ? "updates" : "updates",
   );
   const [updateText, setUpdateText] = useState("");
+  const [activityInternal, setActivityInternal] = useState(true);
+  const [showParkModal, setShowParkModal] = useState(false);
+  const [parkUntil, setParkUntil] = useState("");
+  const [parkReason, setParkReason] = useState("");
   const [extDays, setExtDays] = useState(timeLimits.default_extension_days);
   const [extReason, setExtReason] = useState("");
   const [infoCat, setInfoCat] = useState("Pricing");
@@ -142,6 +165,21 @@ export function AssignmentDetailDrawer({
   const detail = detailQuery.data ?? null;
   const activeLeadId = detail?.lead_id ?? lead?.id ?? null;
 
+  const accountQuery = useQuery({
+    queryKey: ["sales", "admin", "account-history", activeLeadId],
+    queryFn: () => getLeadAccountHistoryApi(activeLeadId!),
+    enabled: !isPartner && tab === "account" && Boolean(activeLeadId),
+  });
+
+  const labelPresets = rules.lead_label_presets ?? [
+    "Priority",
+    "Warm Intro",
+    "Institutional",
+    "Budget Approved",
+    "Follow Up",
+    "Event Lead",
+  ];
+
   const [editForm, setEditForm] = useState({
     org_name: "",
     org_type: segments[0] ?? "School / School Group",
@@ -154,9 +192,14 @@ export function AssignmentDetailDrawer({
     stage_key: "target_id",
     priority: "B" as "A" | "B" | "C",
     estimated_value_aed: 0,
+    internal_owner_user_id: "",
+    labels: [] as string[],
+    next_action_at: "",
+    next_action_note: "",
     is_anonymized_in_pool: true,
     hide_contact_details: false,
     pool_label: "",
+    pool_fit_summary: "",
     offering_ids: [] as string[],
     product_ids: [] as string[],
   });
@@ -176,9 +219,14 @@ export function AssignmentDetailDrawer({
       stage_key: source.stage_key,
       priority: (source.priority as "A" | "B" | "C") || "B",
       estimated_value_aed: source.estimated_value_aed ?? 0,
+      internal_owner_user_id: source.internal_owner_user_id || "",
+      labels: source.labels ?? [],
+      next_action_at: source.next_action_at ? source.next_action_at.slice(0, 10) : "",
+      next_action_note: source.next_action_note || "",
       is_anonymized_in_pool: source.is_anonymized_in_pool ?? true,
       hide_contact_details: source.hide_contact_details ?? false,
       pool_label: source.pool_label || "",
+      pool_fit_summary: source.pool_fit_summary || "",
       offering_ids: source.offering_ids ?? [],
       product_ids: source.product_ids ?? [],
     });
@@ -208,9 +256,18 @@ export function AssignmentDetailDrawer({
         stage_key: editForm.stage_key,
         priority: editForm.priority,
         estimated_value_aed: editForm.estimated_value_aed,
+        internal_owner_user_id: editForm.internal_owner_user_id || null,
+        clear_internal_owner: !editForm.internal_owner_user_id,
+        labels: editForm.labels,
+        next_action_at: editForm.next_action_at
+          ? new Date(`${editForm.next_action_at}T09:00:00Z`).toISOString()
+          : null,
+        clear_next_action: !editForm.next_action_at,
+        next_action_note: editForm.next_action_note || null,
         is_anonymized_in_pool: editForm.is_anonymized_in_pool,
         hide_contact_details: editForm.hide_contact_details,
         pool_label: editForm.pool_label || undefined,
+        pool_fit_summary: editForm.pool_fit_summary || undefined,
         offering_ids: editForm.offering_ids,
         product_ids: editForm.product_ids,
       }),
@@ -343,12 +400,77 @@ export function AssignmentDetailDrawer({
     onError: (err) => toast.error(getErrorMessage(err)),
   });
 
-  const closeLostMut = useMutation({
+  const directActMut = useMutation({
     mutationFn: () =>
-      closeAssignmentLostApi(effectiveAssignmentId!, {
-        loss_reason: lossReason,
-        notes: lossNotes,
+      logLeadActivityApi(activeLeadId!, {
+        event_type: "note",
+        body: updateText.trim(),
+        is_internal: activityInternal,
       }),
+    onSuccess: async () => {
+      setUpdateText("");
+      await invalidateAll();
+      toast.success("Note added");
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
+  const poolVisMut = useMutation({
+    mutationFn: (visibility: "internal" | "pool") =>
+      setLeadPoolVisibilityApi(activeLeadId!, {
+        visibility,
+        is_anonymized_in_pool: editForm.is_anonymized_in_pool,
+        hide_contact_details: editForm.hide_contact_details,
+        pool_label: editForm.pool_label || undefined,
+        pool_fit_summary: editForm.pool_fit_summary || undefined,
+      }),
+    onSuccess: async (_, vis) => {
+      await invalidateAll();
+      toast.success(
+        vis === "pool"
+          ? "Published to BD Pool"
+          : "Pulled back to internal library",
+      );
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
+  const parkMut = useMutation({
+    mutationFn: () =>
+      parkLeadApi(activeLeadId!, {
+        parked_until: new Date(`${parkUntil}T09:00:00Z`).toISOString(),
+        park_reason: parkReason.trim() || undefined,
+      }),
+    onSuccess: async () => {
+      setShowParkModal(false);
+      setParkUntil("");
+      setParkReason("");
+      await invalidateAll();
+      toast.success("Lead parked");
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
+  const unparkMut = useMutation({
+    mutationFn: () => unparkLeadApi(activeLeadId!),
+    onSuccess: async () => {
+      await invalidateAll();
+      toast.success("Lead unparked");
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
+  const closeLostMut = useMutation<unknown, Error>({
+    mutationFn: async () =>
+      detail?.status === "ongoing" && effectiveAssignmentId
+        ? closeAssignmentLostApi(effectiveAssignmentId, {
+            loss_reason: lossReason,
+            notes: lossNotes,
+          })
+        : closeLeadLostApi(activeLeadId!, {
+            loss_reason: lossReason,
+            notes: lossNotes,
+          }),
     onSuccess: async () => {
       setShowLostModal(false);
       await invalidateAll();
@@ -358,14 +480,21 @@ export function AssignmentDetailDrawer({
     onError: (err) => toast.error(getErrorMessage(err)),
   });
 
-  const closeWonMut = useMutation({
-    mutationFn: () =>
-      closeAssignmentWonApi(effectiveAssignmentId!, {
-        commercial_document_id: wonReceiptId || undefined,
-        eligible_collected_aed:
-          !wonReceiptId && wonCollected ? Number(wonCollected) : undefined,
-        notes: wonNotes || undefined,
-      }),
+  const closeWonMut = useMutation<unknown, Error>({
+    mutationFn: async () =>
+      detail?.status === "ongoing" && effectiveAssignmentId
+        ? closeAssignmentWonApi(effectiveAssignmentId, {
+            commercial_document_id: wonReceiptId || undefined,
+            eligible_collected_aed:
+              !wonReceiptId && wonCollected ? Number(wonCollected) : undefined,
+            notes: wonNotes || undefined,
+          })
+        : closeLeadWonApi(activeLeadId!, {
+            commercial_document_id: wonReceiptId || undefined,
+            eligible_collected_aed:
+              !wonReceiptId && wonCollected ? Number(wonCollected) : undefined,
+            notes: wonNotes || undefined,
+          }),
     onSuccess: async () => {
       setShowWonModal(false);
       await invalidateAll();
@@ -398,9 +527,24 @@ export function AssignmentDetailDrawer({
     (s) => s.is_active && (!isPartner || s.partner_can_set || s.key === currentStageKey),
   );
 
+  const currentPoolStatus = detail?.pool_status ?? lead?.pool_status ?? "internal";
+  const currentVisibility = detail?.visibility ?? lead?.visibility ?? "internal";
+  const currentParkedUntil = detail?.parked_until ?? lead?.parked_until ?? null;
+  const isParkedNow = Boolean(
+    currentParkedUntil && new Date(currentParkedUntil).getTime() > Date.now(),
+  );
+  const currentStageObj = stages.find((s) => s.key === currentStageKey);
+  const ownerOptions = owners.map((o) => ({
+    value: o.id,
+    label: o.full_name,
+    sublabel: o.email,
+  }));
+
   const tabs = [
     { key: "updates" as DrawerTab, label: `Updates (${activities.length})` },
-    { key: "details" as DrawerTab, label: "Lead & Client Info" },
+    { key: "details" as DrawerTab, label: "Lead Info" },
+    ...(!isPartner ? [{ key: "pool" as DrawerTab, label: "BD Pool" }] : []),
+    ...(!isPartner ? [{ key: "account" as DrawerTab, label: "Account" }] : []),
     { key: "attachments" as DrawerTab, label: `Attachments (${attachments.length})` },
     ...(detail
       ? [
@@ -436,33 +580,36 @@ export function AssignmentDetailDrawer({
           </div>
         ) : (
           <>
-            <header className="bg-card px-5 pt-5 pb-3 flex flex-col gap-3 shrink-0">
+            <header className="bg-card px-5 pt-4 pb-3 flex flex-col gap-2.5 shrink-0">
               <div className="flex items-start justify-between gap-3">
-                <div className="flex flex-col gap-1.5 min-w-0">
-                  <div className="flex items-center flex-wrap gap-2.5">
-                    <h2 className="font-display text-xl font-bold text-foreground">
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <div className="flex items-baseline flex-wrap gap-2.5">
+                    <h2 className="font-display text-lg font-bold text-foreground">
                       {displayName}
                     </h2>
-                    <span className="text-xs font-bold tabular-nums text-foreground">
+                    <span className="text-xs font-bold tabular-nums text-muted-foreground">
                       {formatAed(detail?.estimated_value_aed ?? lead?.estimated_value_aed ?? 0)}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                     <span>
                       {(detail?.org_type ?? lead?.org_type) || "—"}
                       {(detail?.country ?? lead?.country)
                         ? ` — ${detail?.country ?? lead?.country}`
                         : ""}
                     </span>
-                    {(detail?.contact_name ?? lead?.contact_name) && (
-                      <span>
-                        Contact:{" "}
-                        <strong className="text-foreground font-semibold">
-                          {detail?.contact_name ?? lead?.contact_name}
-                        </strong>
-                        {(detail?.contact_email ?? lead?.contact_email)
-                          ? ` (${detail?.contact_email ?? lead?.contact_email})`
-                          : ""}
+                    <span className="text-foreground font-medium capitalize">
+                      {detail
+                        ? detail.status === "ongoing" && detail.days_remaining != null
+                          ? `${detail.track_label} (${detail.commission_rate_pct}%) — ${detail.days_remaining}d left`
+                          : detail.close_outcome || detail.status
+                        : currentVisibility === "pool" && currentPoolStatus === "pool"
+                          ? "BD Pool"
+                          : currentPoolStatus.replace("_", " ")}
+                    </span>
+                    {isParkedNow && (
+                      <span className="tabular-nums">
+                        Parked until {formatShortDate(currentParkedUntil)}
                       </span>
                     )}
                     {!isPartner && detail && (
@@ -471,7 +618,7 @@ export function AssignmentDetailDrawer({
                         onClick={() => setProfileUserId(detail.partner_user_id)}
                         className="group inline-flex items-center gap-1 font-semibold text-foreground hover:text-primary hover:underline cursor-pointer"
                       >
-                        <span>Partner: {detail.partner_name}</span>
+                        <span>{detail.partner_name}</span>
                         <ExternalLink
                           size={11}
                           className="text-muted-foreground group-hover:text-primary"
@@ -479,95 +626,66 @@ export function AssignmentDetailDrawer({
                       </button>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    {detail ? (
-                      <>
-                        <SalesBadge tone="purple">
-                          {detail.track_label} {detail.commission_rate_pct}%
-                        </SalesBadge>
-                        {detail.status === "ongoing" && detail.days_remaining != null ? (
-                          <SalesBadge>
-                            <Clock size={12} />
-                            <span>{detail.days_remaining}d Limit to Close</span>
-                          </SalesBadge>
-                        ) : (
-                          <SalesBadge>{detail.close_outcome || detail.status}</SalesBadge>
-                        )}
-                        {detail.sla_badges.map((b, idx) => (
-                          <SalesBadge key={idx} tone={b.tone}>
-                            {b.label}
-                          </SalesBadge>
-                        ))}
-                      </>
-                    ) : lead ? (
-                      <>
-                        <SalesBadge>Source: {lead.source}</SalesBadge>
-                        <SalesBadge tone={poolStatusTone(lead.pool_status)}>
-                          {lead.pool_status.replace("_", " ")}
-                        </SalesBadge>
-                      </>
-                    ) : null}
-                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label="Close drawer"
-                  className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-[10px] border border-border bg-card hover:bg-secondary cursor-pointer"
+                  className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-[10px] border border-border bg-background hover:bg-secondary cursor-pointer"
                 >
-                  <X size={16} />
+                  <X size={15} />
                 </button>
               </div>
 
-              {(displayOfferingIds.length > 0 || displayProductIds.length > 0) && (
-                <div className="flex flex-wrap gap-1.5">
-                  {displayOfferingIds.map((oid) => {
-                    const o = offMap.get(oid);
-                    return o ? <SalesBadge key={oid}>{o.title}</SalesBadge> : null;
-                  })}
-                  {displayProductIds.map((pid) => {
-                    const p = prodMap.get(pid);
-                    return p ? (
-                      <SalesBadge key={pid} tone="green">
-                        {p.title}
-                      </SalesBadge>
-                    ) : null;
-                  })}
-                </div>
-              )}
-
-              <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
-                <div className="flex items-center flex-wrap gap-3">
-                  <label className="flex items-center gap-2 text-xs font-semibold">
-                    <span>Stage</span>
-                    <select
-                      disabled={isPartner && detail?.status !== "ongoing"}
-                      value={currentStageKey}
-                      onChange={(e) => {
-                        const nextStage = e.target.value;
-                        if (detail) {
-                          updateMut.mutate({
-                            body: `Moved stage to ${stages.find((s) => s.key === nextStage)?.label ?? nextStage}.`,
-                            stage_key: nextStage,
-                          });
-                        } else if (activeLeadId) {
-                          updateAdminLeadApi(activeLeadId, { stage_key: nextStage })
+              <div className="flex items-center justify-between flex-wrap gap-2 pt-0.5">
+                <div className="flex items-center flex-wrap gap-2">
+                  <SearchableSelect
+                    disabled={isPartner && detail?.status !== "ongoing"}
+                    value={currentStageKey}
+                    onChange={(nextStage) => {
+                      if (detail && detail.status === "ongoing") {
+                        updateMut.mutate({
+                          body: `Moved stage to ${stages.find((s) => s.key === nextStage)?.label ?? nextStage}.`,
+                          stage_key: nextStage,
+                        });
+                      } else if (activeLeadId) {
+                        updateAdminLeadApi(activeLeadId, { stage_key: nextStage })
+                          .then(async () => {
+                            await invalidateAll();
+                            toast.success("Stage updated");
+                          })
+                          .catch((err) => toast.error(getErrorMessage(err)));
+                      }
+                    }}
+                    options={visibleStages.map((s) => ({ value: s.key, label: s.label }))}
+                    placeholder="Stage"
+                    searchPlaceholder="Search stages..."
+                    className="w-40"
+                  />
+                  {!isPartner && owners.length > 0 && (
+                    <SearchableSelect
+                      value={editForm.internal_owner_user_id}
+                      onChange={(ownerId) => {
+                        setEditForm((f) => ({ ...f, internal_owner_user_id: ownerId }));
+                        if (activeLeadId) {
+                          updateAdminLeadApi(activeLeadId, {
+                            internal_owner_user_id: ownerId || null,
+                            clear_internal_owner: !ownerId,
+                          })
                             .then(async () => {
                               await invalidateAll();
-                              toast.success("Stage updated");
+                              toast.success("Owner updated");
                             })
                             .catch((err) => toast.error(getErrorMessage(err)));
                         }
                       }}
-                      className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-foreground text-xs font-semibold"
-                    >
-                      {visibleStages.map((s) => (
-                        <option key={s.key} value={s.key}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      options={ownerOptions}
+                      placeholder="Owner"
+                      searchPlaceholder="Search owners..."
+                      allowClear
+                      className="w-36"
+                    />
+                  )}
                   {!isPartner && detail && (
                     <form
                       onSubmit={(e: FormEvent) => {
@@ -575,28 +693,28 @@ export function AssignmentDetailDrawer({
                         const parsed = Number(rateDraft || detail.commission_rate_pct);
                         if (!Number.isNaN(parsed)) rateMut.mutate(parsed);
                       }}
-                      className="flex items-center gap-1.5 text-xs font-semibold"
+                      className="flex items-center gap-1 text-xs"
                     >
-                      <span>Commission %</span>
                       <input
                         type="number"
                         step="0.5"
                         min={0}
                         max={100}
+                        title="Commission %"
                         value={
                           rateDraft !== ""
                             ? rateDraft
                             : String(detail.commission_rate_pct)
                         }
                         onChange={(e) => setRateDraft(e.target.value)}
-                        className="h-9 w-20 px-2.5 rounded-[10px] border border-border bg-card text-foreground text-xs tabular-nums"
+                        className="h-9 w-16 px-2 rounded-[10px] border border-border bg-background text-foreground text-xs tabular-nums"
                       />
                       {rateDraft !== "" &&
                         Number(rateDraft) !== detail.commission_rate_pct && (
                           <button
                             type="submit"
                             disabled={rateMut.isPending}
-                            className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs font-semibold cursor-pointer"
+                            className="h-9 px-2 rounded-[10px] border border-border bg-background text-xs font-semibold cursor-pointer"
                           >
                             Save
                           </button>
@@ -605,40 +723,57 @@ export function AssignmentDetailDrawer({
                   )}
                 </div>
 
-                {!isPartner && detail?.status === "ongoing" && (
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      disabled={returnPoolMut.isPending}
-                      onClick={() => returnPoolMut.mutate()}
-                      className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs font-semibold hover:bg-secondary cursor-pointer"
-                    >
-                      Return to Pool
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowLostModal(true)}
-                      className="h-9 px-3 rounded-[10px] border border-rose-300 dark:border-rose-800 bg-rose-100 dark:bg-rose-950/50 text-rose-800 dark:text-rose-400 text-xs font-semibold cursor-pointer"
-                    >
-                      Close Lost
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowWonModal(true)}
-                      className="h-9 px-3.5 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
-                    >
-                      Close Won
-                    </button>
-                  </div>
-                )}
+                {!isPartner &&
+                  currentPoolStatus !== "closed_won" &&
+                  currentPoolStatus !== "closed_lost" && (
+                    <SearchableSelect
+                      value=""
+                      onChange={(action) => {
+                        if (action === "return_to_pool") returnPoolMut.mutate();
+                        else if (action === "unpark") unparkMut.mutate();
+                        else if (action === "park") setShowParkModal(true);
+                        else if (action === "close_lost") setShowLostModal(true);
+                        else if (action === "close_won") setShowWonModal(true);
+                      }}
+                      options={[
+                        ...(detail?.status === "ongoing"
+                          ? [{ value: "return_to_pool", label: "Return to Pool" }]
+                          : isParkedNow
+                            ? [{ value: "unpark", label: "Unpark" }]
+                            : [{ value: "park", label: "Park" }]),
+                        { value: "close_won", label: "Close Won" },
+                        { value: "close_lost", label: "Close Lost" },
+                      ]}
+                      placeholder="Actions"
+                      searchPlaceholder="Search actions..."
+                      className="w-36"
+                    />
+                  )}
               </div>
+
+              {(currentStageObj?.playbook_hint || currentStageObj?.exit_criteria) && (
+                <div className="text-xs text-muted-foreground border-l-2 border-primary/60 pl-2.5 flex flex-col gap-0.5">
+                  {currentStageObj.playbook_hint && (
+                    <span>
+                      <strong className="text-foreground">Playbook:</strong>{" "}
+                      {currentStageObj.playbook_hint}
+                    </span>
+                  )}
+                  {currentStageObj.exit_criteria && (
+                    <span>
+                      <strong className="text-foreground">Exit criteria:</strong>{" "}
+                      {currentStageObj.exit_criteria}
+                    </span>
+                  )}
+                </div>
+              )}
             </header>
 
             <SubNavTabs
               tabs={tabs}
               active={tab}
               onChange={setTab}
-              className="px-5 bg-card shrink-0"
+              className="px-5 bg-card shrink-0 no-scrollbar"
             />
 
             <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-5">
@@ -760,60 +895,75 @@ export function AssignmentDetailDrawer({
 
               {tab === "updates" && (
                 <div className="flex flex-col gap-4">
-                  {detail &&
-                    (detail.status === "ongoing" || detail.status === "requested") && (
-                      <form
-                        onSubmit={(e: FormEvent) => {
-                          e.preventDefault();
-                          if (!updateText.trim()) return;
+                  {(!isPartner && activeLeadId) ||
+                  (detail && (detail.status === "ongoing" || detail.status === "requested")) ? (
+                    <form
+                      onSubmit={(e: FormEvent) => {
+                        e.preventDefault();
+                        if (!updateText.trim()) return;
+                        if (
+                          !isPartner &&
+                          (!detail || detail.status !== "ongoing" || activityInternal)
+                        ) {
+                          directActMut.mutate();
+                        } else {
                           updateMut.mutate({ body: updateText.trim() });
-                        }}
-                        className="flex flex-col gap-2.5"
-                      >
-                        <textarea
-                          required
-                          rows={3}
-                          value={updateText}
-                          onChange={(e) => setUpdateText(e.target.value)}
-                          placeholder={
-                            detail.status === "requested"
-                              ? isPartner
-                                ? "Reply to the SpacePoint team or add more context..."
-                                : "Ask the partner a question before approving..."
-                              : isPartner
-                                ? "Log outreach, send an update, or ask a question..."
-                                : "Send a message, guidance, or update to the partner..."
-                          }
-                          className="p-3 rounded-[10px] border border-border bg-card text-sm text-foreground"
-                        />
-                        <div className="flex items-center justify-between gap-2">
-                          {isPartner &&
-                          detail.status === "ongoing" &&
-                          detail.track_key === "referral" &&
-                          detail.close_outcome !== "handed_off" ? (
-                            <button
-                              type="button"
-                              disabled={handoffMut.isPending}
-                              onClick={() => handoffMut.mutate()}
-                              className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs font-semibold hover:bg-secondary cursor-pointer"
-                            >
-                              Hand Off Referral
-                            </button>
-                          ) : (
-                            <span />
-                          )}
+                        }
+                      }}
+                      className="flex flex-col gap-2.5"
+                    >
+                      <textarea
+                        required
+                        rows={3}
+                        value={updateText}
+                        onChange={(e) => setUpdateText(e.target.value)}
+                        placeholder={
+                          isPartner
+                            ? detail?.status === "requested"
+                              ? "Reply to the SpacePoint team or add more context..."
+                              : "Log outreach, send an update, or ask a question..."
+                            : activityInternal
+                              ? "Add an internal note..."
+                              : "Post an update..."
+                        }
+                        className="p-3 rounded-[10px] border border-border bg-card text-sm text-foreground"
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        {isPartner &&
+                        detail?.status === "ongoing" &&
+                        detail.track_key === "referral" &&
+                        detail.close_outcome !== "handed_off" ? (
                           <button
-                            type="submit"
-                            disabled={updateMut.isPending}
-                            className="h-9 px-4 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
+                            type="button"
+                            disabled={handoffMut.isPending}
+                            onClick={() => handoffMut.mutate()}
+                            className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs font-semibold hover:bg-secondary cursor-pointer"
                           >
-                            {detail.status === "requested"
-                              ? "Send Message"
-                              : "Send Update"}
+                            Hand Off Referral
                           </button>
-                        </div>
-                      </form>
-                    )}
+                        ) : !isPartner ? (
+                          <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={activityInternal}
+                              onChange={(e) => setActivityInternal(e.target.checked)}
+                              className="accent-primary"
+                            />
+                            <span>Internal only</span>
+                          </label>
+                        ) : (
+                          <span />
+                        )}
+                        <button
+                          type="submit"
+                          disabled={updateMut.isPending || directActMut.isPending}
+                          className="h-9 px-4 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
+                        >
+                          {!isPartner ? "Add note" : "Send Update"}
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
 
                   {activities.length === 0 ? (
                     <EmptyState title="No updates logged yet" />
@@ -822,18 +972,23 @@ export function AssignmentDetailDrawer({
                       {activities.map((act) => (
                         <div
                           key={act.id}
-                          className="rounded-[10px] border border-border bg-card p-3.5 flex flex-col gap-1.5"
+                          className={`rounded-[10px] border border-border bg-card p-3.5 flex flex-col gap-1.5 ${
+                            act.is_internal ? "border-l-[3px] border-l-primary" : ""
+                          }`}
                         >
                           <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
-                            <strong className="text-foreground">{act.actor_name}</strong>
                             <div className="flex items-center gap-2">
-                              <SalesBadge>
+                              <strong className="text-foreground">{act.actor_name}</strong>
+                              <span className="text-muted-foreground capitalize">
                                 {act.event_type.replace(/_/g, " ")}
-                              </SalesBadge>
-                              <span className="text-muted-foreground tabular-nums">
-                                {formatShortDate(act.created_at)}
                               </span>
+                              {act.is_internal && (
+                                <span className="text-primary font-semibold">Internal</span>
+                              )}
                             </div>
+                            <span className="text-muted-foreground tabular-nums">
+                              {formatShortDate(act.created_at)}
+                            </span>
                           </div>
                           <p className="text-sm text-foreground whitespace-pre-wrap">
                             {act.body}
@@ -1064,6 +1219,40 @@ export function AssignmentDetailDrawer({
                     </label>
 
                     <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-semibold">Labels</span>
+                      <LeadLabelsPicker
+                        value={editForm.labels}
+                        presets={labelPresets}
+                        onChange={(labels) => setEditForm((f) => ({ ...f, labels }))}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="flex flex-col gap-1 text-xs font-semibold">
+                        <span>Next Action Date</span>
+                        <input
+                          type="date"
+                          value={editForm.next_action_at}
+                          onChange={(e) =>
+                            setEditForm({ ...editForm, next_action_at: e.target.value })
+                          }
+                          className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs font-normal tabular-nums"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs font-semibold">
+                        <span>Next Action Note</span>
+                        <input
+                          value={editForm.next_action_note}
+                          onChange={(e) =>
+                            setEditForm({ ...editForm, next_action_note: e.target.value })
+                          }
+                          placeholder="Follow-up action..."
+                          className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs font-normal"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
                       <span className="text-xs font-semibold">
                         Programs &amp; Products
                       </span>
@@ -1081,38 +1270,7 @@ export function AssignmentDetailDrawer({
                       />
                     </div>
 
-                    <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
-                      <div className="flex items-center gap-4 flex-wrap">
-                        <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={editForm.is_anonymized_in_pool}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                is_anonymized_in_pool: e.target.checked,
-                              })
-                            }
-                            className="accent-primary"
-                          />
-                          <span>Hide name in partner pool</span>
-                        </label>
-                        <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={editForm.hide_contact_details}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                hide_contact_details: e.target.checked,
-                              })
-                            }
-                            className="accent-primary"
-                          />
-                          <span>Hide contact details</span>
-                        </label>
-                      </div>
-
+                    <div className="flex items-center justify-end gap-3 pt-1">
                       <button
                         type="submit"
                         disabled={saveEditMut.isPending}
@@ -1123,6 +1281,265 @@ export function AssignmentDetailDrawer({
                     </div>
                   </form>
                 ))}
+
+              {tab === "pool" && !isPartner && (
+                <div className="flex flex-col gap-5">
+                  <div className="flex items-center justify-between flex-wrap gap-3">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-sm font-semibold text-foreground">
+                        Current Visibility:{" "}
+                        <span className="text-primary">
+                          {currentVisibility === "pool" && currentPoolStatus === "pool"
+                            ? "Published in BD Pool"
+                            : currentPoolStatus === "assigned"
+                              ? "Assigned to Partner"
+                              : "Internal Library Only"}
+                        </span>
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        Only leads published to the BD Pool are visible to BD Partners.
+                      </span>
+                    </div>
+                    {(currentPoolStatus === "internal" || currentPoolStatus === "pool") && (
+                      <button
+                        type="button"
+                        disabled={poolVisMut.isPending}
+                        onClick={() =>
+                          poolVisMut.mutate(currentVisibility === "pool" ? "internal" : "pool")
+                        }
+                        className={
+                          currentVisibility === "pool"
+                            ? "h-9 px-3.5 rounded-[10px] border border-border bg-card text-xs font-semibold hover:bg-secondary cursor-pointer"
+                            : "h-9 px-3.5 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
+                        }
+                      >
+                        {currentVisibility === "pool" ? "Pull from Pool" : "Post to BD Pool"}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col gap-3">
+                    <label className="flex flex-col gap-1 text-xs font-semibold">
+                      <span>Pool Label (shown when anonymized)</span>
+                      <input
+                        value={editForm.pool_label}
+                        onChange={(e) => setEditForm({ ...editForm, pool_label: e.target.value })}
+                        placeholder={`${editForm.org_type} (${editForm.country})`}
+                        className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs font-normal"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs font-semibold">
+                      <span>Pool Fit Summary</span>
+                      <textarea
+                        rows={2}
+                        value={editForm.pool_fit_summary}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, pool_fit_summary: e.target.value })
+                        }
+                        placeholder="Short anonymized context shown to partners before requesting..."
+                        className="p-2.5 rounded-[10px] border border-border bg-card text-xs font-normal"
+                      />
+                    </label>
+                    <div className="flex flex-wrap items-center gap-5">
+                      <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editForm.is_anonymized_in_pool}
+                          onChange={(e) =>
+                            setEditForm({ ...editForm, is_anonymized_in_pool: e.target.checked })
+                          }
+                          className="accent-primary"
+                        />
+                        <span>Hide name in partner pool</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editForm.hide_contact_details}
+                          onChange={(e) =>
+                            setEditForm({ ...editForm, hide_contact_details: e.target.checked })
+                          }
+                          className="accent-primary"
+                        />
+                        <span>Hide contact details</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="rounded-[10px] border border-border bg-card p-4 flex flex-col gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Partner Pool Preview
+                    </span>
+                    <div className="text-sm font-semibold text-foreground">
+                      {editForm.is_anonymized_in_pool
+                        ? editForm.pool_label || `${editForm.org_type} (${editForm.country})`
+                        : editForm.org_name}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {editForm.org_type} — {editForm.country}
+                    </div>
+                    {editForm.pool_fit_summary && (
+                      <p className="text-xs text-foreground/90 pt-1">{editForm.pool_fit_summary}</p>
+                    )}
+                    <div className="flex flex-wrap gap-2 text-xs text-muted-foreground pt-1 border-t border-border">
+                      <span>
+                        {[
+                          ...displayOfferingIds.map((oid) => offMap.get(oid)?.title).filter(Boolean),
+                          ...displayProductIds.map((pid) => prodMap.get(pid)?.title).filter(Boolean),
+                        ].join(", ") || "No offerings attached"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={saveEditMut.isPending}
+                      onClick={() => saveEditMut.mutate()}
+                      className="h-9 px-4 rounded-[10px] border border-border bg-card hover:border-primary text-xs font-semibold cursor-pointer"
+                    >
+                      Save Pool Settings
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {tab === "account" && !isPartner && (
+                <div className="flex flex-col gap-5">
+                  {accountQuery.isLoading ? (
+                    <Spinner />
+                  ) : !accountQuery.data ? (
+                    <EmptyState title="No account history available" />
+                  ) : (
+                    <>
+                      <div className="flex flex-col gap-1.5">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                          Organization
+                        </h4>
+                        {accountQuery.data.organization ? (
+                          <div className="rounded-[10px] border border-border bg-card p-3.5 grid grid-cols-2 gap-2 text-xs">
+                            <div>
+                              <span className="text-muted-foreground block">Name</span>
+                              <strong>{accountQuery.data.organization.name}</strong>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground block">Type</span>
+                              <strong>{accountQuery.data.organization.org_type}</strong>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground block">Location</span>
+                              <strong>
+                                {accountQuery.data.organization.city
+                                  ? `${accountQuery.data.organization.city}, `
+                                  : ""}
+                                {accountQuery.data.organization.country || "—"}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground block">Domain</span>
+                              <strong>
+                                {accountQuery.data.organization.website_domain || "—"}
+                              </strong>
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            Not yet linked to a Spine organization.
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                          Contacts ({accountQuery.data.contacts.length})
+                        </h4>
+                        {accountQuery.data.contacts.length === 0 ? (
+                          <span className="text-xs text-muted-foreground">No linked contacts.</span>
+                        ) : (
+                          <div className="flex flex-col gap-2">
+                            {accountQuery.data.contacts.map((c) => (
+                              <div
+                                key={c.id}
+                                className="rounded-[10px] border border-border bg-card px-3.5 py-2.5 flex items-center justify-between flex-wrap gap-2 text-xs"
+                              >
+                                <div>
+                                  <strong className="text-foreground">{c.full_name}</strong>
+                                  <span className="text-muted-foreground block">
+                                    {c.email || c.phone || "—"}
+                                  </span>
+                                </div>
+                                <span className="text-muted-foreground capitalize">
+                                  {c.lifecycle_stage || "lead"}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                          Related Leads ({accountQuery.data.related_leads.length})
+                        </h4>
+                        {accountQuery.data.related_leads.length === 0 ? (
+                          <span className="text-xs text-muted-foreground">No related leads.</span>
+                        ) : (
+                          <div className="flex flex-col gap-2">
+                            {accountQuery.data.related_leads.map((rl) => (
+                              <div
+                                key={rl.id}
+                                className="rounded-[10px] border border-border bg-card px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                              >
+                                <div>
+                                  <strong className="text-foreground">{rl.org_name}</strong>
+                                  <span className="text-muted-foreground block">
+                                    {rl.stage_label} — {rl.pool_status.replace("_", " ")}
+                                  </span>
+                                </div>
+                                <span className="font-semibold tabular-nums">
+                                  {formatAed(rl.estimated_value_aed)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                          Commercial Documents ({accountQuery.data.commercial_documents.length})
+                        </h4>
+                        {accountQuery.data.commercial_documents.length === 0 ? (
+                          <span className="text-xs text-muted-foreground">
+                            No quotations, invoices, or receipts linked.
+                          </span>
+                        ) : (
+                          <div className="flex flex-col gap-2">
+                            {accountQuery.data.commercial_documents.map((doc) => (
+                              <div
+                                key={doc.id}
+                                className="rounded-[10px] border border-border bg-card px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                              >
+                                <div>
+                                  <strong className="font-mono text-foreground">
+                                    {doc.doc_number}
+                                  </strong>
+                                  <span className="text-muted-foreground block capitalize">
+                                    {doc.doc_type} — {doc.status}
+                                  </span>
+                                </div>
+                                <span className="font-semibold tabular-nums">
+                                  {formatAed(doc.total_aed)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
 
               {tab === "attachments" && (
                 <div className="flex flex-col gap-3">
@@ -1494,6 +1911,65 @@ export function AssignmentDetailDrawer({
           </>
         )}
       </section>
+
+      {showParkModal && (
+        <div
+          className="fixed inset-0 z-60 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setShowParkModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-[10px] border border-border bg-card p-6 flex flex-col gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-display text-lg font-bold">Park Lead</h3>
+            <form
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                if (!parkUntil) return;
+                parkMut.mutate();
+              }}
+              className="flex flex-col gap-3"
+            >
+              <label className="flex flex-col gap-1.5 text-sm font-medium">
+                <span>Revisit Date</span>
+                <input
+                  required
+                  type="date"
+                  value={parkUntil}
+                  onChange={(e) => setParkUntil(e.target.value)}
+                  className="h-10 px-3 rounded-[10px] border border-border bg-background text-foreground tabular-nums"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium">
+                <span>Reason (Optional)</span>
+                <textarea
+                  rows={2}
+                  value={parkReason}
+                  onChange={(e) => setParkReason(e.target.value)}
+                  placeholder="e.g. Budget opens next term"
+                  className="p-3 rounded-[10px] border border-border bg-background text-foreground"
+                />
+              </label>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowParkModal(false)}
+                  className="h-9 px-4 rounded-[10px] border border-border bg-card text-xs font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={parkMut.isPending || !parkUntil}
+                  className="h-9 px-4 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
+                >
+                  Park Lead
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {showLostModal && (
         <div
