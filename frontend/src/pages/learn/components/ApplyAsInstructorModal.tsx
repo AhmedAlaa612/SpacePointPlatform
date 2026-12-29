@@ -348,7 +348,7 @@ export function ApplyAsInstructorModal({ open, onOpenChange }: ApplyAsInstructor
                 value={university}
                 onChange={(name) => setUniversity(name)}
                 kind="university"
-                placeholder="Search or add your university…"
+                placeholder="Select university…"
                 required
               />
             </div>

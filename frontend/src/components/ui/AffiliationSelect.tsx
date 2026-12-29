@@ -162,10 +162,11 @@ export function AffiliationSelect({
       <button
         id={id}
         type="button"
+        data-open={open ? "true" : "false"}
         title={value || undefined}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "input w-full flex items-center justify-between gap-2 text-left cursor-pointer",
+          "sp-select-trigger w-full min-h-10 px-3 py-2 flex items-center justify-between gap-2 text-left text-sm leading-5 cursor-pointer transition-colors",
           !value && "text-muted-foreground",
           buttonClassName,
         )}
@@ -202,7 +203,7 @@ export function AffiliationSelect({
 
       {open && (
         <div className="absolute left-0 z-50 mt-1.5 rounded-xl border border-border bg-popover text-popover-foreground shadow-xl overflow-hidden min-w-full sm:w-[420px] max-w-[90vw]">
-          <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-background/60">
+          <div className="flex items-center gap-2 px-3 py-2.5 border-b border-border bg-background/40">
             <Search className="size-3.5 text-muted-foreground shrink-0" />
             <input
               ref={searchInputRef}
@@ -210,7 +211,7 @@ export function AffiliationSelect({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search university, school, or org…"
-              className="w-full bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+              className="sp-bare-input w-full text-xs text-foreground placeholder:text-muted-foreground"
             />
             {query && (
               <button

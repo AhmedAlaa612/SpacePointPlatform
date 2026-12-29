@@ -23,9 +23,9 @@ export function InternOnboardingNotice({ compact = false }: { compact?: boolean 
           Instructor Onboarding Is Part of Your Internship Onboarding
         </h4>
         <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-          All SpacePoint interns complete the Instructor Onboarding pipeline as a required part of internship
-          onboarding. Once you finish these steps and receive approval, you will be granted both Intern and
-          Instructor access and receive your official internship letter.
+          SpacePoint interns complete the Instructor Onboarding process as a required part of internship
+          onboarding. Once you finish onboarding, you will be granted both Intern and Instructor access and
+          receive your internship letter.
         </p>
       </div>
     </div>

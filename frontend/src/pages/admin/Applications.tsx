@@ -541,7 +541,7 @@ function ApplicationDetailDialog({ id, onClose }: { id: string; onClose: () => v
                         className="w-full p-3 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none resize-none"
                       />
                       <div className="flex gap-2">
-                        <Button variant="outline" className="flex-1 h-auto py-2.5 px-4 rounded-[10px] border-2 border-rose-500 text-white hover:bg-rose-500/20"
+                        <Button variant="outline" className="flex-1 h-auto py-2.5 px-4 rounded-[10px] border-2 border-rose-500 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 dark:hover:bg-rose-500/20 hover:text-rose-700 dark:hover:text-rose-300"
                           onClick={() => reject.mutate()} disabled={reject.isPending || approve.isPending || onboard.isPending}>
                           {reject.isPending ? "Rejecting…" : "Reject"}
                         </Button>
@@ -551,13 +551,13 @@ function ApplicationDetailDialog({ id, onClose }: { id: string; onClose: () => v
                         </Button>
                       </div>
                       {app.role === "intern" && !app.platform_footprint?.existing_user?.roles?.includes("instructor") && (
-                        <Button variant="outline" className="w-full h-auto py-2.5 px-4 rounded-[10px] border-2 border-[#653F84] text-white hover:bg-[#653F84]/20"
+                        <Button variant="outline" className="w-full h-auto py-2.5 px-4 rounded-[10px] border-2 border-[#653F84] text-[#653F84] dark:text-[#d6c7e1] hover:bg-[#653F84]/10 dark:hover:bg-[#653F84]/20 hover:text-[#53326e] dark:hover:text-white"
                           onClick={() => onboard.mutate()} disabled={approve.isPending || reject.isPending || onboard.isPending || !internshipReady}>
                           {onboard.isPending ? "Sending…" : "Send to Instructor Onboarding"}
                         </Button>
                       )}
                       {app.role === "bd_partner" && (
-                        <Button variant="outline" className="w-full h-auto py-2.5 px-4 rounded-[10px] border-2 border-[#653F84] text-foreground hover:bg-[#653F84]/15"
+                        <Button variant="outline" className="w-full h-auto py-2.5 px-4 rounded-[10px] border-2 border-[#653F84] text-[#653F84] dark:text-[#d6c7e1] hover:bg-[#653F84]/10 dark:hover:bg-[#653F84]/20 hover:text-[#53326e] dark:hover:text-white"
                           onClick={() => onboard.mutate()} disabled={approve.isPending || reject.isPending || onboard.isPending}>
                           {onboard.isPending ? "Sending…" : "Send to BD Onboarding"}
                         </Button>

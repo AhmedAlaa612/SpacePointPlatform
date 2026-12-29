@@ -420,7 +420,7 @@ export default function ApplyFlow({ role, prefillCode }: Props) {
                             value={university}
                             onChange={(name) => setUniversity(name)}
                             kind="university"
-                            placeholder="Search or add your university…"
+                            placeholder="Select university…"
                             required={isFieldRequired(fields, "university", false)}
                           />
                         </Field>

@@ -738,7 +738,7 @@ select optgroup {
   color: #ffffff;
 }
 
-body:not(:has(.sp-legacy-lms)) input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):not(.hidden):not(.sr-only),
+body:not(:has(.sp-legacy-lms)) input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):not(.hidden):not(.sr-only):not(.sp-bare-input),
 body:not(:has(.sp-legacy-lms)) select:not(.hidden):not(.sr-only),
 body:not(:has(.sp-legacy-lms)) textarea:not(.hidden):not(.sr-only):not(.sp-sticky-note-textarea) {
   background-color: transparent !important;
@@ -753,11 +753,40 @@ body:not(:has(.sp-legacy-lms)) input[type="radio"]:not(.hidden):not(.sr-only) {
   accent-color: var(--sp-cta-bg);
 }
 
-body:not(:has(.sp-legacy-lms)) input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):focus,
+body:not(:has(.sp-legacy-lms)) input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):not(.sp-bare-input):focus,
 body:not(:has(.sp-legacy-lms)) select:focus,
 body:not(:has(.sp-legacy-lms)) textarea:not(.sp-sticky-note-textarea):focus {
   border-color: var(--sp-cta-bg) !important;
   box-shadow: 0 0 0 1px var(--sp-cta-bg) !important;
+}
+
+/* Bare inline inputs inside composite controls (e.g. searchable dropdown search bar) */
+.sp-bare-input {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  padding: 0 !important;
+}
+
+/* Button-based custom select triggers — mirror native input/select wireframe chrome */
+body:not(:has(.sp-legacy-lms)) .sp-select-trigger {
+  background-color: transparent !important;
+  border: var(--sp-control-border-width) solid var(--sp-control-border-color) !important;
+  border-radius: var(--sp-control-radius) !important;
+  color: hsl(var(--foreground));
+  box-shadow: none;
+}
+
+body:not(:has(.sp-legacy-lms)) .sp-select-trigger:focus,
+body:not(:has(.sp-legacy-lms)) .sp-select-trigger[data-open="true"] {
+  border-color: var(--sp-cta-bg) !important;
+  box-shadow: 0 0 0 1px var(--sp-cta-bg) !important;
+}
+
+body:not(:has(.sp-legacy-lms)) .bg-card:not(aside):not(header) .sp-select-trigger {
+  color: var(--sp-card-input-fg) !important;
 }
 
 .sp-sticky-note-textarea {
@@ -794,7 +823,7 @@ body:not(:has(.sp-legacy-lms)) textarea:not(.sp-sticky-note-textarea):focus {
   color: #ffffff !important;
 }
 
-body:not(:has(.sp-legacy-lms)) .bg-card:not(aside):not(header) input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):not(.hidden):not(.sr-only),
+body:not(:has(.sp-legacy-lms)) .bg-card:not(aside):not(header) input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):not(.hidden):not(.sr-only):not(.sp-bare-input),
 body:not(:has(.sp-legacy-lms)) .bg-card:not(aside):not(header) select:not(.hidden):not(.sr-only),
 body:not(:has(.sp-legacy-lms)) .bg-card:not(aside):not(header) textarea:not(.hidden):not(.sr-only):not(.sp-sticky-note-textarea) {
   background-color: transparent !important;
