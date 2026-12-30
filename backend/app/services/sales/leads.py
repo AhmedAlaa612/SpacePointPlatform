@@ -19,6 +19,7 @@ from app.models.sales.lead import (
     SalesLeadActivity,
     SalesLeadOffering,
     SalesLeadProduct,
+    SalesLeadRead,
 )
 from app.models.spine.contact import Contact
 from app.models.spine.organization import Organization
@@ -44,6 +45,7 @@ from app.schemas.sales import (
     LeadLinkItem,
     LeadParkIn,
     LeadPoolVisibilityIn,
+    LeadReadOut,
     PartnerLeadSubmitIn,
     PendingLeadDecisionIn,
     PoolLeadOut,
@@ -347,6 +349,55 @@ async def _batch_lead_activities(
     return out
 
 
+async def _batch_lead_reads(
+    db: AsyncSession, lead_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[LeadReadOut]]:
+    out: dict[uuid.UUID, list[LeadReadOut]] = {lid: [] for lid in lead_ids}
+    if not lead_ids:
+        return out
+    rows = (
+        await db.execute(
+            select(SalesLeadRead, User.full_name)
+            .join(User, User.id == SalesLeadRead.user_id)
+            .where(SalesLeadRead.lead_id.in_(lead_ids))
+            .order_by(SalesLeadRead.last_read_at.desc())
+        )
+    ).all()
+    for r, full_name in rows:
+        out.setdefault(r.lead_id, []).append(
+            LeadReadOut(
+                user_id=r.user_id,
+                full_name=full_name or "User",
+                first_read_at=r.first_read_at,
+                last_read_at=r.last_read_at,
+            )
+        )
+    return out
+
+
+async def mark_lead_read(
+    db: AsyncSession, user: User, lead_id: uuid.UUID
+) -> list[LeadReadOut]:
+    lead = await db.get(SalesLead, lead_id)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    now = datetime.now(timezone.utc)
+    existing = await db.get(SalesLeadRead, (lead_id, user.id))
+    if existing:
+        existing.last_read_at = now
+    else:
+        db.add(
+            SalesLeadRead(
+                lead_id=lead_id,
+                user_id=user.id,
+                first_read_at=now,
+                last_read_at=now,
+            )
+        )
+    await db.commit()
+    return (await _batch_lead_reads(db, [lead_id])).get(lead_id, [])
+
+
 async def hydrate_admin_leads(
     db: AsyncSession, leads: list[SalesLead], *, include_duplicates: bool = False
 ) -> list[AdminLeadOut]:
@@ -358,6 +409,7 @@ async def hydrate_admin_leads(
     prod_map = await _batch_lead_products(db, lead_ids)
     q_map = await _batch_lead_pool_questions(db, lead_ids)
     act_map = await _batch_lead_activities(db, lead_ids)
+    reads_map = await _batch_lead_reads(db, lead_ids)
 
     sub_ids = list(
         {
@@ -476,6 +528,7 @@ async def hydrate_admin_leads(
                 attachments=att_out,
                 questions=q_map.get(l.id, []),
                 activities=act_map.get(l.id, []),
+                reads=reads_map.get(l.id, []),
                 pending_request_count=requested_count_map.get(l.id, 0),
                 assigned_partner_user_id=assigned_puid,
                 assigned_partner_name=user_names.get(assigned_puid) if assigned_puid else None,

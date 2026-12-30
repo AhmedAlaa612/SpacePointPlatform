@@ -516,6 +516,13 @@ class TeamLeadCreateIn(BaseModel):
     source: str = "Team"
 
 
+class LeadReadOut(BaseModel):
+    user_id: uuid.UUID
+    full_name: str
+    first_read_at: datetime
+    last_read_at: datetime
+
+
 class LeadAttachmentOut(BaseModel):
     id: str
     filename: str
@@ -619,6 +626,7 @@ class AdminLeadOut(BaseModel):
     attachments: list[LeadAttachmentOut] = Field(default_factory=list)
     questions: list[PoolQuestionOut] = Field(default_factory=list)
     activities: list[ActivityOut] = Field(default_factory=list)
+    reads: list[LeadReadOut] = Field(default_factory=list)
     pending_request_count: int = 0
     assigned_partner_user_id: uuid.UUID | None = None
     assigned_partner_name: str | None = None
@@ -774,6 +782,7 @@ class AssignmentDetailOut(AssignmentRowOut):
     attachments: list[LeadAttachmentOut] = Field(default_factory=list)
     questions: list[PoolQuestionOut] = Field(default_factory=list)
     activities: list[ActivityOut]
+    reads: list[LeadReadOut] = Field(default_factory=list)
     requests: list[AssignmentRequestOut]
 
 

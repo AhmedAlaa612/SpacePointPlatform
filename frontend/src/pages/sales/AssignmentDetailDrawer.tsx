@@ -2,9 +2,15 @@
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ChevronDown,
+  ChevronUp,
+  Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   MessageSquare,
   Paperclip,
+  Pencil,
   Plus,
   Trash2,
   Upload,
@@ -26,6 +32,7 @@ import {
   handoffReferralApi,
   listSalesReceiptsApi,
   logLeadActivityApi,
+  markAdminLeadReadApi,
   parkLeadApi,
   postAdminAssignmentUpdateApi,
   postPartnerUpdateApi,
@@ -38,6 +45,7 @@ import {
   uploadLeadAttachmentApi,
   type AdminLead,
   type LeadAttachment,
+  type LeadReadItem,
   type LeadTypeKey,
   type PipelineStage,
   type PoolQuestion,
@@ -48,6 +56,13 @@ import {
   type SalesTimeLimitsConfig,
   type ShopProductOffering,
 } from "@/api/sales";
+import {
+  formatTicketDateTime,
+  isImageMime,
+  isPdfMime,
+  isPreviewableMime,
+  isVideoMime,
+} from "@/components/dev/ticketUtils";
 import { CountrySelect } from "@/components/ui/CountrySelect";
 import { SubNavTabs } from "@/components/ui/SubNavTabs";
 import { EmptyState, Spinner } from "@/components/ui/primitives";
@@ -56,6 +71,7 @@ import { getErrorMessage } from "@/lib/utils";
 import {
   formatAed,
   formatShortDate,
+  LeadLabelChips,
   LeadLabelsPicker,
   LeadOfferingsPicker,
   SalesBadge,
@@ -67,10 +83,142 @@ type DrawerTab =
   | "details"
   | "pool"
   | "account"
-  | "attachments"
   | "extend"
   | "info"
   | "qa";
+
+function contactInitials(name?: string | null): string {
+  const parts = (name || "?").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function inferMime(att: LeadAttachment): string {
+  if (att.content_type && att.content_type.trim()) return att.content_type;
+  const low = (att.filename || "").toLowerCase();
+  if (low.endsWith(".pdf")) return "application/pdf";
+  if (/\.(png|jpe?g|gif|webp|svg|bmp)$/.test(low)) return "image/png";
+  if (/\.(mp4|webm|mov|m4v|ogv)$/.test(low)) return "video/mp4";
+  return "";
+}
+
+function LeadAttachmentRow({
+  att,
+  canDelete,
+  deletePending,
+  onDelete,
+}: {
+  att: LeadAttachment;
+  canDelete: boolean;
+  deletePending: boolean;
+  onDelete: () => void;
+}) {
+  const mime = inferMime(att);
+  const canPreview = Boolean(att.url && isPreviewableMime(mime));
+  const [showPreview, setShowPreview] = useState(false);
+
+  return (
+    <div className="flex flex-col gap-2 rounded-[10px] border border-border bg-background p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {att.label && <SalesBadge tone="purple">{att.label}</SalesBadge>}
+            <span className="break-words text-xs font-semibold text-foreground">
+              {att.filename}
+            </span>
+          </div>
+          {(att.uploaded_by || att.uploaded_at) && (
+            <span className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground tabular-nums">
+              {att.uploaded_by && <span>{att.uploaded_by}</span>}
+              {att.uploaded_at && <span>{formatTicketDateTime(att.uploaded_at)}</span>}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {canPreview && (
+            <button
+              type="button"
+              onClick={() => setShowPreview((v) => !v)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-border px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary cursor-pointer"
+            >
+              {showPreview ? <EyeOff size={13} /> : <Eye size={13} />}
+              {showPreview ? "Hide" : "Preview"}
+            </button>
+          )}
+          {att.url && (
+            <>
+              <a
+                href={att.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-border px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary"
+              >
+                <ExternalLink size={13} />
+                Open
+              </a>
+              <a
+                href={att.url}
+                download={att.filename}
+                aria-label={`Download ${att.filename}`}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-border px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary"
+              >
+                <Download size={13} />
+              </a>
+            </>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              disabled={deletePending}
+              onClick={onDelete}
+              aria-label={`Remove ${att.filename}`}
+              className="inline-flex h-8 items-center justify-center rounded-[10px] border border-rose-500/60 px-2 text-xs font-medium text-rose-600 hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-400 cursor-pointer"
+            >
+              <Trash2 size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {canPreview && showPreview && att.url && (
+        <div className="pt-1">
+          {isVideoMime(mime) ? (
+            <video
+              src={att.url}
+              controls
+              preload="metadata"
+              className="max-h-[420px] w-full rounded-[10px] border border-border bg-black"
+            >
+              {att.filename}
+            </video>
+          ) : isImageMime(mime) ? (
+            <img
+              src={att.url}
+              alt={att.filename}
+              className="max-h-[420px] w-auto max-w-full rounded-[10px] border border-border object-contain"
+            />
+          ) : isPdfMime(mime) ? (
+            <object
+              data={att.url}
+              type="application/pdf"
+              className="h-[420px] w-full rounded-[10px] border border-border"
+            >
+              <a
+                href={att.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-border px-3 text-xs font-medium text-foreground hover:border-primary"
+              >
+                <ExternalLink size={13} /> Open {att.filename}
+              </a>
+            </object>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const DEFAULT_SEGMENTS = [
   "School / School Group",
@@ -117,6 +265,10 @@ export function AssignmentDetailDrawer({
   );
   const [updateText, setUpdateText] = useState("");
   const [activityInternal, setActivityInternal] = useState(true);
+  const [isEditingInfo, setIsEditingInfo] = useState(false);
+  const [showUploadBar, setShowUploadBar] = useState(false);
+  const [showReads, setShowReads] = useState(false);
+  const [localReads, setLocalReads] = useState<LeadReadItem[] | null>(null);
   const [showParkModal, setShowParkModal] = useState(false);
   const [parkUntil, setParkUntil] = useState("");
   const [parkReason, setParkReason] = useState("");
@@ -217,6 +369,9 @@ export function AssignmentDetailDrawer({
   useEffect(() => {
     const source = detail ?? lead;
     if (!source) return;
+    setIsEditingInfo(false);
+    setShowUploadBar(false);
+    setLocalReads(null);
     const sourceLinks =
       source.links && source.links.length > 0
         ? source.links.map((lnk) => ({ label: lnk.label || "", url: lnk.url || "" }))
@@ -269,10 +424,27 @@ export function AssignmentDetailDrawer({
     });
   }, [detail?.id, lead?.id]);
 
+  // Mark lead as viewed when admin opens the drawer
+  useEffect(() => {
+    if (isPartner || !activeLeadId) return;
+    let active = true;
+    markAdminLeadReadApi(activeLeadId)
+      .then((rows) => {
+        if (active) setLocalReads(rows);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, [isPartner, activeLeadId]);
+
   // Keep local attachments/questions synced when refreshed via lead prop or detail query
   const attachments: LeadAttachment[] = detail?.attachments ?? lead?.attachments ?? [];
   const questions: PoolQuestion[] = detail?.questions ?? lead?.questions ?? [];
   const activities: SalesActivity[] = detail?.activities ?? lead?.activities ?? [];
+  const reads: LeadReadItem[] = localReads ?? detail?.reads ?? lead?.reads ?? [];
 
   const invalidateAll = async () => {
     await qc.invalidateQueries({ queryKey: ["sales"] });
@@ -329,6 +501,7 @@ export function AssignmentDetailDrawer({
       });
     },
     onSuccess: async () => {
+      setIsEditingInfo(false);
       await invalidateAll();
       toast.success("Lead updated");
     },
@@ -340,6 +513,7 @@ export function AssignmentDetailDrawer({
       uploadLeadAttachmentApi(activeLeadId!, file, label),
     onSuccess: async () => {
       setAttLabel("");
+      setShowUploadBar(false);
       if (attInputRef.current) attInputRef.current.value = "";
       await invalidateAll();
       toast.success("Attachment uploaded");
@@ -602,7 +776,6 @@ export function AssignmentDetailDrawer({
     { key: "details" as DrawerTab, label: "Lead Info" },
     ...(!isPartner ? [{ key: "pool" as DrawerTab, label: "BD Pool" }] : []),
     ...(!isPartner ? [{ key: "account" as DrawerTab, label: "Account" }] : []),
-    { key: "attachments" as DrawerTab, label: `Attachments (${attachments.length})` },
     ...(detail
       ? [
           {
@@ -1057,454 +1230,695 @@ export function AssignmentDetailDrawer({
                 </div>
               )}
 
-              {tab === "details" &&
-                (isPartner ? (
-                  <div className="rounded-[10px] border border-border bg-card p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                    <div>
-                      <span className="text-xs text-muted-foreground block">
-                        Institution
-                      </span>
-                      <strong>{displayName}</strong>
-                    </div>
-                    <div>
-                      <span className="text-xs text-muted-foreground block">
-                        Segment
-                      </span>
-                      <strong>{detail?.org_type || "—"}</strong>
-                    </div>
-                    <div>
-                      <span className="text-xs text-muted-foreground block">
-                        Country
-                      </span>
-                      <strong>{detail?.country || "—"}</strong>
-                    </div>
-                    <div>
-                      <span className="text-xs text-muted-foreground block">
-                        Estimated Value
-                      </span>
-                      <strong className="tabular-nums">
-                        {formatAed(detail?.estimated_value_aed ?? 0)}
-                      </strong>
-                    </div>
-                    {detail?.lead_types && detail.lead_types.length > 0 && (
-                      <div className="sm:col-span-2">
-                        <span className="text-xs text-muted-foreground block">
-                          Lead Type
+              {tab === "details" && (() => {
+                const viewSource = detail ?? lead;
+                const viewLeadTypes = (viewSource?.lead_types ?? []) as LeadTypeKey[];
+                const viewOfferingTitles = (viewSource?.offering_ids ?? [])
+                  .map((oid) => salesOfferings.find((o) => o.id === oid)?.title)
+                  .filter((t): t is string => Boolean(t));
+                const viewProductTitles = (viewSource?.product_ids ?? [])
+                  .map((pid) => salesProducts.find((p) => p.id === pid)?.title)
+                  .filter((t): t is string => Boolean(t));
+                const viewLinks =
+                  viewSource?.links && viewSource.links.length > 0
+                    ? viewSource.links
+                    : viewSource?.website_url
+                      ? [{ label: "Website", url: viewSource.website_url }]
+                      : [];
+                const viewContacts =
+                  viewSource?.contacts && viewSource.contacts.length > 0
+                    ? viewSource.contacts
+                    : viewSource?.contact_name ||
+                        viewSource?.contact_email ||
+                        viewSource?.contact_phone
+                      ? [
+                          {
+                            name: viewSource.contact_name || null,
+                            role: null,
+                            email: viewSource.contact_email || null,
+                            phone: viewSource.contact_phone || null,
+                          },
+                        ]
+                      : [];
+                const viewLabels = viewSource?.labels ?? [];
+
+                if (!isPartner && isEditingInfo) {
+                  return (
+                    <div className="flex flex-col gap-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                          Editing Lead Info
                         </span>
-                        <strong className="capitalize">
-                          {detail.lead_types.join(", ")}
-                        </strong>
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingInfo(false)}
+                          className="h-8 px-3 rounded-[10px] border border-border bg-card hover:border-primary text-xs font-semibold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
                       </div>
-                    )}
-                    {((detail?.links && detail.links.length > 0) || detail?.website_url) && (
-                      <div className="sm:col-span-2 flex flex-col gap-1">
-                        <span className="text-xs text-muted-foreground block">
-                          Links
-                        </span>
-                        <div className="flex flex-wrap gap-x-4 gap-y-1">
-                          {(detail?.links && detail.links.length > 0
-                            ? detail.links
-                            : [{ label: "Website", url: detail!.website_url! }]
-                          ).map((lnk, idx) => (
-                            <a
-                              key={`${lnk.url}-${idx}`}
-                              href={lnk.url.startsWith("http") ? lnk.url : `https://${lnk.url}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-primary hover:underline font-semibold inline-flex items-center gap-1"
+                      <form
+                        onSubmit={(e: FormEvent) => {
+                          e.preventDefault();
+                          if (!activeLeadId) return;
+                          saveEditMut.mutate();
+                        }}
+                        className="flex flex-col gap-4"
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="flex flex-col gap-1 text-xs font-semibold sm:col-span-2">
+                            <span>Organization Name</span>
+                            <input
+                              required
+                              value={editForm.org_name}
+                              onChange={(e) =>
+                                setEditForm({ ...editForm, org_name: e.target.value })
+                              }
+                              className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm font-normal"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1 text-xs font-semibold">
+                            <span>Segment</span>
+                            <select
+                              value={editForm.org_type}
+                              onChange={(e) =>
+                                setEditForm({ ...editForm, org_type: e.target.value })
+                              }
+                              className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm font-normal"
                             >
-                              <ExternalLink size={12} />
-                              <span>{lnk.label || lnk.url}</span>
-                            </a>
-                          ))}
+                              {segments.map((seg) => (
+                                <option key={seg} value={seg}>
+                                  {seg}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="flex flex-col gap-1 text-xs font-semibold">
+                            <span>Country</span>
+                            <CountrySelect
+                              value={editForm.country}
+                              onChange={(val) =>
+                                setEditForm({ ...editForm, country: val })
+                              }
+                              className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm font-normal"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1 text-xs font-semibold sm:col-span-2">
+                            <span>Estimated Value (AED)</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={editForm.estimated_value_aed}
+                              onChange={(e) =>
+                                setEditForm({
+                                  ...editForm,
+                                  estimated_value_aed: Number(e.target.value) || 0,
+                                })
+                              }
+                              className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm font-normal tabular-nums"
+                            />
+                          </label>
                         </div>
+
+                        <div className="flex flex-col gap-2 pt-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                              Contacts
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditForm((f) => ({
+                                  ...f,
+                                  contacts: [
+                                    ...f.contacts,
+                                    { name: "", role: "", email: "", phone: "" },
+                                  ],
+                                }))
+                              }
+                              className="h-7 px-2.5 inline-flex items-center gap-1 rounded-[10px] border border-border bg-card hover:border-primary text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Plus size={12} />
+                              Add contact
+                            </button>
+                          </div>
+                          <div className="flex flex-col gap-2">
+                            {editForm.contacts.map((c, idx) => (
+                              <div
+                                key={idx}
+                                className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2 items-center"
+                              >
+                                <input
+                                  value={c.name}
+                                  onChange={(e) =>
+                                    setEditForm((f) => ({
+                                      ...f,
+                                      contacts: f.contacts.map((row, i) =>
+                                        i === idx ? { ...row, name: e.target.value } : row,
+                                      ),
+                                    }))
+                                  }
+                                  placeholder="Name"
+                                  className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
+                                />
+                                <input
+                                  value={c.role}
+                                  onChange={(e) =>
+                                    setEditForm((f) => ({
+                                      ...f,
+                                      contacts: f.contacts.map((row, i) =>
+                                        i === idx ? { ...row, role: e.target.value } : row,
+                                      ),
+                                    }))
+                                  }
+                                  placeholder="Role / Title"
+                                  className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
+                                />
+                                <input
+                                  type="email"
+                                  value={c.email}
+                                  onChange={(e) =>
+                                    setEditForm((f) => ({
+                                      ...f,
+                                      contacts: f.contacts.map((row, i) =>
+                                        i === idx ? { ...row, email: e.target.value } : row,
+                                      ),
+                                    }))
+                                  }
+                                  placeholder="Email"
+                                  className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
+                                />
+                                <input
+                                  value={c.phone}
+                                  onChange={(e) =>
+                                    setEditForm((f) => ({
+                                      ...f,
+                                      contacts: f.contacts.map((row, i) =>
+                                        i === idx ? { ...row, phone: e.target.value } : row,
+                                      ),
+                                    }))
+                                  }
+                                  placeholder="Phone"
+                                  className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs tabular-nums"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditForm((f) => ({
+                                      ...f,
+                                      contacts:
+                                        f.contacts.length <= 1
+                                          ? [{ name: "", role: "", email: "", phone: "" }]
+                                          : f.contacts.filter((_, i) => i !== idx),
+                                    }))
+                                  }
+                                  title="Remove contact"
+                                  className="h-9 w-9 inline-flex items-center justify-center rounded-[10px] border border-border bg-card text-muted-foreground hover:text-rose-600 hover:border-rose-500/50 cursor-pointer shrink-0"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col gap-2 pt-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                              Links
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditForm((f) => ({
+                                  ...f,
+                                  links: [...f.links, { label: "", url: "" }],
+                                }))
+                              }
+                              className="h-7 px-2.5 inline-flex items-center gap-1 rounded-[10px] border border-border bg-card hover:border-primary text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Plus size={12} />
+                              Add link
+                            </button>
+                          </div>
+                          <div className="flex flex-col gap-2">
+                            {editForm.links.map((lnk, idx) => (
+                              <div
+                                key={idx}
+                                className="grid grid-cols-1 sm:grid-cols-[150px_1fr_auto] gap-2 items-center"
+                              >
+                                <input
+                                  value={lnk.label}
+                                  onChange={(e) =>
+                                    setEditForm((f) => ({
+                                      ...f,
+                                      links: f.links.map((row, i) =>
+                                        i === idx ? { ...row, label: e.target.value } : row,
+                                      ),
+                                    }))
+                                  }
+                                  placeholder="Label"
+                                  className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
+                                />
+                                <input
+                                  value={lnk.url}
+                                  onChange={(e) =>
+                                    setEditForm((f) => ({
+                                      ...f,
+                                      links: f.links.map((row, i) =>
+                                        i === idx ? { ...row, url: e.target.value } : row,
+                                      ),
+                                    }))
+                                  }
+                                  placeholder="https://..."
+                                  className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditForm((f) => ({
+                                      ...f,
+                                      links:
+                                        f.links.length <= 1
+                                          ? [{ label: "Website", url: "" }]
+                                          : f.links.filter((_, i) => i !== idx),
+                                    }))
+                                  }
+                                  title="Remove link"
+                                  className="h-9 w-9 inline-flex items-center justify-center rounded-[10px] border border-border bg-card text-muted-foreground hover:text-rose-600 hover:border-rose-500/50 cursor-pointer shrink-0"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <label className="flex flex-col gap-1 text-xs font-semibold">
+                          <span>Description</span>
+                          <textarea
+                            rows={3}
+                            value={editForm.business_case}
+                            onChange={(e) =>
+                              setEditForm({
+                                ...editForm,
+                                business_case: e.target.value,
+                              })
+                            }
+                            placeholder="Lead description, notes, or opportunity context..."
+                            className="p-3 rounded-[10px] border border-border bg-card text-sm font-normal"
+                          />
+                        </label>
+
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-xs font-semibold">Labels</span>
+                          <LeadLabelsPicker
+                            value={editForm.labels}
+                            presets={labelPresets}
+                            onChange={(labels) => setEditForm((f) => ({ ...f, labels }))}
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="flex flex-col gap-1 text-xs font-semibold">
+                            <span>Next Action Date</span>
+                            <input
+                              type="date"
+                              value={editForm.next_action_at}
+                              onChange={(e) =>
+                                setEditForm({ ...editForm, next_action_at: e.target.value })
+                              }
+                              className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs font-normal tabular-nums"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1 text-xs font-semibold">
+                            <span>Next Action Note</span>
+                            <input
+                              value={editForm.next_action_note}
+                              onChange={(e) =>
+                                setEditForm({ ...editForm, next_action_note: e.target.value })
+                              }
+                              placeholder="Follow-up action..."
+                              className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs font-normal"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-xs font-semibold">Lead Type</span>
+                          <LeadOfferingsPicker
+                            offerings={salesOfferings}
+                            products={salesProducts}
+                            selectedLeadTypes={editForm.lead_types}
+                            selectedOfferingIds={editForm.offering_ids}
+                            selectedProductIds={editForm.product_ids}
+                            onChangeLeadTypes={(types) =>
+                              setEditForm((f) => ({ ...f, lead_types: types }))
+                            }
+                            onChangeOfferings={(ids) =>
+                              setEditForm((f) => ({ ...f, offering_ids: ids }))
+                            }
+                            onChangeProducts={(ids) =>
+                              setEditForm((f) => ({ ...f, product_ids: ids }))
+                            }
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingInfo(false)}
+                            className="h-9 px-4 rounded-[10px] border border-border bg-card text-xs font-semibold cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={saveEditMut.isPending}
+                            className="h-9 px-4 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {saveEditMut.isPending ? "Saving..." : "Save Changes"}
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="flex flex-col gap-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Lead Information
+                      </span>
+                      {!isPartner && (
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingInfo(true)}
+                          className="h-8 px-3 rounded-[10px] border border-[#D7D2CB] bg-transparent hover:border-primary text-xs font-semibold text-foreground inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Pencil size={12} />
+                          Edit
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Card 1: About & Scope */}
+                    <div className="rounded-[10px] border border-border bg-card p-4 flex flex-col gap-3">
+                      <div className="flex items-center justify-between flex-wrap gap-2 pb-2.5 border-b border-border">
+                        <h3 className="font-display text-sm font-bold text-foreground">
+                          About &amp; Scope
+                        </h3>
+                        {viewLeadTypes.length > 0 && (
+                          <span className="text-xs font-semibold text-muted-foreground capitalize">
+                            {viewLeadTypes.join(" · ")}
+                          </span>
+                        )}
                       </div>
-                    )}
-                    {detail?.contacts && detail.contacts.length > 0 ? (
-                      <div className="sm:col-span-2 flex flex-col gap-2">
-                        <span className="text-xs text-muted-foreground block">
-                          Contacts
-                        </span>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          {detail.contacts.map((c, idx) => (
+
+                      {viewSource?.business_case ? (
+                        <p className="text-sm text-foreground whitespace-pre-wrap leading-relaxed">
+                          {viewSource.business_case}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">No description added yet.</p>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t border-border text-xs">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-[11px] text-muted-foreground">Programs</span>
+                          <span className="font-semibold text-foreground">
+                            {viewOfferingTitles.length > 0 ? viewOfferingTitles.join(", ") : "—"}
+                          </span>
+                        </div>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-[11px] text-muted-foreground">Products</span>
+                          <span className="font-semibold text-foreground">
+                            {viewProductTitles.length > 0 ? viewProductTitles.join(", ") : "—"}
+                          </span>
+                        </div>
+                        {!isPartner && (
+                          <div className="flex flex-col gap-0.5">
+                            <span className="text-[11px] text-muted-foreground">Next Follow-up</span>
+                            <span className="font-semibold text-foreground tabular-nums">
+                              {viewSource?.next_action_at
+                                ? `${formatShortDate(viewSource.next_action_at)}${
+                                    viewSource.next_action_note
+                                      ? ` — ${viewSource.next_action_note}`
+                                      : ""
+                                  }`
+                                : "—"}
+                            </span>
+                          </div>
+                        )}
+                        {isPartner && (
+                          <div className="flex flex-col gap-0.5">
+                            <span className="text-[11px] text-muted-foreground">Estimated Value</span>
+                            <span className="font-semibold text-foreground tabular-nums">
+                              {formatAed(detail?.estimated_value_aed ?? 0)}
+                            </span>
+                          </div>
+                        )}
+                        {viewSource?.loss_reason && (
+                          <div className="flex flex-col gap-0.5">
+                            <span className="text-[11px] text-muted-foreground">Loss Reason</span>
+                            <div>
+                              <SalesBadge tone="rose">{viewSource.loss_reason}</SalesBadge>
+                            </div>
+                          </div>
+                        )}
+                        {!isPartner && viewLabels.length > 0 && (
+                          <div className="sm:col-span-2 flex flex-col gap-1">
+                            <span className="text-[11px] text-muted-foreground">Labels</span>
+                            <LeadLabelChips labels={viewLabels} />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Card 2: Contacts */}
+                    <div className="rounded-[10px] border border-border bg-card p-4 flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-border">
+                        <h3 className="font-display text-sm font-bold text-foreground">
+                          Contacts ({viewContacts.length})
+                        </h3>
+                        {!isPartner && (
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingInfo(true)}
+                            className="h-7 px-2.5 rounded-[10px] border border-border bg-background hover:border-primary text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Plus size={12} />
+                            Add
+                          </button>
+                        )}
+                      </div>
+                      {viewContacts.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">No contacts added yet.</p>
+                      ) : (
+                        <div className="flex flex-col divide-y divide-border">
+                          {viewContacts.map((c, idx) => (
                             <div
                               key={idx}
-                              className="rounded-[10px] border border-border bg-background p-3 flex flex-col gap-0.5 text-xs"
+                              className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0"
                             >
-                              <strong className="text-sm text-foreground">
-                                {c.name || "—"}
-                              </strong>
-                              {c.role && <span className="text-muted-foreground">{c.role}</span>}
-                              {c.email && <span className="text-foreground">{c.email}</span>}
-                              {c.phone && (
-                                <span className="text-muted-foreground tabular-nums">{c.phone}</span>
-                              )}
+                              <div className="w-8 h-8 rounded-[10px] border border-border bg-secondary text-primary font-display text-xs font-bold flex items-center justify-center shrink-0">
+                                {contactInitials(c.name || c.email)}
+                              </div>
+                              <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                                <div className="flex flex-wrap items-baseline gap-x-2">
+                                  <strong className="text-sm text-foreground">
+                                    {c.name || "Unnamed contact"}
+                                  </strong>
+                                  {c.role && (
+                                    <span className="text-xs text-muted-foreground">{c.role}</span>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs">
+                                  {c.email && (
+                                    <a
+                                      href={`mailto:${c.email}`}
+                                      className="text-primary hover:underline break-all"
+                                    >
+                                      {c.email}
+                                    </a>
+                                  )}
+                                  {c.phone && (
+                                    <a
+                                      href={`tel:${c.phone}`}
+                                      className="text-muted-foreground hover:text-foreground tabular-nums"
+                                    >
+                                      {c.phone}
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
                             </div>
                           ))}
                         </div>
-                      </div>
-                    ) : (
-                      <>
-                        <div>
-                          <span className="text-xs text-muted-foreground block">
-                            Contact
-                          </span>
-                          <strong>{detail?.contact_name || "—"}</strong>
-                        </div>
-                        <div>
-                          <span className="text-xs text-muted-foreground block">
-                            Email
-                          </span>
-                          <strong>{detail?.contact_email || "—"}</strong>
-                        </div>
-                        <div>
-                          <span className="text-xs text-muted-foreground block">
-                            Phone
-                          </span>
-                          <strong className="tabular-nums">
-                            {detail?.contact_phone || "—"}
-                          </strong>
-                        </div>
-                      </>
-                    )}
-                    {detail?.loss_reason && (
-                      <div>
-                        <span className="text-xs text-muted-foreground block">
-                          Loss Reason
-                        </span>
-                        <SalesBadge tone="rose">{detail.loss_reason}</SalesBadge>
-                      </div>
-                    )}
-                    <div className="sm:col-span-2">
-                      <span className="text-xs text-muted-foreground block">
-                        Description
-                      </span>
-                      <p className="mt-1 whitespace-pre-wrap">
-                        {detail?.business_case || "—"}
-                      </p>
+                      )}
                     </div>
-                  </div>
-                ) : (
-                  <form
-                    onSubmit={(e: FormEvent) => {
-                      e.preventDefault();
-                      if (!activeLeadId) return;
-                      saveEditMut.mutate();
-                    }}
-                    className="flex flex-col gap-4"
-                  >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label className="flex flex-col gap-1 text-xs font-semibold sm:col-span-2">
-                        <span>Organization Name</span>
-                        <input
-                          required
-                          value={editForm.org_name}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, org_name: e.target.value })
-                          }
-                          className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm font-normal"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1 text-xs font-semibold">
-                        <span>Segment</span>
-                        <select
-                          value={editForm.org_type}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, org_type: e.target.value })
-                          }
-                          className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm font-normal"
-                        >
-                          {segments.map((seg) => (
-                            <option key={seg} value={seg}>
-                              {seg}
-                            </option>
+
+                    {/* Card 3: Links */}
+                    <div className="rounded-[10px] border border-border bg-card p-4 flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-border">
+                        <h3 className="font-display text-sm font-bold text-foreground">
+                          Links ({viewLinks.length})
+                        </h3>
+                        {!isPartner && (
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingInfo(true)}
+                            className="h-7 px-2.5 rounded-[10px] border border-border bg-background hover:border-primary text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Plus size={12} />
+                            Add
+                          </button>
+                        )}
+                      </div>
+                      {viewLinks.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">No links added yet.</p>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          {viewLinks.map((lnk, idx) => {
+                            const href = lnk.url.startsWith("http")
+                              ? lnk.url
+                              : `https://${lnk.url}`;
+                            return (
+                              <a
+                                key={`${lnk.url}-${idx}`}
+                                href={href}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="flex items-center justify-between gap-3 rounded-[10px] border border-border bg-background px-3 py-2.5 hover:border-primary transition-colors"
+                              >
+                                <div className="min-w-0 flex flex-col">
+                                  <span className="text-xs font-semibold text-foreground">
+                                    {lnk.label || "Link"}
+                                  </span>
+                                  <span className="text-xs text-muted-foreground truncate">
+                                    {lnk.url}
+                                  </span>
+                                </div>
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary shrink-0">
+                                  Open
+                                  <ExternalLink size={12} />
+                                </span>
+                              </a>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Card 4: Attachments (inline preview + direct open) */}
+                    <div className="rounded-[10px] border border-border bg-card p-4 flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-border">
+                        <h3 className="font-display text-sm font-bold text-foreground">
+                          Attachments ({attachments.length})
+                        </h3>
+                        {!isPartner && activeLeadId && (
+                          <button
+                            type="button"
+                            onClick={() => setShowUploadBar((v) => !v)}
+                            className="h-7 px-2.5 rounded-[10px] border border-border bg-background hover:border-primary text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Upload size={12} />
+                            {showUploadBar ? "Close" : "Upload"}
+                          </button>
+                        )}
+                      </div>
+
+                      {!isPartner && activeLeadId && showUploadBar && (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <input
+                            value={attLabel}
+                            onChange={(e) => setAttLabel(e.target.value)}
+                            placeholder="Label (e.g. Proposal)"
+                            className="h-9 flex-1 min-w-[160px] px-3 rounded-[10px] border border-border bg-background text-xs"
+                          />
+                          <label className="h-9 px-3 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0">
+                            <Upload size={13} />
+                            <span>
+                              {uploadAttMut.isPending ? "Uploading..." : "Choose File"}
+                            </span>
+                            <input
+                              ref={attInputRef}
+                              type="file"
+                              className="hidden"
+                              disabled={uploadAttMut.isPending}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) {
+                                  uploadAttMut.mutate({
+                                    file: f,
+                                    label: attLabel.trim() || undefined,
+                                  });
+                                }
+                              }}
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      {attachments.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">No attachments yet.</p>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          {attachments.map((att) => (
+                            <LeadAttachmentRow
+                              key={att.id}
+                              att={att}
+                              canDelete={!isPartner}
+                              deletePending={deleteAttMut.isPending}
+                              onDelete={() => deleteAttMut.mutate(att.id)}
+                            />
                           ))}
-                        </select>
-                      </label>
-                      <label className="flex flex-col gap-1 text-xs font-semibold">
-                        <span>Country</span>
-                        <CountrySelect
-                          value={editForm.country}
-                          onChange={(val) =>
-                            setEditForm({ ...editForm, country: val })
-                          }
-                          className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm font-normal"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1 text-xs font-semibold sm:col-span-2">
-                        <span>Estimated Value (AED)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={editForm.estimated_value_aed}
-                          onChange={(e) =>
-                            setEditForm({
-                              ...editForm,
-                              estimated_value_aed: Number(e.target.value) || 0,
-                            })
-                          }
-                          className="h-9 px-3 rounded-[10px] border border-border bg-card text-sm font-normal tabular-nums"
-                        />
-                      </label>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="flex flex-col gap-2 pt-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          Contacts
-                        </span>
+                    {/* Card 5: Viewed by (admin only, matching Dev panel) */}
+                    {!isPartner && (
+                      <div className="rounded-[10px] border border-border bg-card p-4 flex flex-col gap-2">
                         <button
                           type="button"
-                          onClick={() =>
-                            setEditForm((f) => ({
-                              ...f,
-                              contacts: [
-                                ...f.contacts,
-                                { name: "", role: "", email: "", phone: "" },
-                              ],
-                            }))
-                          }
-                          className="h-7 px-2.5 inline-flex items-center gap-1 rounded-[10px] border border-border bg-card hover:border-primary text-[11px] font-semibold cursor-pointer"
+                          onClick={() => setShowReads((v) => !v)}
+                          className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground cursor-pointer"
                         >
-                          <Plus size={12} />
-                          Add contact
+                          <span className="inline-flex items-center gap-1.5">
+                            <Eye size={13} /> Viewed by ({reads.length})
+                          </span>
+                          {showReads ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                         </button>
-                      </div>
-                      <div className="flex flex-col gap-2">
-                        {editForm.contacts.map((c, idx) => (
-                          <div
-                            key={idx}
-                            className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2 items-center"
-                          >
-                            <input
-                              value={c.name}
-                              onChange={(e) =>
-                                setEditForm((f) => ({
-                                  ...f,
-                                  contacts: f.contacts.map((row, i) =>
-                                    i === idx ? { ...row, name: e.target.value } : row,
-                                  ),
-                                }))
-                              }
-                              placeholder="Name"
-                              className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
-                            />
-                            <input
-                              value={c.role}
-                              onChange={(e) =>
-                                setEditForm((f) => ({
-                                  ...f,
-                                  contacts: f.contacts.map((row, i) =>
-                                    i === idx ? { ...row, role: e.target.value } : row,
-                                  ),
-                                }))
-                              }
-                              placeholder="Role / Title"
-                              className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
-                            />
-                            <input
-                              type="email"
-                              value={c.email}
-                              onChange={(e) =>
-                                setEditForm((f) => ({
-                                  ...f,
-                                  contacts: f.contacts.map((row, i) =>
-                                    i === idx ? { ...row, email: e.target.value } : row,
-                                  ),
-                                }))
-                              }
-                              placeholder="Email"
-                              className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
-                            />
-                            <input
-                              value={c.phone}
-                              onChange={(e) =>
-                                setEditForm((f) => ({
-                                  ...f,
-                                  contacts: f.contacts.map((row, i) =>
-                                    i === idx ? { ...row, phone: e.target.value } : row,
-                                  ),
-                                }))
-                              }
-                              placeholder="Phone"
-                              className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs tabular-nums"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditForm((f) => ({
-                                  ...f,
-                                  contacts:
-                                    f.contacts.length <= 1
-                                      ? [{ name: "", role: "", email: "", phone: "" }]
-                                      : f.contacts.filter((_, i) => i !== idx),
-                                }))
-                              }
-                              title="Remove contact"
-                              className="h-9 w-9 inline-flex items-center justify-center rounded-[10px] border border-border bg-card text-muted-foreground hover:text-rose-600 hover:border-rose-500/50 cursor-pointer shrink-0"
-                            >
-                              <Trash2 size={13} />
-                            </button>
+                        {showReads && (
+                          <div className="pt-2 border-t border-border text-xs">
+                            {reads.length === 0 ? (
+                              <p className="text-muted-foreground">No views recorded yet.</p>
+                            ) : (
+                              <ul className="flex flex-col gap-1.5">
+                                {reads.map((r) => (
+                                  <li
+                                    key={r.user_id}
+                                    className="flex items-center justify-between gap-2 text-foreground"
+                                  >
+                                    <span className="min-w-0 break-words font-medium">
+                                      {r.full_name}
+                                    </span>
+                                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                                      {formatTicketDateTime(r.last_read_at)}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
                           </div>
-                        ))}
+                        )}
                       </div>
-                    </div>
-
-                    <div className="flex flex-col gap-2 pt-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          Links
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditForm((f) => ({
-                              ...f,
-                              links: [...f.links, { label: "", url: "" }],
-                            }))
-                          }
-                          className="h-7 px-2.5 inline-flex items-center gap-1 rounded-[10px] border border-border bg-card hover:border-primary text-[11px] font-semibold cursor-pointer"
-                        >
-                          <Plus size={12} />
-                          Add link
-                        </button>
-                      </div>
-                      <div className="flex flex-col gap-2">
-                        {editForm.links.map((lnk, idx) => (
-                          <div
-                            key={idx}
-                            className="grid grid-cols-1 sm:grid-cols-[150px_1fr_auto] gap-2 items-center"
-                          >
-                            <input
-                              value={lnk.label}
-                              onChange={(e) =>
-                                setEditForm((f) => ({
-                                  ...f,
-                                  links: f.links.map((row, i) =>
-                                    i === idx ? { ...row, label: e.target.value } : row,
-                                  ),
-                                }))
-                              }
-                              placeholder="Label"
-                              className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
-                            />
-                            <input
-                              value={lnk.url}
-                              onChange={(e) =>
-                                setEditForm((f) => ({
-                                  ...f,
-                                  links: f.links.map((row, i) =>
-                                    i === idx ? { ...row, url: e.target.value } : row,
-                                  ),
-                                }))
-                              }
-                              placeholder="https://..."
-                              className="h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditForm((f) => ({
-                                  ...f,
-                                  links:
-                                    f.links.length <= 1
-                                      ? [{ label: "Website", url: "" }]
-                                      : f.links.filter((_, i) => i !== idx),
-                                }))
-                              }
-                              title="Remove link"
-                              className="h-9 w-9 inline-flex items-center justify-center rounded-[10px] border border-border bg-card text-muted-foreground hover:text-rose-600 hover:border-rose-500/50 cursor-pointer shrink-0"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <label className="flex flex-col gap-1 text-xs font-semibold">
-                      <span>Description</span>
-                      <textarea
-                        rows={3}
-                        value={editForm.business_case}
-                        onChange={(e) =>
-                          setEditForm({
-                            ...editForm,
-                            business_case: e.target.value,
-                          })
-                        }
-                        placeholder="Lead description, notes, or opportunity context..."
-                        className="p-3 rounded-[10px] border border-border bg-card text-sm font-normal"
-                      />
-                    </label>
-
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-xs font-semibold">Labels</span>
-                      <LeadLabelsPicker
-                        value={editForm.labels}
-                        presets={labelPresets}
-                        onChange={(labels) => setEditForm((f) => ({ ...f, labels }))}
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label className="flex flex-col gap-1 text-xs font-semibold">
-                        <span>Next Action Date</span>
-                        <input
-                          type="date"
-                          value={editForm.next_action_at}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, next_action_at: e.target.value })
-                          }
-                          className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs font-normal tabular-nums"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1 text-xs font-semibold">
-                        <span>Next Action Note</span>
-                        <input
-                          value={editForm.next_action_note}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, next_action_note: e.target.value })
-                          }
-                          placeholder="Follow-up action..."
-                          className="h-9 px-3 rounded-[10px] border border-border bg-card text-xs font-normal"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-xs font-semibold">
-                        Lead Type
-                      </span>
-                      <LeadOfferingsPicker
-                        offerings={salesOfferings}
-                        products={salesProducts}
-                        selectedLeadTypes={editForm.lead_types}
-                        selectedOfferingIds={editForm.offering_ids}
-                        selectedProductIds={editForm.product_ids}
-                        onChangeLeadTypes={(types) =>
-                          setEditForm((f) => ({ ...f, lead_types: types }))
-                        }
-                        onChangeOfferings={(ids) =>
-                          setEditForm((f) => ({ ...f, offering_ids: ids }))
-                        }
-                        onChangeProducts={(ids) =>
-                          setEditForm((f) => ({ ...f, product_ids: ids }))
-                        }
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-end gap-3 pt-1">
-                      <button
-                        type="submit"
-                        disabled={saveEditMut.isPending}
-                        className="h-9 px-4 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer disabled:opacity-50"
-                      >
-                        {saveEditMut.isPending ? "Saving..." : "Save Changes"}
-                      </button>
-                    </div>
-                  </form>
-                ))}
+                    )}
+                  </div>
+                );
+              })()}
 
               {tab === "pool" && !isPartner && (
                 <div className="flex flex-col gap-5">
@@ -1761,86 +2175,6 @@ export function AssignmentDetailDrawer({
                         )}
                       </div>
                     </>
-                  )}
-                </div>
-              )}
-
-              {tab === "attachments" && (
-                <div className="flex flex-col gap-3">
-                  {!isPartner && activeLeadId && (
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <input
-                        value={attLabel}
-                        onChange={(e) => setAttLabel(e.target.value)}
-                        placeholder="Label (e.g. Proposal)"
-                        className="h-9 flex-1 min-w-[160px] px-3 rounded-[10px] border border-border bg-card text-xs"
-                      />
-                      <label className="h-9 px-3 rounded-[10px] border border-border bg-card hover:border-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0">
-                        <Upload size={13} />
-                        <span>
-                          {uploadAttMut.isPending ? "Uploading..." : "Upload File"}
-                        </span>
-                        <input
-                          ref={attInputRef}
-                          type="file"
-                          className="hidden"
-                          disabled={uploadAttMut.isPending}
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) {
-                              uploadAttMut.mutate({
-                                file: f,
-                                label: attLabel.trim() || undefined,
-                              });
-                            }
-                          }}
-                        />
-                      </label>
-                    </div>
-                  )}
-
-                  {attachments.length === 0 ? (
-                    <EmptyState title="No attachments yet" />
-                  ) : (
-                    <div className="flex flex-col gap-2">
-                      {attachments.map((att) => (
-                        <div
-                          key={att.id}
-                          className="rounded-[10px] border border-border bg-card px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            {att.label && (
-                              <SalesBadge tone="purple">{att.label}</SalesBadge>
-                            )}
-                            {att.url ? (
-                              <a
-                                href={att.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="font-semibold text-primary hover:underline truncate"
-                              >
-                                {att.filename}
-                              </a>
-                            ) : (
-                              <span className="font-semibold truncate">
-                                {att.filename}
-                              </span>
-                            )}
-                          </div>
-                          {!isPartner && (
-                            <button
-                              type="button"
-                              aria-label="Delete attachment"
-                              disabled={deleteAttMut.isPending}
-                              onClick={() => deleteAttMut.mutate(att.id)}
-                              className="h-7 w-7 shrink-0 rounded-[10px] border border-border hover:border-rose-500/60 hover:text-rose-500 inline-flex items-center justify-center cursor-pointer"
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
                   )}
                 </div>
               )}

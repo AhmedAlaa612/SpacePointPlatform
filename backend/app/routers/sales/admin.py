@@ -43,6 +43,7 @@ from app.schemas.sales import (
     LeadCountsOut,
     LeadParkIn,
     LeadPoolVisibilityIn,
+    LeadReadOut,
     OfferingOut,
     OfferingSalesUpdate,
     OnboardingItemCreate,
@@ -128,6 +129,7 @@ from app.services.sales.leads import (
     delete_lead_attachment,
     get_admin_lead_counts,
     get_lead_account_history,
+    mark_lead_read,
     list_admin_leads_paged,
     list_pending_leads_admin,
     list_sales_admin_owners,
@@ -515,6 +517,15 @@ async def get_lead_account_history_route(
     _: User = Depends(require_sales_admin),
 ):
     return await get_lead_account_history(db, lead_id)
+
+
+@router.post("/leads/{lead_id}/read", response_model=list[LeadReadOut])
+async def mark_lead_read_route(
+    lead_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_sales_admin),
+):
+    return await mark_lead_read(db, current_user, lead_id)
 
 
 @router.post("/leads/{lead_id}/attachments", response_model=AdminLeadOut)

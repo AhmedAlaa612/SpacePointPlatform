@@ -327,6 +327,13 @@ export interface LeadLinkItem {
   url: string;
 }
 
+export interface LeadReadItem {
+  user_id: string;
+  full_name: string;
+  first_read_at: string;
+  last_read_at: string;
+}
+
 export interface LeadAttachment {
   id: string;
   filename: string;
@@ -381,6 +388,7 @@ export interface AdminLead {
   attachments?: LeadAttachment[];
   questions?: PoolQuestion[];
   activities: SalesActivity[];
+  reads?: LeadReadItem[];
   pending_request_count?: number;
   assigned_partner_user_id?: string | null;
   assigned_partner_name?: string | null;
@@ -484,6 +492,7 @@ export interface AssignmentDetail extends AssignmentRow {
   attachments?: LeadAttachment[];
   questions?: PoolQuestion[];
   activities: SalesActivity[];
+  reads?: LeadReadItem[];
   requests: AssignmentRequestItem[];
 }
 
@@ -1191,6 +1200,11 @@ export async function listCompetingRequestsApi(leadId: string) {
 
 export async function getLeadAccountHistoryApi(leadId: string) {
   const { data } = await api.get<AccountHistory>(`/sales/admin/leads/${leadId}/account-history`);
+  return data;
+}
+
+export async function markAdminLeadReadApi(leadId: string) {
+  const { data } = await api.post<LeadReadItem[]>(`/sales/admin/leads/${leadId}/read`);
   return data;
 }
 

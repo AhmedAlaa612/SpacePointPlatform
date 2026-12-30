@@ -15,7 +15,12 @@ from app.models.inventory.commercial_document import CommercialDocument
 from app.models.sales.assignment import SalesAssignment, SalesAssignmentRequest
 from app.models.sales.commission import SalesCommission
 from app.models.sales.config import SalesPipelineStage
-from app.models.sales.lead import SalesLead, SalesLeadActivity, SalesLeadOffering
+from app.models.sales.lead import (
+    SalesLead,
+    SalesLeadActivity,
+    SalesLeadOffering,
+    SalesLeadRead,
+)
 from app.models.sales.partner import SalesPartnerProfile
 from app.models.spine.organization import Organization
 from app.models.user import User
@@ -47,6 +52,7 @@ from app.services.sales.leads import (
     _batch_lead_offerings,
     _batch_lead_pool_questions,
     _batch_lead_products,
+    _batch_lead_reads,
     _resolve_lead_contacts,
     _resolve_lead_links,
     _resolve_lead_types,
@@ -765,6 +771,22 @@ async def get_assignment_detail(
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
 
+    if not is_admin:
+        now = datetime.now(timezone.utc)
+        existing_read = await db.get(SalesLeadRead, (lead.id, user.id))
+        if existing_read:
+            existing_read.last_read_at = now
+        else:
+            db.add(
+                SalesLeadRead(
+                    lead_id=lead.id,
+                    user_id=user.id,
+                    first_read_at=now,
+                    last_read_at=now,
+                )
+            )
+        await db.commit()
+
     base = (await _hydrate_assignment_rows(db, [asg], for_partner=not is_admin))[0]
     is_hidden = (
         (not is_admin)
@@ -809,6 +831,7 @@ async def get_assignment_detail(
     contacts_hidden = is_hidden or (not is_admin and bool(lead.hide_contact_details))
     prod_map = await _batch_lead_products(db, [lead.id])
     q_map = await _batch_lead_pool_questions(db, [lead.id]) if is_admin else {}
+    reads_map = await _batch_lead_reads(db, [lead.id]) if is_admin else {}
     att_out: list[LeadAttachmentOut] = []
     for raw in (lead.attachments or []):
         if not isinstance(raw, dict):
@@ -880,6 +903,7 @@ async def get_assignment_detail(
             )
             for act in act_rows
         ],
+        reads=reads_map.get(lead.id, []) if is_admin else [],
         requests=[
             AssignmentRequestOut(
                 id=r.id,

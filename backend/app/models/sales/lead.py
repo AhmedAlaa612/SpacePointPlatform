@@ -174,3 +174,31 @@ class SalesLeadActivity(Base):
         default=lambda: datetime.now(timezone.utc),
         index=True,
     )
+
+
+class SalesLeadRead(Base):
+    """Per-user read/view receipt tracking for SalesLead."""
+
+    __tablename__ = "sales_lead_reads"
+
+    lead_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("sales_leads.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    first_read_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    last_read_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
