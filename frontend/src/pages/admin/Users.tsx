@@ -529,14 +529,18 @@ export default function Users() {
       </div>
 
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-            <div data-tour="admin-users-toolbar" className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={organizationsOnly ? "Search by organization, contact, or email…" : "Search by name, email, or ID…"}
-                className="h-9 px-3 w-full sm:w-72 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors"
-              />
+        <div
+          data-tour="admin-users-toolbar"
+          className="flex flex-col md:flex-row md:items-center gap-2"
+        >
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={organizationsOnly ? "Search by organization, contact, or email…" : "Search by name, email, or ID…"}
+            className="h-9 px-3 w-full md:w-56 lg:w-72 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors shrink-0"
+          />
+          <div className="flex items-center justify-between gap-2 w-full md:flex-1 min-w-0">
+            <div className="shrink-0">
               <MultiFilterPopover
                 groups={filterGroups}
                 onClearAll={clearAllFilters}
@@ -548,20 +552,39 @@ export default function Users() {
                   type="button"
                   onClick={() => void handleExportExcel()}
                   disabled={exportingCsv || totalUsers === 0}
-                  className="flex items-center gap-1.5 h-9 px-3.5 border border-border bg-card text-foreground text-sm font-medium rounded-xl hover:bg-muted transition-colors shrink-0 disabled:opacity-50"
+                  className="flex items-center gap-1.5 h-9 px-3 sm:px-3.5 border border-border bg-card text-foreground text-xs sm:text-sm font-medium rounded-xl hover:bg-muted transition-colors shrink-0 disabled:opacity-50 whitespace-nowrap"
                 >
-                  <FileSpreadsheet size={14} /> {exportingCsv ? "Exporting…" : "Export Excel"}
+                  <FileSpreadsheet size={14} />
+                  <span>
+                    {exportingCsv ? (
+                      "Exporting…"
+                    ) : (
+                      <>
+                        <span className="hidden sm:inline">Export </span>Excel
+                      </>
+                    )}
+                  </span>
                 </button>
               )}
               <button
                 data-tour="admin-new-user-btn"
                 onClick={() => setCreateOpen(true)}
-                className="flex items-center gap-1.5 h-9 px-4 bg-primary text-primary-foreground text-sm font-medium rounded-xl hover:opacity-90 transition-colors shrink-0"
+                className="flex items-center gap-1.5 h-9 px-3.5 sm:px-4 bg-primary text-primary-foreground text-xs sm:text-sm font-medium rounded-xl hover:opacity-90 transition-colors shrink-0 whitespace-nowrap"
               >
-                <UserPlus size={14} /> {organizationsOnly ? "New organization" : "New user"}
+                <UserPlus size={14} />
+                <span>
+                  {organizationsOnly ? (
+                    <>
+                      New org<span className="hidden sm:inline">anization</span>
+                    </>
+                  ) : (
+                    "New user"
+                  )}
+                </span>
               </button>
             </div>
           </div>
+        </div>
 
         {activeChips.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
