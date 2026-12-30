@@ -241,7 +241,7 @@ async def test_users_tab_intern_affiliation_date_filter_and_csv_export(db, clien
     assert rows[0]["Affiliation"] == aff_a.name
     assert rows[0]["University ID"] == "U-101"
     assert rows[0]["Ref Number"] == "101/2026"
-    assert rows[0]["Letter Signed"] == "Yes"
+    assert rows[0]["Letter Status"] == "Signed"
 
     # Profile endpoint exposes intern_profile to admin and self, but NEVER to other non-admin users
     prof_resp = await client.get(f"/auth/users/{recent.id}", headers=_headers(admin))
@@ -356,3 +356,194 @@ async def test_onboard_application_populates_affiliation_and_applicant_universit
 
     ap = await db.get(ApplicantProfile, uid)
     assert ap is not None and ap.university == uni_name
+
+
+@pytest.mark.asyncio
+async def test_users_filter_options_and_intern_multi_filters(db, client):
+    from app.models.inventory.city import City
+
+    admin = await _make_user(db, roles=[UserRole.admin], full_name="Admin")
+    tag = uuid.uuid4().hex[:6]
+    city_dxb = City(name=f"DubaiTest-{tag}", country="AE", is_active=True)
+    city_auh = City(name=f"AbuDhabiTest-{tag}", country="AE", is_active=True)
+    db.add_all([city_dxb, city_auh])
+    await db.flush()
+
+    aff_1 = await resolve_or_create_affiliation(db, f"Uni One {tag}")
+    aff_2 = await resolve_or_create_affiliation(db, f"Uni Two {tag}")
+
+    u_signed = await _make_user(
+        db,
+        roles=[UserRole.intern],
+        full_name="Signed Dubai Intern",
+        affiliation_id=aff_1.id,
+    )
+    u_signed.country = "AE"
+    u_signed.status = "active"
+    u_signed.invitation_code_used = f"UNI-{tag}"
+
+    u_unsigned = await _make_user(
+        db,
+        roles=[UserRole.intern],
+        full_name="Unsigned AUH Intern",
+        affiliation_id=aff_2.id,
+    )
+    u_unsigned.country = "EG"
+    u_unsigned.status = "inactive"
+    u_unsigned.invitation_code_used = None
+
+    u_no_letter = await _make_user(
+        db,
+        roles=[UserRole.intern],
+        full_name="Historical Intern",
+        affiliation_id=aff_1.id,
+    )
+    u_no_letter.country = "AE"
+    u_no_letter.status = "active"
+    u_no_letter.invitation_code_used = None
+
+    db.add_all([
+        InternProfile(
+            user_id=u_signed.id,
+            work_city_id=city_dxb.id,
+            start_date=date(2026, 12, 1),
+            duration_weeks=8,
+            letter_date=date(2026, 11, 20),
+            letter_path="letters/signed.pdf",
+            letter_signed_at=datetime(2026, 11, 22, tzinfo=timezone.utc),
+        ),
+        InternProfile(
+            user_id=u_unsigned.id,
+            work_city_id=city_auh.id,
+            start_date=date(2027, 1, 15),
+            duration_weeks=12,
+            letter_date=date(2026, 12, 20),
+            letter_path="letters/unsigned.pdf",
+            letter_signed_at=None,
+        ),
+        InternProfile(
+            user_id=u_no_letter.id,
+            work_city_id=city_dxb.id,
+            start_date=date(2025, 6, 1),
+            duration_weeks=4,
+            letter_date=None,
+            letter_path=None,
+            letter_signed_at=None,
+        ),
+    ])
+    await db.commit()
+
+    # /admin/users/filter-options returns scoped facets including cities, durations, countries, invite codes, letter statuses
+    opts_resp = await client.get(
+        "/admin/users/filter-options",
+        params={"view": "staff", "role": "intern"},
+        headers=_headers(admin),
+    )
+    assert opts_resp.status_code == 200, opts_resp.text
+    opts = opts_resp.json()
+    city_map = {c["id"]: c for c in opts["cities"]}
+    assert city_map[str(city_dxb.id)]["count"] == 2
+    assert city_map[str(city_auh.id)]["count"] == 1
+    assert any(d["weeks"] == 8 and d["count"] >= 1 for d in opts["durations"])
+    assert any(ic["code"] == f"UNI-{tag}" and ic["count"] == 1 for ic in opts["invite_codes"])
+    assert opts["no_invite_code_count"] >= 2
+    assert opts["letter_statuses"]["signed"] >= 1
+    assert opts["letter_statuses"]["unsigned"] >= 1
+    assert opts["letter_statuses"]["no_letter"] >= 1
+
+    # Filter by work_city_ids + letter_statuses
+    r_city = await client.get(
+        "/admin/users/paged",
+        params=[
+            ("view", "staff"),
+            ("role", "intern"),
+            ("work_city_ids", str(city_dxb.id)),
+            ("letter_statuses", "signed"),
+        ],
+        headers=_headers(admin),
+    )
+    assert r_city.status_code == 200, r_city.text
+    assert [i["id"] for i in r_city.json()["items"]] == [str(u_signed.id)]
+    assert r_city.json()["items"][0]["intern_city_name"] == city_dxb.name
+    assert r_city.json()["items"][0]["intern_duration_weeks"] == 8
+    assert r_city.json()["items"][0]["intern_letter_status"] == "signed"
+
+    # Filter by start_date range + duration + status + country
+    r_start = await client.get(
+        "/admin/users/paged",
+        params=[
+            ("view", "staff"),
+            ("role", "intern"),
+            ("start_from", "2027-01-01"),
+            ("start_to", "2027-02-01"),
+            ("duration_weeks", "12"),
+            ("statuses", "inactive"),
+            ("countries", "EG"),
+        ],
+        headers=_headers(admin),
+    )
+    assert r_start.status_code == 200, r_start.text
+    assert [i["id"] for i in r_start.json()["items"]] == [str(u_unsigned.id)]
+
+    # Filter by invite_codes including __none__ sentinel scoped to our two affiliations
+    r_ic = await client.get(
+        "/admin/users/paged",
+        params=[
+            ("view", "staff"),
+            ("role", "intern"),
+            ("affiliation_ids", str(aff_1.id)),
+            ("affiliation_ids", str(aff_2.id)),
+            ("invite_codes", "__none__"),
+        ],
+        headers=_headers(admin),
+    )
+    assert r_ic.status_code == 200, r_ic.text
+    assert {i["id"] for i in r_ic.json()["items"]} == {str(u_unsigned.id), str(u_no_letter.id)}
+
+    # CSV export includes Work City + Country + Letter Status columns
+    csv_resp = await client.get(
+        "/admin/users/export.csv",
+        params=[
+            ("view", "staff"),
+            ("role", "intern"),
+            ("work_city_ids", str(city_dxb.id)),
+            ("letter_statuses", "signed"),
+        ],
+        headers=_headers(admin),
+    )
+    assert csv_resp.status_code == 200, csv_resp.text
+    rows = list(csv.DictReader(io.StringIO(csv_resp.content.decode("utf-8-sig"))))
+    assert len(rows) == 1
+    assert rows[0]["Work City"] == city_dxb.name
+    assert rows[0]["Country"] == "United Arab Emirates"
+    assert rows[0]["Letter Status"] == "Signed"
+
+    # Excel (.xlsx) export returns styled workbook with identical filtered rows
+    import openpyxl
+
+    xlsx_resp = await client.get(
+        "/admin/users/export.xlsx",
+        params=[
+            ("view", "staff"),
+            ("role", "intern"),
+            ("work_city_ids", str(city_dxb.id)),
+            ("letter_statuses", "signed"),
+        ],
+        headers=_headers(admin),
+    )
+    assert xlsx_resp.status_code == 200, xlsx_resp.text
+    assert "spreadsheetml.sheet" in xlsx_resp.headers["content-type"]
+    wb = openpyxl.load_workbook(io.BytesIO(xlsx_resp.content))
+    ws = wb.active
+    assert ws.title == "Interns"
+    assert ws.freeze_panes == "A2"
+    assert ws.auto_filter.ref is not None
+    sheet_rows = list(ws.iter_rows(values_only=True))
+    assert len(sheet_rows) == 2
+    header_map = {h: idx for idx, h in enumerate(sheet_rows[0])}
+    data_row = sheet_rows[1]
+    assert data_row[header_map["Full Name"]] == "Signed Dubai Intern"
+    assert data_row[header_map["Work City"]] == city_dxb.name
+    assert data_row[header_map["Country"]] == "United Arab Emirates"
+    assert data_row[header_map["Letter Status"]] == "Signed"
+    assert data_row[header_map["Duration (Weeks)"]] == 8

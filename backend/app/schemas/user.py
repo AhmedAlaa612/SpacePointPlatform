@@ -135,6 +135,9 @@ class UserOut(UserReadBase):
     affiliation_name: str | None = None
     intern_onboarded_at: date | None = None
     intern_ref_number: str | None = None
+    intern_city_name: str | None = None
+    intern_duration_weeks: int | None = None
+    intern_letter_status: str | None = None
     # SP-0000 identity number (services/documents/id_card.py). card_id is
     # computed, not a real column — set explicitly by the admin list route,
     # same pattern as grade/school_name above.

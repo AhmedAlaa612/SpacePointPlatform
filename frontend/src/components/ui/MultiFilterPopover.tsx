@@ -1,0 +1,490 @@
+import { useEffect, useRef, useState } from "react"
+import { Check, Search, SlidersHorizontal, X } from "lucide-react"
+import { cn } from "@/lib/utils"
+
+export interface FilterOption {
+  value: string
+  label: string
+  sublabel?: string
+  count?: number
+}
+
+export interface MultiFilterCheckboxGroup {
+  type?: "checkbox"
+  key: string
+  label: string
+  options: FilterOption[]
+  selected: string[]
+  onChange: (next: string[]) => void
+  /** When true, only one option may be selected at a time. */
+  single?: boolean
+  searchPlaceholder?: string
+  emptyText?: string
+  searchable?: boolean
+}
+
+export interface MultiFilterDateRangeGroup {
+  type: "date-range"
+  key: string
+  label: string
+  from: string
+  to: string
+  onChange: (next: { from: string; to: string }) => void
+  fromLabel?: string
+  toLabel?: string
+  description?: string
+}
+
+export type MultiFilterGroup = MultiFilterCheckboxGroup | MultiFilterDateRangeGroup
+
+function getGroupCount(group: MultiFilterGroup): number {
+  if (group.type === "date-range") {
+    return group.from || group.to ? 1 : 0
+  }
+  return group.selected.length
+}
+
+/** Two-pane split filter popover on desktop, bottom sheet modal on mobile.
+ *  Supports conditional groups (simply pass only visible groups), multi-select
+ *  with Select all / Clear, single-select groups, and date-range groups. */
+export function MultiFilterPopover({
+  groups,
+  onClearAll,
+  label = "Filters",
+  align = "left",
+  className,
+  panelClassName,
+  footerHint = "Select any combination",
+}: {
+  groups: MultiFilterGroup[]
+  onClearAll: () => void
+  label?: string
+  align?: "left" | "right"
+  className?: string
+  panelClassName?: string
+  footerHint?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [activeKey, setActiveKey] = useState(groups[0]?.key ?? "")
+  const [query, setQuery] = useState("")
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  const activeGroup = groups.find((g) => g.key === activeKey) ?? groups[0]
+
+  useEffect(() => {
+    if (activeGroup && activeGroup.key !== activeKey) {
+      setActiveKey(activeGroup.key)
+      setQuery("")
+    }
+  }, [activeGroup, activeKey])
+
+  useEffect(() => {
+    if (!open) return
+    const onDocClick = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false)
+        setQuery("")
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false)
+        setQuery("")
+      }
+    }
+    document.addEventListener("mousedown", onDocClick)
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("mousedown", onDocClick)
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [open])
+
+  const totalCount = groups.reduce((acc, g) => acc + getGroupCount(g), 0)
+
+  const isCheckbox = activeGroup && activeGroup.type !== "date-range"
+  const q = query.trim().toLowerCase()
+  const filteredOpts = isCheckbox
+    ? q
+      ? activeGroup.options.filter(
+          (o) =>
+            o.label.toLowerCase().includes(q) ||
+            (o.sublabel?.toLowerCase().includes(q) ?? false),
+        )
+      : activeGroup.options
+    : []
+
+  const toggleOption = (group: MultiFilterCheckboxGroup, value: string) => {
+    if (group.single) {
+      group.onChange(group.selected.includes(value) ? [] : [value])
+      return
+    }
+    const exists = group.selected.includes(value)
+    group.onChange(
+      exists ? group.selected.filter((x) => x !== value) : [...group.selected, value],
+    )
+  }
+
+  const handleSelectAllVisible = (group: MultiFilterCheckboxGroup) => {
+    if (group.single) return
+    const visibleValues = filteredOpts.map((o) => o.value)
+    const next = Array.from(new Set([...group.selected, ...visibleValues]))
+    group.onChange(next)
+  }
+
+  const handleClearGroup = (group: MultiFilterGroup) => {
+    if (group.type === "date-range") {
+      group.onChange({ from: "", to: "" })
+    } else {
+      group.onChange([])
+    }
+  }
+
+  const allVisibleSelected =
+    isCheckbox &&
+    !activeGroup.single &&
+    filteredOpts.length > 0 &&
+    filteredOpts.every((o) => activeGroup.selected.includes(o.value))
+
+  const showSearch = isCheckbox && activeGroup.searchable !== false
+
+  return (
+    <div ref={rootRef} className={cn("relative", className)}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className={cn(
+          "h-9 px-3 rounded-[10px] border bg-card text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors",
+          open || totalCount > 0
+            ? "border-primary text-primary"
+            : "border-border text-foreground hover:border-primary/70",
+        )}
+      >
+        <SlidersHorizontal size={13} />
+        <span>{label}</span>
+        {totalCount > 0 && <span className="tabular-nums">({totalCount})</span>}
+      </button>
+
+      {open && activeGroup && (
+        <>
+          {/* Mobile backdrop */}
+          <div
+            className="fixed inset-0 z-40 bg-black/60 sm:hidden"
+            onClick={() => {
+              setOpen(false)
+              setQuery("")
+            }}
+          />
+
+          {/* Popover (desktop) / Bottom Sheet (mobile) */}
+          <div
+            className={cn(
+              "fixed inset-x-3 bottom-3 max-h-[80dvh] z-50 sm:absolute sm:inset-auto sm:top-full sm:mt-1.5 sm:w-[500px] sm:max-h-none rounded-[10px] border border-border bg-card shadow-xl flex flex-col sm:flex-row overflow-hidden",
+              align === "right" ? "sm:right-0" : "sm:left-0",
+              panelClassName,
+            )}
+          >
+            {/* Mobile header + horizontal category tabs */}
+            <div className="flex sm:hidden flex-col border-b border-border shrink-0">
+              <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-border">
+                <span className="text-sm font-bold text-foreground">{label}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false)
+                    setQuery("")
+                  }}
+                  aria-label="Close filters"
+                  className="h-7 w-7 inline-flex items-center justify-center rounded-[10px] border border-border text-muted-foreground cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="flex items-center gap-1 px-2.5 py-2 overflow-x-auto no-scrollbar">
+                {groups.map((g) => {
+                  const count = getGroupCount(g)
+                  return (
+                    <button
+                      key={g.key}
+                      type="button"
+                      onClick={() => {
+                        setActiveKey(g.key)
+                        setQuery("")
+                      }}
+                      className={cn(
+                        "h-8 px-3 rounded-[10px] text-xs font-semibold shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer",
+                        g.key === activeGroup.key
+                          ? "bg-secondary text-primary"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      <span>{g.label}</span>
+                      {count > 0 && (
+                        <span className="tabular-nums">({count})</span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Desktop left category pane */}
+            <div className="hidden sm:flex flex-col w-40 shrink-0 border-r border-border p-1.5 gap-0.5 max-h-[340px] overflow-y-auto">
+              {groups.map((g) => {
+                const count = getGroupCount(g)
+                return (
+                  <button
+                    key={g.key}
+                    type="button"
+                    onClick={() => {
+                      setActiveKey(g.key)
+                      setQuery("")
+                    }}
+                    className={cn(
+                      "w-full text-left px-2.5 py-2 rounded-[8px] text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors",
+                      g.key === activeGroup.key
+                        ? "bg-secondary text-primary font-semibold"
+                        : "text-foreground hover:bg-secondary/60",
+                    )}
+                  >
+                    <span className="truncate">{g.label}</span>
+                    {count > 0 && (
+                      <span className="text-[11px] font-bold text-primary tabular-nums shrink-0">
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Right pane */}
+            <div className="flex-1 flex flex-col min-w-0 min-h-0">
+              {isCheckbox ? (
+                <>
+                  {showSearch && (
+                    <div className="p-2 border-b border-border shrink-0">
+                      <div className="flex items-center gap-2 h-8 px-2.5 rounded-[10px] border border-border bg-background focus-within:border-primary transition-colors">
+                        <Search size={13} className="text-muted-foreground shrink-0" />
+                        <input
+                          type="text"
+                          autoFocus
+                          value={query}
+                          onChange={(e) => setQuery(e.target.value)}
+                          placeholder={
+                            activeGroup.searchPlaceholder ??
+                            `Search ${activeGroup.label.toLowerCase()}...`
+                          }
+                          className="sp-bare-input flex-1 min-w-0 text-xs text-foreground placeholder:text-muted-foreground"
+                        />
+                        {query && (
+                          <button
+                            type="button"
+                            onClick={() => setQuery("")}
+                            aria-label="Clear search"
+                            className="text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Per-group Select all / Clear bar */}
+                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-border/60 text-[11px] shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {!activeGroup.single ? (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectAllVisible(activeGroup)}
+                          disabled={filteredOpts.length === 0 || allVisibleSelected}
+                          className="font-semibold text-primary hover:underline disabled:opacity-40 disabled:no-underline disabled:cursor-default cursor-pointer"
+                        >
+                          {q ? `Select matching (${filteredOpts.length})` : "Select all"}
+                        </button>
+                      ) : (
+                        <span className="text-muted-foreground">Choose one</span>
+                      )}
+                    </div>
+                    {activeGroup.selected.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleClearGroup(activeGroup)}
+                        className="font-semibold text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                      >
+                        Clear selection
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-0.5 max-h-60 sm:max-h-56">
+                    {filteredOpts.length === 0 ? (
+                      <div className="px-2.5 py-5 text-xs text-muted-foreground text-center">
+                        {activeGroup.emptyText ?? "No matches"}
+                      </div>
+                    ) : (
+                      filteredOpts.map((opt) => {
+                        const checked = activeGroup.selected.includes(opt.value)
+                        return (
+                          <label
+                            key={opt.value}
+                            onClick={
+                              activeGroup.single
+                                ? (e) => {
+                                    e.preventDefault()
+                                    toggleOption(activeGroup, opt.value)
+                                  }
+                                : undefined
+                            }
+                            className={cn(
+                              "flex items-start justify-between gap-2 px-2.5 py-2 rounded-[8px] text-xs hover:bg-secondary cursor-pointer transition-colors",
+                              activeGroup.single && checked && "bg-secondary/70",
+                            )}
+                          >
+                            <span className="flex items-start gap-2.5 min-w-0 flex-1">
+                              {activeGroup.single ? (
+                                <span
+                                  className={cn(
+                                    "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border",
+                                    checked
+                                      ? "border-primary bg-primary text-primary-foreground"
+                                      : "border-border",
+                                  )}
+                                >
+                                  {checked && <Check size={10} strokeWidth={3} />}
+                                </span>
+                              ) : (
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleOption(activeGroup, opt.value)}
+                                  className="accent-primary shrink-0 mt-0.5"
+                                />
+                              )}
+                              <span className="flex flex-col min-w-0">
+                                <span
+                                  className={cn(
+                                    "whitespace-normal break-words leading-snug",
+                                    checked
+                                      ? "font-semibold text-foreground"
+                                      : "text-foreground",
+                                  )}
+                                >
+                                  {opt.label}
+                                </span>
+                                {opt.sublabel && (
+                                  <span className="text-[11px] text-muted-foreground font-normal leading-snug">
+                                    {opt.sublabel}
+                                  </span>
+                                )}
+                              </span>
+                            </span>
+                            {typeof opt.count === "number" && (
+                              <span className="text-[11px] text-muted-foreground tabular-nums shrink-0 mt-0.5">
+                                {opt.count}
+                              </span>
+                            )}
+                          </label>
+                        )
+                      })
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="flex-1 flex flex-col p-3.5 gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-foreground">
+                      {activeGroup.label}
+                    </span>
+                    {(activeGroup.from || activeGroup.to) && (
+                      <button
+                        type="button"
+                        onClick={() => handleClearGroup(activeGroup)}
+                        className="text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        Clear selection
+                      </button>
+                    )}
+                  </div>
+                  {activeGroup.description && (
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                      {activeGroup.description}
+                    </p>
+                  )}
+                  <div className="flex flex-col gap-2.5">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        {activeGroup.fromLabel ?? "From"}
+                      </span>
+                      <input
+                        type="date"
+                        value={activeGroup.from}
+                        max={activeGroup.to || undefined}
+                        onChange={(e) =>
+                          activeGroup.onChange({
+                            from: e.target.value,
+                            to: activeGroup.to,
+                          })
+                        }
+                        className="h-9 px-2.5 rounded-[10px] border border-border bg-background text-xs text-foreground focus:outline-none focus:border-primary"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        {activeGroup.toLabel ?? "To"}
+                      </span>
+                      <input
+                        type="date"
+                        value={activeGroup.to}
+                        min={activeGroup.from || undefined}
+                        onChange={(e) =>
+                          activeGroup.onChange({
+                            from: activeGroup.from,
+                            to: e.target.value,
+                          })
+                        }
+                        className="h-9 px-2.5 rounded-[10px] border border-border bg-background text-xs text-foreground focus:outline-none focus:border-primary"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {/* Footer */}
+              <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-border text-xs shrink-0">
+                <span className="text-muted-foreground tabular-nums">
+                  {totalCount > 0 ? `${totalCount} selected` : footerHint}
+                </span>
+                <div className="flex items-center gap-2.5">
+                  {totalCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearAll()
+                        setQuery("")
+                      }}
+                      className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      Clear all
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false)
+                      setQuery("")
+                    }}
+                    className="sm:hidden h-7 px-3 rounded-[8px] bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

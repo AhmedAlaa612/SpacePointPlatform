@@ -107,6 +107,9 @@ export interface User {
   affiliation_name?: string | null;
   intern_onboarded_at?: string | null;
   intern_ref_number?: string | null;
+  intern_city_name?: string | null;
+  intern_duration_weeks?: number | null;
+  intern_letter_status?: "signed" | "unsigned" | "no_letter" | string | null;
   intern_profile?: {
     ref_number?: string | null;
     university_id_number?: string | null;

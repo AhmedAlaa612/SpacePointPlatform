@@ -57,6 +57,16 @@ _CERT_LABEL = {
 }
 
 
+def _intern_letter_status(ip: InternProfile | None) -> str | None:
+    if ip is None:
+        return None
+    if ip.letter_signed_at is not None:
+        return "signed"
+    if ip.letter_path:
+        return "unsigned"
+    return "no_letter"
+
+
 async def _attach_org_and_author(db: AsyncSession, user: User, row: UserOut) -> UserOut:
     row.card_id = format_card_id(user.card_number, user.roles) if user.card_number is not None else None
     if user.affiliation_id:
@@ -69,6 +79,12 @@ async def _attach_org_and_author(db: AsyncSession, user: User, row: UserOut) -> 
         if ip:
             row.intern_onboarded_at = ip.letter_date or (ip.created_at.date() if ip.created_at else None)
             row.intern_ref_number = ip.ref_number
+            row.intern_duration_weeks = ip.duration_weeks
+            row.intern_letter_status = _intern_letter_status(ip)
+            if ip.work_city_id:
+                city = await db.get(City, ip.work_city_id)
+                if city:
+                    row.intern_city_name = city.name
     if "lms_author" in user.role_values:
         ap = await db.get(LmsAuthorProfile, user.id)
         if ap:
@@ -160,6 +176,15 @@ async def _hydrate_users(db: AsyncSession, users: list[User]) -> list[UserOut]:
             )
         ).scalars().all()
     }
+    work_city_ids = {ip.work_city_id for ip in intern_profiles.values() if ip.work_city_id}
+    work_cities = (
+        {
+            c.id: c
+            for c in (await db.execute(select(City).where(City.id.in_(work_city_ids)))).scalars().all()
+        }
+        if work_city_ids
+        else {}
+    )
 
     out: list[UserOut] = []
     for user in users:
@@ -182,6 +207,10 @@ async def _hydrate_users(db: AsyncSession, users: list[User]) -> list[UserOut]:
         if ip is not None:
             row.intern_onboarded_at = ip.letter_date or (ip.created_at.date() if ip.created_at else None)
             row.intern_ref_number = ip.ref_number
+            row.intern_duration_weeks = ip.duration_weeks
+            row.intern_letter_status = _intern_letter_status(ip)
+            city = work_cities.get(ip.work_city_id) if ip.work_city_id else None
+            row.intern_city_name = city.name if city else None
         row.card_id = format_card_id(user.card_number, user.roles) if user.card_number is not None else None
         row.author_can_publish = ap.can_publish if ap else None
         row.author_scope_all = ap.scope_all if ap else None
@@ -209,21 +238,11 @@ async def _hydrate_users(db: AsyncSession, users: list[User]) -> list[UserOut]:
     return out
 
 
-def _build_filtered_user_queries(
-    *,
-    view: str,
-    role: str | None,
-    q: str | None,
-    affiliation_id: UUID | None,
-    affiliation: str | None,
-    onboarded_from: date | None,
-    onboarded_to: date | None,
-):
-    """Build SQL count + list statements shared by /paged and /export.csv.
-    Returns `(count_stmt, list_stmt, empty_due_to_bad_role)`."""
-    filters = []
-    join_intern = role == "intern" or onboarded_from is not None or onboarded_to is not None
+_NO_INVITE_CODE_SENTINEL = "__none__"
 
+
+def _build_view_role_filters(view: str, role: str | None) -> tuple[list, bool]:
+    filters = []
     if view == "students":
         filters.append(User.roles.any(UserRole.student))
     elif view == "organizations":
@@ -242,10 +261,50 @@ def _build_filtered_user_queries(
             role_enum = UserRole(role)
             filters.append(User.roles.any(role_enum))
         except ValueError:
-            return None, None, True
+            return [], True
 
-    if affiliation_id is not None:
-        filters.append(User.affiliation_id == affiliation_id)
+    return filters, False
+
+
+def _build_filtered_user_queries(
+    *,
+    view: str,
+    role: str | None,
+    q: str | None,
+    affiliation_id: UUID | None = None,
+    affiliation_ids: list[UUID] | None = None,
+    affiliation: str | None = None,
+    statuses: list[str] | None = None,
+    countries: list[str] | None = None,
+    invite_codes: list[str] | None = None,
+    onboarded_from: date | None = None,
+    onboarded_to: date | None = None,
+    work_city_ids: list[UUID] | None = None,
+    start_from: date | None = None,
+    start_to: date | None = None,
+    letter_statuses: list[str] | None = None,
+    duration_weeks: list[int] | None = None,
+):
+    """Build SQL count + list statements shared by /paged and /export.csv.
+    Returns `(count_stmt, list_stmt, empty_due_to_bad_role)`."""
+    filters, bad_role = _build_view_role_filters(view, role)
+    if bad_role:
+        return None, None, True
+
+    join_intern = bool(
+        role == "intern"
+        or onboarded_from is not None
+        or onboarded_to is not None
+        or work_city_ids
+        or start_from is not None
+        or start_to is not None
+        or letter_statuses
+        or duration_weeks
+    )
+
+    clean_aff_ids = list(dict.fromkeys([*(affiliation_ids or []), *([affiliation_id] if affiliation_id is not None else [])]))
+    if clean_aff_ids:
+        filters.append(User.affiliation_id.in_(clean_aff_ids))
     elif affiliation and affiliation.strip():
         aff_filt = affiliation_search_filter(affiliation)
         if aff_filt is not None:
@@ -257,6 +316,27 @@ def _build_filtered_user_queries(
                     )
                 )
             )
+
+    if statuses:
+        clean_statuses = [s.strip().lower() for s in statuses if s and s.strip()]
+        if clean_statuses:
+            filters.append(func.lower(func.coalesce(User.status, "")).in_(clean_statuses))
+
+    if countries:
+        clean_countries = [c.strip().lower() for c in countries if c and c.strip()]
+        if clean_countries:
+            filters.append(func.lower(func.coalesce(User.country, "")).in_(clean_countries))
+
+    if invite_codes:
+        include_none = _NO_INVITE_CODE_SENTINEL in invite_codes
+        real_codes = [c.strip().lower() for c in invite_codes if c and c.strip() and c != _NO_INVITE_CODE_SENTINEL]
+        ic_clauses = []
+        if include_none:
+            ic_clauses.append(or_(User.invitation_code_used.is_(None), func.trim(User.invitation_code_used) == ""))
+        if real_codes:
+            ic_clauses.append(func.lower(func.coalesce(User.invitation_code_used, "")).in_(real_codes))
+        if ic_clauses:
+            filters.append(or_(*ic_clauses))
 
     onboarded_filter_expr = func.coalesce(
         InternProfile.letter_date,
@@ -271,6 +351,29 @@ def _build_filtered_user_queries(
         filters.append(onboarded_filter_expr >= onboarded_from)
     if onboarded_to is not None:
         filters.append(onboarded_filter_expr <= onboarded_to)
+
+    if work_city_ids:
+        filters.append(InternProfile.work_city_id.in_(work_city_ids))
+
+    if start_from is not None:
+        filters.append(InternProfile.start_date >= start_from)
+    if start_to is not None:
+        filters.append(InternProfile.start_date <= start_to)
+
+    if letter_statuses:
+        ls_clauses = []
+        ls_set = {s.strip().lower() for s in letter_statuses if s}
+        if "signed" in ls_set:
+            ls_clauses.append(InternProfile.letter_signed_at.isnot(None))
+        if "unsigned" in ls_set:
+            ls_clauses.append(and_(InternProfile.letter_path.isnot(None), InternProfile.letter_signed_at.is_(None)))
+        if "no_letter" in ls_set:
+            ls_clauses.append(and_(InternProfile.letter_path.is_(None), InternProfile.letter_signed_at.is_(None)))
+        if ls_clauses:
+            filters.append(or_(*ls_clauses))
+
+    if duration_weeks:
+        filters.append(InternProfile.duration_weeks.in_(duration_weeks))
 
     if q and q.strip():
         needle = f"%{q.strip()}%"
@@ -334,15 +437,166 @@ def _build_filtered_user_queries(
     return count_stmt, list_stmt, False
 
 
+@router.get("/filter-options")
+async def read_user_filter_options(
+    view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),
+    role: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Return available filter values and counts scoped to the current Users view/role."""
+    scope_filters, bad_role = _build_view_role_filters(view, role)
+    if bad_role:
+        return {
+            "cities": [],
+            "durations": [],
+            "countries": [],
+            "invite_codes": [],
+            "no_invite_code_count": 0,
+            "statuses": {"active": 0, "inactive": 0},
+            "letter_statuses": {"signed": 0, "unsigned": 0, "no_letter": 0},
+        }
+
+    # Status counts (group by raw column to avoid asyncpg duplicate-bind GroupingError)
+    status_stmt = select(User.status, func.count(User.id)).group_by(User.status)
+    if scope_filters:
+        status_stmt = status_stmt.where(*scope_filters)
+    status_counts = {"active": 0, "inactive": 0}
+    for st, cnt in (await db.execute(status_stmt)).all():
+        key = (st or "active").strip().lower() or "active"
+        status_counts[key] = status_counts.get(key, 0) + int(cnt)
+
+    # Country counts
+    country_expr = func.trim(User.country)
+    country_stmt = (
+        select(country_expr, func.count(User.id))
+        .where(User.country.isnot(None), country_expr != "")
+        .group_by(country_expr)
+        .order_by(func.count(User.id).desc(), country_expr.asc())
+    )
+    if scope_filters:
+        country_stmt = country_stmt.where(*scope_filters)
+    countries = []
+    for raw, cnt in (await db.execute(country_stmt)).all():
+        val = (raw or "").strip()
+        if not val:
+            continue
+        countries.append({
+            "value": val,
+            "label": COUNTRY_NAMES.get(val.upper(), val),
+            "count": int(cnt),
+        })
+
+    # Invite code counts
+    ic_expr = func.trim(User.invitation_code_used)
+    ic_stmt = (
+        select(ic_expr, func.count(User.id))
+        .where(User.invitation_code_used.isnot(None), ic_expr != "")
+        .group_by(ic_expr)
+        .order_by(func.count(User.id).desc(), ic_expr.asc())
+    )
+    if scope_filters:
+        ic_stmt = ic_stmt.where(*scope_filters)
+    invite_codes = [
+        {"code": (code or "").strip(), "count": int(cnt)}
+        for code, cnt in (await db.execute(ic_stmt)).all()
+        if code and code.strip()
+    ]
+
+    no_ic_stmt = select(func.count(User.id)).where(
+        or_(User.invitation_code_used.is_(None), func.trim(User.invitation_code_used) == "")
+    )
+    if scope_filters:
+        no_ic_stmt = no_ic_stmt.where(*scope_filters)
+    no_invite_code_count = int((await db.execute(no_ic_stmt)).scalar() or 0)
+
+    # Intern-specific facets (only computed when viewing interns)
+    cities = []
+    durations = []
+    letter_statuses = {"signed": 0, "unsigned": 0, "no_letter": 0}
+    if role == "intern" and view != "students":
+        city_counts_stmt = (
+            select(InternProfile.work_city_id, func.count(User.id))
+            .select_from(User)
+            .join(InternProfile, InternProfile.user_id == User.id)
+            .where(InternProfile.work_city_id.isnot(None))
+            .group_by(InternProfile.work_city_id)
+        )
+        if scope_filters:
+            city_counts_stmt = city_counts_stmt.where(*scope_filters)
+        city_counts = {cid: int(cnt) for cid, cnt in (await db.execute(city_counts_stmt)).all()}
+
+        all_cities_stmt = select(City).order_by(City.country.asc(), City.name.asc())
+        if city_counts:
+            all_cities_stmt = all_cities_stmt.where(
+                or_(City.is_active.is_(True), City.id.in_(list(city_counts.keys())))
+            )
+        else:
+            all_cities_stmt = all_cities_stmt.where(City.is_active.is_(True))
+        for c in (await db.execute(all_cities_stmt)).scalars().all():
+            cities.append({
+                "id": str(c.id),
+                "name": c.name,
+                "country": c.country,
+                "count": city_counts.get(c.id, 0),
+            })
+
+        dur_stmt = (
+            select(InternProfile.duration_weeks, func.count(User.id))
+            .select_from(User)
+            .join(InternProfile, InternProfile.user_id == User.id)
+            .where(InternProfile.duration_weeks.isnot(None))
+            .group_by(InternProfile.duration_weeks)
+            .order_by(InternProfile.duration_weeks.asc())
+        )
+        if scope_filters:
+            dur_stmt = dur_stmt.where(*scope_filters)
+        durations = [{"weeks": int(w), "count": int(cnt)} for w, cnt in (await db.execute(dur_stmt)).all()]
+
+        ls_stmt = (
+            select(InternProfile.letter_path, InternProfile.letter_signed_at)
+            .select_from(User)
+            .outerjoin(InternProfile, InternProfile.user_id == User.id)
+        )
+        if scope_filters:
+            ls_stmt = ls_stmt.where(*scope_filters)
+        for path, signed_at in (await db.execute(ls_stmt)).all():
+            if signed_at is not None:
+                letter_statuses["signed"] += 1
+            elif path:
+                letter_statuses["unsigned"] += 1
+            else:
+                letter_statuses["no_letter"] += 1
+
+    return {
+        "cities": cities,
+        "durations": durations,
+        "countries": countries,
+        "invite_codes": invite_codes,
+        "no_invite_code_count": no_invite_code_count,
+        "statuses": status_counts,
+        "letter_statuses": letter_statuses,
+    }
+
+
 @router.get("/paged", response_model=PaginatedResponse[UserOut])
 async def read_users_paged(
     view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),
     role: str | None = Query(default=None),
     q: str | None = Query(default=None),
     affiliation_id: UUID | None = Query(default=None),
+    affiliation_ids: list[UUID] | None = Query(default=None),
     affiliation: str | None = Query(default=None),
+    statuses: list[str] | None = Query(default=None),
+    countries: list[str] | None = Query(default=None),
+    invite_codes: list[str] | None = Query(default=None),
     onboarded_from: date | None = Query(default=None),
     onboarded_to: date | None = Query(default=None),
+    work_city_ids: list[UUID] | None = Query(default=None),
+    start_from: date | None = Query(default=None),
+    start_to: date | None = Query(default=None),
+    letter_statuses: list[str] | None = Query(default=None),
+    duration_weeks: list[int] | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     db: AsyncSession = Depends(get_db),
@@ -355,9 +609,18 @@ async def read_users_paged(
         role=role,
         q=q,
         affiliation_id=affiliation_id,
+        affiliation_ids=affiliation_ids,
         affiliation=affiliation,
+        statuses=statuses,
+        countries=countries,
+        invite_codes=invite_codes,
         onboarded_from=onboarded_from,
         onboarded_to=onboarded_to,
+        work_city_ids=work_city_ids,
+        start_from=start_from,
+        start_to=start_to,
+        letter_statuses=letter_statuses,
+        duration_weeks=duration_weeks,
     )
     if bad_role:
         return build_page([], total=0, page=safe_page, page_size=safe_size)
@@ -376,36 +639,48 @@ def _csv_cell(val: object) -> str:
     return s
 
 
-@router.get("/export.csv")
-async def export_users_csv(
-    view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),
-    role: str | None = Query(default=None),
-    q: str | None = Query(default=None),
-    affiliation_id: UUID | None = Query(default=None),
-    affiliation: str | None = Query(default=None),
-    onboarded_from: date | None = Query(default=None),
-    onboarded_to: date | None = Query(default=None),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
-):
-    """Export the currently filtered Users list as UTF-8 CSV (with BOM for Excel).
-    When role='intern', includes internship-specific confirmation columns."""
+async def _collect_users_export_data(
+    db: AsyncSession,
+    *,
+    view: str,
+    role: str | None,
+    q: str | None,
+    affiliation_id: UUID | None,
+    affiliation_ids: list[UUID] | None,
+    affiliation: str | None,
+    statuses: list[str] | None,
+    countries: list[str] | None,
+    invite_codes: list[str] | None,
+    onboarded_from: date | None,
+    onboarded_to: date | None,
+    work_city_ids: list[UUID] | None,
+    start_from: date | None,
+    start_to: date | None,
+    letter_statuses: list[str] | None,
+    duration_weeks: list[int] | None,
+) -> tuple[str, list[str], list[list[object]], str]:
+    """Return `(sheet_name, headers, rows, base_filename)` for CSV and Excel exports."""
     _, list_stmt, bad_role = _build_filtered_user_queries(
         view=view,
         role=role,
         q=q,
         affiliation_id=affiliation_id,
+        affiliation_ids=affiliation_ids,
         affiliation=affiliation,
+        statuses=statuses,
+        countries=countries,
+        invite_codes=invite_codes,
         onboarded_from=onboarded_from,
         onboarded_to=onboarded_to,
+        work_city_ids=work_city_ids,
+        start_from=start_from,
+        start_to=start_to,
+        letter_statuses=letter_statuses,
+        duration_weeks=duration_weeks,
     )
     users = [] if bad_role else list((await db.execute(list_stmt)).scalars().all())
     user_ids = [u.id for u in users]
     aff_map = await load_affiliations_map(db, {u.affiliation_id for u in users if u.affiliation_id})
-
-    buf = io.StringIO()
-    buf.write("\ufeff")
-    writer = csv.writer(buf)
 
     if role == "intern":
         ip_map = (
@@ -418,24 +693,36 @@ async def export_users_csv(
             if user_ids
             else {}
         )
-        writer.writerow([
+        city_ids = {ip.work_city_id for ip in ip_map.values() if ip.work_city_id}
+        city_map = (
+            {
+                c.id: c.name
+                for c in (await db.execute(select(City).where(City.id.in_(city_ids)))).scalars().all()
+            }
+            if city_ids
+            else {}
+        )
+        headers = [
             "Full Name",
             "Email",
             "Phone",
+            "Country",
             "Affiliation",
             "University ID",
             "Ref Number",
             "Department",
+            "Work City",
             "Start Date",
             "Duration (Weeks)",
             "Hours/Week",
             "Accepted / Letter Date",
-            "Letter Signed",
+            "Letter Status",
             "Signed Date",
             "Status",
             "Invite Code Used",
             "Card ID",
-        ])
+        ]
+        rows: list[list[object]] = []
         for u in users:
             aff = aff_map.get(u.affiliation_id) if u.affiliation_id else None
             ip = ip_map.get(u.id)
@@ -444,57 +731,216 @@ async def export_users_csv(
                 if ip and ip.letter_date
                 else (ip.created_at.date().isoformat() if ip and ip.created_at else "")
             )
-            writer.writerow([
-                _csv_cell(u.full_name),
-                _csv_cell(u.email),
-                _csv_cell(u.phone or ""),
-                _csv_cell(aff.name if aff else ""),
-                _csv_cell(ip.university_id_number if ip and ip.university_id_number else u.student_id or ""),
-                _csv_cell(ip.ref_number if ip and ip.ref_number else ""),
-                _csv_cell(ip.department if ip and ip.department else ""),
-                _csv_cell(ip.start_date.isoformat() if ip and ip.start_date else ""),
-                _csv_cell(ip.duration_weeks if ip and ip.duration_weeks is not None else ""),
-                _csv_cell(ip.hours_per_week if ip and ip.hours_per_week is not None else ""),
-                _csv_cell(accepted_date),
-                "Yes" if ip and ip.letter_signed_at else "No",
-                _csv_cell(ip.letter_signed_at.date().isoformat() if ip and ip.letter_signed_at else ""),
-                _csv_cell(u.status or ""),
-                _csv_cell(u.invitation_code_used or ""),
-                _csv_cell(format_card_id(u.card_number, u.roles) if u.card_number is not None else ""),
+            ls = _intern_letter_status(ip)
+            ls_label = {"signed": "Signed", "unsigned": "Awaiting signature", "no_letter": "No letter"}.get(ls or "", "")
+            rows.append([
+                u.full_name,
+                u.email,
+                u.phone or "",
+                COUNTRY_NAMES.get((u.country or "").upper(), u.country or ""),
+                aff.name if aff else "",
+                ip.university_id_number if ip and ip.university_id_number else u.student_id or "",
+                ip.ref_number if ip and ip.ref_number else "",
+                ip.department if ip and ip.department else "",
+                city_map.get(ip.work_city_id, "") if ip and ip.work_city_id else "",
+                ip.start_date.isoformat() if ip and ip.start_date else "",
+                ip.duration_weeks if ip and ip.duration_weeks is not None else "",
+                ip.hours_per_week if ip and ip.hours_per_week is not None else "",
+                accepted_date,
+                ls_label,
+                ip.letter_signed_at.date().isoformat() if ip and ip.letter_signed_at else "",
+                u.status or "",
+                u.invitation_code_used or "",
+                format_card_id(u.card_number, u.roles) if u.card_number is not None else "",
             ])
-        filename = "interns_export.csv"
-    else:
-        writer.writerow([
-            "Full Name",
-            "Email",
-            "Phone",
-            "Roles",
-            "Affiliation",
-            "Status",
-            "Country",
-            "Created At",
-            "Card ID",
+        return "Interns", headers, rows, "interns_export"
+
+    headers = [
+        "Full Name",
+        "Email",
+        "Phone",
+        "Roles",
+        "Affiliation",
+        "Status",
+        "Country",
+        "Invite Code Used",
+        "Created At",
+        "Card ID",
+    ]
+    rows = []
+    for u in users:
+        aff = aff_map.get(u.affiliation_id) if u.affiliation_id else None
+        rows.append([
+            u.full_name,
+            u.email,
+            u.phone or "",
+            ", ".join(u.role_values),
+            aff.name if aff else "",
+            u.status or "",
+            COUNTRY_NAMES.get((u.country or "").upper(), u.country or ""),
+            u.invitation_code_used or "",
+            u.created_at.date().isoformat() if u.created_at else "",
+            format_card_id(u.card_number, u.roles) if u.card_number is not None else "",
         ])
-        for u in users:
-            aff = aff_map.get(u.affiliation_id) if u.affiliation_id else None
-            writer.writerow([
-                _csv_cell(u.full_name),
-                _csv_cell(u.email),
-                _csv_cell(u.phone or ""),
-                _csv_cell(", ".join(u.role_values)),
-                _csv_cell(aff.name if aff else ""),
-                _csv_cell(u.status or ""),
-                _csv_cell(u.country or ""),
-                _csv_cell(u.created_at.date().isoformat() if u.created_at else ""),
-                _csv_cell(format_card_id(u.card_number, u.roles) if u.card_number is not None else ""),
-            ])
-        filename = "users_export.csv"
+    return "Users", headers, rows, "users_export"
+
+
+@router.get("/export.xlsx")
+async def export_users_xlsx(
+    view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),
+    role: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    affiliation_id: UUID | None = Query(default=None),
+    affiliation_ids: list[UUID] | None = Query(default=None),
+    affiliation: str | None = Query(default=None),
+    statuses: list[str] | None = Query(default=None),
+    countries: list[str] | None = Query(default=None),
+    invite_codes: list[str] | None = Query(default=None),
+    onboarded_from: date | None = Query(default=None),
+    onboarded_to: date | None = Query(default=None),
+    work_city_ids: list[UUID] | None = Query(default=None),
+    start_from: date | None = Query(default=None),
+    start_to: date | None = Query(default=None),
+    letter_statuses: list[str] | None = Query(default=None),
+    duration_weeks: list[int] | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Export the currently filtered Users list as a styled Excel (.xlsx) workbook."""
+    import openpyxl
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    sheet_name, headers, rows, base_filename = await _collect_users_export_data(
+        db,
+        view=view,
+        role=role,
+        q=q,
+        affiliation_id=affiliation_id,
+        affiliation_ids=affiliation_ids,
+        affiliation=affiliation,
+        statuses=statuses,
+        countries=countries,
+        invite_codes=invite_codes,
+        onboarded_from=onboarded_from,
+        onboarded_to=onboarded_to,
+        work_city_ids=work_city_ids,
+        start_from=start_from,
+        start_to=start_to,
+        letter_statuses=letter_statuses,
+        duration_weeks=duration_weeks,
+    )
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = sheet_name
+
+    header_fill = PatternFill(start_color="231134", end_color="231134", fill_type="solid")
+    header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    stripe_fill = PatternFill(start_color="F8F7FB", end_color="F8F7FB", fill_type="solid")
+    body_font = Font(name="Calibri", size=11, color="111827")
+    thin_side = Side(style="thin", color="E2E8F0")
+    row_border = Border(bottom=thin_side)
+
+    ws.append(headers)
+    for cell in ws[1]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(vertical="center", horizontal="left")
+    ws.row_dimensions[1].height = 26
+
+    for idx, row_vals in enumerate(rows, start=2):
+        safe_row = [
+            val if isinstance(val, (int, float)) else _csv_cell(val)
+            for val in row_vals
+        ]
+        ws.append(safe_row)
+        use_stripe = idx % 2 == 1
+        for cell in ws[idx]:
+            cell.font = body_font
+            cell.alignment = Alignment(vertical="center")
+            cell.border = row_border
+            if use_stripe:
+                cell.fill = stripe_fill
+        ws.row_dimensions[idx].height = 20
+
+    # Auto-size columns with sensible min/max bounds
+    for col_idx, header in enumerate(headers, start=1):
+        max_len = len(header)
+        for row_vals in rows:
+            val = row_vals[col_idx - 1]
+            if val is not None:
+                max_len = max(max_len, len(str(val)))
+        ws.column_dimensions[get_column_letter(col_idx)].width = max(12, min(max_len + 4, 48))
+
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+
+    out = io.BytesIO()
+    wb.save(out)
+    out.seek(0)
+    return StreamingResponse(
+        iter([out.getvalue()]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{base_filename}.xlsx"'},
+    )
+
+
+@router.get("/export.csv")
+async def export_users_csv(
+    view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),
+    role: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    affiliation_id: UUID | None = Query(default=None),
+    affiliation_ids: list[UUID] | None = Query(default=None),
+    affiliation: str | None = Query(default=None),
+    statuses: list[str] | None = Query(default=None),
+    countries: list[str] | None = Query(default=None),
+    invite_codes: list[str] | None = Query(default=None),
+    onboarded_from: date | None = Query(default=None),
+    onboarded_to: date | None = Query(default=None),
+    work_city_ids: list[UUID] | None = Query(default=None),
+    start_from: date | None = Query(default=None),
+    start_to: date | None = Query(default=None),
+    letter_statuses: list[str] | None = Query(default=None),
+    duration_weeks: list[int] | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Export the currently filtered Users list as UTF-8 CSV (with BOM for Excel).
+    When role='intern', includes internship-specific confirmation columns."""
+    _, headers, rows, base_filename = await _collect_users_export_data(
+        db,
+        view=view,
+        role=role,
+        q=q,
+        affiliation_id=affiliation_id,
+        affiliation_ids=affiliation_ids,
+        affiliation=affiliation,
+        statuses=statuses,
+        countries=countries,
+        invite_codes=invite_codes,
+        onboarded_from=onboarded_from,
+        onboarded_to=onboarded_to,
+        work_city_ids=work_city_ids,
+        start_from=start_from,
+        start_to=start_to,
+        letter_statuses=letter_statuses,
+        duration_weeks=duration_weeks,
+    )
+
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow(headers)
+    for row_vals in rows:
+        writer.writerow([_csv_cell(v) for v in row_vals])
 
     buf.seek(0)
     return StreamingResponse(
         iter([buf.getvalue()]),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f'attachment; filename="{base_filename}.csv"'},
     )
 
 

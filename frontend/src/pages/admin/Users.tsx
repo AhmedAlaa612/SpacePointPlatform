@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react"
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useSearch } from "@tanstack/react-router"
-import { Trash2, UserPlus, FileText, Pencil, UserX, UserCheck, Download, X } from "lucide-react"
+import { Trash2, UserPlus, FileText, Pencil, UserX, UserCheck, FileSpreadsheet, X } from "lucide-react"
 import type { Role, User } from "@/types/shared"
 import { ROLE_LABEL } from "@/types/shared"
 import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { UserProfileModal } from "@/components/UserProfileModal"
 import { AVATAR_PRESETS } from "@/components/games/avatarPresets"
 import type { Team } from "@/types/interns"
-import { getUsersPagedApi, exportUsersCsvApi, createUserApi, updateUserApi, deleteUserApi, getUserPasswordResetLinkApi } from "@/api/admin/users"
+import { getUsersPagedApi, getUsersFilterOptionsApi, exportUsersExcelApi, createUserApi, updateUserApi, deleteUserApi, getUserPasswordResetLinkApi } from "@/api/admin/users"
+import { listAdminAffiliationsApi } from "@/api/affiliations"
 import { AffiliationSelect } from "@/components/ui/AffiliationSelect"
+import { MultiFilterPopover, type MultiFilterGroup } from "@/components/ui/MultiFilterPopover"
 import { getTeamsApi, addTeamMemberApi } from "@/api/interns/teams"
 import { listAdminTemplatesApi, adminGenerateDocumentApi } from "@/api/documents"
 import { getSettingsApi } from "@/api/admin/settings"
@@ -69,10 +71,17 @@ export default function Users() {
   const [search, setSearch] = useState("")
   const debouncedSearch = useDebouncedValue(search, 250)
   const [roleFilter, setRoleFilter] = useState<Role | "all">(searchRole ?? "all")
-  const [affiliationId, setAffiliationId] = useState<string>("")
-  const [affiliationName, setAffiliationName] = useState<string>("")
+  const [affiliationIds, setAffiliationIds] = useState<string[]>([])
+  const [statusFilters, setStatusFilters] = useState<string[]>([])
+  const [countryFilters, setCountryFilters] = useState<string[]>([])
+  const [inviteCodeFilters, setInviteCodeFilters] = useState<string[]>([])
+  const [workCityIds, setWorkCityIds] = useState<string[]>([])
   const [onboardedFrom, setOnboardedFrom] = useState<string>("")
   const [onboardedTo, setOnboardedTo] = useState<string>("")
+  const [startFrom, setStartFrom] = useState<string>("")
+  const [startTo, setStartTo] = useState<string>("")
+  const [letterStatusFilters, setLetterStatusFilters] = useState<string[]>([])
+  const [durationFilters, setDurationFilters] = useState<string[]>([])
   const [exportingCsv, setExportingCsv] = useState(false)
   const [view, setView] = useState<"staff" | "students" | "organizations">(
     searchView === "students" || searchView === "organizations"
@@ -96,22 +105,85 @@ export default function Users() {
     if (searchRole) setRoleFilter(searchRole)
   }, [searchRole])
 
+  const clearInternFilters = () => {
+    setWorkCityIds([])
+    setOnboardedFrom("")
+    setOnboardedTo("")
+    setStartFrom("")
+    setStartTo("")
+    setLetterStatusFilters([])
+    setDurationFilters([])
+  }
+
+  const clearAllFilters = () => {
+    setRoleFilter("all")
+    setAffiliationIds([])
+    setStatusFilters([])
+    setCountryFilters([])
+    setInviteCodeFilters([])
+    clearInternFilters()
+  }
+
   useEffect(() => {
     setPage(1)
-  }, [debouncedSearch, roleFilter, view, affiliationId, affiliationName, onboardedFrom, onboardedTo, pageSize])
+  }, [
+    debouncedSearch,
+    roleFilter,
+    view,
+    affiliationIds,
+    statusFilters,
+    countryFilters,
+    inviteCodeFilters,
+    workCityIds,
+    onboardedFrom,
+    onboardedTo,
+    startFrom,
+    startTo,
+    letterStatusFilters,
+    durationFilters,
+    pageSize,
+  ])
 
   const studentsOnly = view === "students"
   const organizationsOnly = view === "organizations"
   const isInternFilter = !studentsOnly && !organizationsOnly && roleFilter === "intern"
 
+  const { data: filterOptions } = useQuery({
+    queryKey: ["users", "filter-options", view, !studentsOnly && roleFilter !== "all" ? roleFilter : "all"],
+    queryFn: () =>
+      getUsersFilterOptionsApi({
+        view,
+        role: !studentsOnly && roleFilter !== "all" ? roleFilter : undefined,
+      }),
+    staleTime: 60_000,
+  })
+
+  const { data: affiliationOptions = [] } = useQuery({
+    queryKey: ["admin-affiliations", "users-filter", isInternFilter ? "intern" : studentsOnly ? "student" : "all"],
+    queryFn: () =>
+      listAdminAffiliationsApi({
+        role: isInternFilter ? "intern" : studentsOnly ? "student" : undefined,
+        limit: 500,
+      }),
+    enabled: !organizationsOnly,
+    staleTime: 60_000,
+  })
+
   const activeFilters = {
     view,
     role: !studentsOnly && roleFilter !== "all" ? roleFilter : undefined,
     q: debouncedSearch.trim() || undefined,
-    affiliation_id: !organizationsOnly && affiliationId ? affiliationId : undefined,
-    affiliation: !organizationsOnly && !affiliationId && affiliationName.trim() ? affiliationName.trim() : undefined,
+    affiliation_ids: !organizationsOnly && affiliationIds.length > 0 ? affiliationIds : undefined,
+    statuses: statusFilters.length > 0 ? statusFilters : undefined,
+    countries: !organizationsOnly && countryFilters.length > 0 ? countryFilters : undefined,
+    invite_codes: !organizationsOnly && inviteCodeFilters.length > 0 ? inviteCodeFilters : undefined,
     onboarded_from: isInternFilter && onboardedFrom ? onboardedFrom : undefined,
     onboarded_to: isInternFilter && onboardedTo ? onboardedTo : undefined,
+    work_city_ids: isInternFilter && workCityIds.length > 0 ? workCityIds : undefined,
+    start_from: isInternFilter && startFrom ? startFrom : undefined,
+    start_to: isInternFilter && startTo ? startTo : undefined,
+    letter_statuses: isInternFilter && letterStatusFilters.length > 0 ? letterStatusFilters : undefined,
+    duration_weeks: isInternFilter && durationFilters.length > 0 ? durationFilters.map((d) => Number(d)).filter((n) => Number.isFinite(n)) : undefined,
   }
 
   const { data: usersPage, isLoading, isFetching } = useQuery({
@@ -121,10 +193,17 @@ export default function Users() {
       view,
       roleFilter,
       debouncedSearch,
-      affiliationId,
-      affiliationName,
+      affiliationIds,
+      statusFilters,
+      countryFilters,
+      inviteCodeFilters,
+      isInternFilter ? workCityIds : [],
       isInternFilter ? onboardedFrom : "",
       isInternFilter ? onboardedTo : "",
+      isInternFilter ? startFrom : "",
+      isInternFilter ? startTo : "",
+      isInternFilter ? letterStatusFilters : [],
+      isInternFilter ? durationFilters : [],
       page,
       pageSize,
     ],
@@ -137,10 +216,269 @@ export default function Users() {
     placeholderData: keepPreviousData,
   })
 
-  const handleExportCsv = async () => {
+  const LETTER_STATUS_LABEL: Record<string, string> = {
+    signed: "Signed",
+    unsigned: "Awaiting signature",
+    no_letter: "No letter",
+  }
+
+  const filterGroups: MultiFilterGroup[] = []
+
+  if (!studentsOnly && !organizationsOnly) {
+    filterGroups.push({
+      key: "role",
+      label: "Role",
+      single: true,
+      searchPlaceholder: "Search role...",
+      options: ALL_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] })),
+      selected: roleFilter === "all" ? [] : [roleFilter],
+      onChange: (next) => {
+        const val = (next[0] as Role | undefined) ?? "all"
+        if (val === "organization") {
+          setView("organizations")
+          setRoleFilter("all")
+          setAffiliationIds([])
+          setCountryFilters([])
+          setInviteCodeFilters([])
+          clearInternFilters()
+        } else {
+          setRoleFilter(val)
+          if (val !== "intern") clearInternFilters()
+        }
+      },
+    })
+  }
+
+  if (!organizationsOnly) {
+    filterGroups.push({
+      key: "affiliation",
+      label: "Affiliation",
+      searchPlaceholder: "Search university, school, org...",
+      options: affiliationOptions.map((a) => ({
+        value: a.id,
+        label: a.name,
+        sublabel: a.kind ? a.kind.charAt(0).toUpperCase() + a.kind.slice(1) : undefined,
+        count: a.user_count,
+      })),
+      selected: affiliationIds,
+      onChange: setAffiliationIds,
+    })
+  }
+
+  filterGroups.push({
+    key: "status",
+    label: "Status",
+    searchable: false,
+    options: [
+      { value: "active", label: "Active", count: filterOptions?.statuses?.active ?? 0 },
+      { value: "inactive", label: "Inactive", count: filterOptions?.statuses?.inactive ?? 0 },
+    ],
+    selected: statusFilters,
+    onChange: setStatusFilters,
+  })
+
+  if (!organizationsOnly) {
+    filterGroups.push({
+      key: "country",
+      label: "Country",
+      searchPlaceholder: "Search country...",
+      options: (filterOptions?.countries ?? []).map((c) => ({
+        value: c.value,
+        label: c.label,
+        count: c.count,
+      })),
+      selected: countryFilters,
+      onChange: setCountryFilters,
+    })
+
+    const inviteOptions = [
+      ...(filterOptions?.invite_codes ?? []).map((ic) => ({
+        value: ic.code,
+        label: ic.code,
+        count: ic.count,
+      })),
+    ]
+    if ((filterOptions?.no_invite_code_count ?? 0) > 0) {
+      inviteOptions.push({
+        value: "__none__",
+        label: "No invite code",
+        count: filterOptions!.no_invite_code_count,
+      })
+    }
+    filterGroups.push({
+      key: "invite_code",
+      label: "Invite Code",
+      searchPlaceholder: "Search invite code...",
+      options: inviteOptions,
+      selected: inviteCodeFilters,
+      onChange: setInviteCodeFilters,
+    })
+  }
+
+  if (isInternFilter) {
+    filterGroups.push(
+      {
+        key: "city",
+        label: "Internship City",
+        searchPlaceholder: "Search city...",
+        options: (filterOptions?.cities ?? []).map((c) => ({
+          value: c.id,
+          label: c.name,
+          sublabel: c.country,
+          count: c.count,
+        })),
+        selected: workCityIds,
+        onChange: setWorkCityIds,
+      },
+      {
+        key: "accepted_date",
+        type: "date-range",
+        label: "Accepted Date",
+        fromLabel: "Accepted from",
+        toLabel: "Accepted to",
+        description: "Filters by internship letter date (or intern profile creation date).",
+        from: onboardedFrom,
+        to: onboardedTo,
+        onChange: ({ from, to }) => {
+          setOnboardedFrom(from)
+          setOnboardedTo(to)
+        },
+      },
+      {
+        key: "start_date",
+        type: "date-range",
+        label: "Start Date",
+        fromLabel: "Start from",
+        toLabel: "Start to",
+        description: "Filters by the intern's first day of work.",
+        from: startFrom,
+        to: startTo,
+        onChange: ({ from, to }) => {
+          setStartFrom(from)
+          setStartTo(to)
+        },
+      },
+      {
+        key: "letter_status",
+        label: "Letter Status",
+        searchable: false,
+        options: [
+          { value: "signed", label: "Signed", count: filterOptions?.letter_statuses?.signed ?? 0 },
+          { value: "unsigned", label: "Awaiting signature", count: filterOptions?.letter_statuses?.unsigned ?? 0 },
+          { value: "no_letter", label: "No letter", count: filterOptions?.letter_statuses?.no_letter ?? 0 },
+        ],
+        selected: letterStatusFilters,
+        onChange: setLetterStatusFilters,
+      },
+      {
+        key: "duration",
+        label: "Duration",
+        searchable: false,
+        options: (filterOptions?.durations ?? []).map((d) => ({
+          value: String(d.weeks),
+          label: `${d.weeks} week${d.weeks === 1 ? "" : "s"}`,
+          count: d.count,
+        })),
+        selected: durationFilters,
+        onChange: setDurationFilters,
+      },
+    )
+  }
+
+  const activeChips: Array<{ key: string; label: string; onRemove: () => void }> = []
+  if (!studentsOnly && !organizationsOnly && roleFilter !== "all") {
+    activeChips.push({
+      key: "role",
+      label: `Role: ${ROLE_LABEL[roleFilter]}`,
+      onRemove: () => {
+        setRoleFilter("all")
+        clearInternFilters()
+      },
+    })
+  }
+  if (!organizationsOnly) {
+    for (const id of affiliationIds) {
+      const name = affiliationOptions.find((a) => a.id === id)?.name ?? "Affiliation"
+      activeChips.push({
+        key: `aff-${id}`,
+        label: name,
+        onRemove: () => setAffiliationIds((prev) => prev.filter((x) => x !== id)),
+      })
+    }
+  }
+  for (const st of statusFilters) {
+    activeChips.push({
+      key: `status-${st}`,
+      label: `Status: ${st.charAt(0).toUpperCase() + st.slice(1)}`,
+      onRemove: () => setStatusFilters((prev) => prev.filter((x) => x !== st)),
+    })
+  }
+  if (!organizationsOnly) {
+    for (const val of countryFilters) {
+      const label = filterOptions?.countries.find((c) => c.value === val)?.label ?? val
+      activeChips.push({
+        key: `country-${val}`,
+        label,
+        onRemove: () => setCountryFilters((prev) => prev.filter((x) => x !== val)),
+      })
+    }
+    for (const code of inviteCodeFilters) {
+      activeChips.push({
+        key: `ic-${code}`,
+        label: code === "__none__" ? "No invite code" : `Code: ${code}`,
+        onRemove: () => setInviteCodeFilters((prev) => prev.filter((x) => x !== code)),
+      })
+    }
+  }
+  if (isInternFilter) {
+    for (const id of workCityIds) {
+      const name = filterOptions?.cities.find((c) => c.id === id)?.name ?? "City"
+      activeChips.push({
+        key: `city-${id}`,
+        label: `City: ${name}`,
+        onRemove: () => setWorkCityIds((prev) => prev.filter((x) => x !== id)),
+      })
+    }
+    if (onboardedFrom || onboardedTo) {
+      activeChips.push({
+        key: "accepted-range",
+        label: `Accepted: ${onboardedFrom || "…"} → ${onboardedTo || "…"}`,
+        onRemove: () => {
+          setOnboardedFrom("")
+          setOnboardedTo("")
+        },
+      })
+    }
+    if (startFrom || startTo) {
+      activeChips.push({
+        key: "start-range",
+        label: `Start: ${startFrom || "…"} → ${startTo || "…"}`,
+        onRemove: () => {
+          setStartFrom("")
+          setStartTo("")
+        },
+      })
+    }
+    for (const ls of letterStatusFilters) {
+      activeChips.push({
+        key: `ls-${ls}`,
+        label: `Letter: ${LETTER_STATUS_LABEL[ls] ?? ls}`,
+        onRemove: () => setLetterStatusFilters((prev) => prev.filter((x) => x !== ls)),
+      })
+    }
+    for (const d of durationFilters) {
+      activeChips.push({
+        key: `dur-${d}`,
+        label: `${d}w`,
+        onRemove: () => setDurationFilters((prev) => prev.filter((x) => x !== d)),
+      })
+    }
+  }
+
+  const handleExportExcel = async () => {
     try {
       setExportingCsv(true)
-      await exportUsersCsvApi(activeFilters)
+      await exportUsersExcelApi(activeFilters)
     } finally {
       setExportingCsv(false)
     }
@@ -198,101 +536,22 @@ export default function Users() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={organizationsOnly ? "Search by organization, contact, or email…" : "Search by name, email, or ID…"}
-                className="h-9 px-3 w-full sm:w-64 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors"
+                className="h-9 px-3 w-full sm:w-72 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors"
               />
-              <select
-                value={organizationsOnly ? "organization" : roleFilter}
-                onChange={(e) => {
-                  const val = e.target.value as Role | "all"
-                  if (val === "organization") {
-                    setView("organizations")
-                    setRoleFilter("all")
-                    setAffiliationId("")
-                    setAffiliationName("")
-                    setOnboardedFrom("")
-                    setOnboardedTo("")
-                  } else {
-                    if (organizationsOnly) setView("staff")
-                    setRoleFilter(val)
-                    if (val !== "intern") {
-                      setOnboardedFrom("")
-                      setOnboardedTo("")
-                    }
-                  }
-                }}
-                disabled={studentsOnly}
-                className="h-9 px-3 w-full sm:w-44 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <option value="all">All roles</option>
-                {ALL_ROLES.map((r) => (
-                  <option key={r} value={r}>{ROLE_LABEL[r]}</option>
-                ))}
-              </select>
-              {!organizationsOnly && (
-                <div className="w-full sm:w-auto sm:min-w-[280px] sm:max-w-[460px]">
-                  <AffiliationSelect
-                    value={affiliationName}
-                    selectedId={affiliationId}
-                    onChange={(name, opt) => {
-                      setAffiliationName(name)
-                      setAffiliationId(opt?.id ?? "")
-                    }}
-                    onSelectOption={(opt) => {
-                      setAffiliationId(opt?.id ?? "")
-                      setAffiliationName(opt?.name ?? "")
-                    }}
-                    roleScope={isInternFilter ? "intern" : studentsOnly ? "student" : undefined}
-                    allowCreate={false}
-                    showCounts
-                    placeholder="All affiliations"
-                    buttonClassName="min-h-9 h-auto py-1.5 px-3 rounded-xl text-sm bg-card"
-                  />
-                </div>
-              )}
-              {isInternFilter && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <input
-                    type="date"
-                    aria-label="Onboarded from"
-                    title="Accepted / onboarded from"
-                    value={onboardedFrom}
-                    onChange={(e) => setOnboardedFrom(e.target.value)}
-                    className="h-9 px-2.5 border border-border bg-card text-foreground rounded-xl text-xs focus:outline-none focus:border-primary"
-                  />
-                  <span className="text-xs text-muted-foreground">to</span>
-                  <input
-                    type="date"
-                    aria-label="Onboarded to"
-                    title="Accepted / onboarded to"
-                    value={onboardedTo}
-                    onChange={(e) => setOnboardedTo(e.target.value)}
-                    className="h-9 px-2.5 border border-border bg-card text-foreground rounded-xl text-xs focus:outline-none focus:border-primary"
-                  />
-                  {(onboardedFrom || onboardedTo) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOnboardedFrom("")
-                        setOnboardedTo("")
-                      }}
-                      title="Clear date range"
-                      className="h-9 px-2 rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                    >
-                      <X size={13} />
-                    </button>
-                  )}
-                </div>
-              )}
+              <MultiFilterPopover
+                groups={filterGroups}
+                onClearAll={clearAllFilters}
+              />
             </div>
             <div className="flex items-center gap-2 shrink-0">
               {isInternFilter && (
                 <button
                   type="button"
-                  onClick={() => void handleExportCsv()}
+                  onClick={() => void handleExportExcel()}
                   disabled={exportingCsv || totalUsers === 0}
                   className="flex items-center gap-1.5 h-9 px-3.5 border border-border bg-card text-foreground text-sm font-medium rounded-xl hover:bg-muted transition-colors shrink-0 disabled:opacity-50"
                 >
-                  <Download size={14} /> {exportingCsv ? "Exporting…" : "Export CSV"}
+                  <FileSpreadsheet size={14} /> {exportingCsv ? "Exporting…" : "Export Excel"}
                 </button>
               )}
               <button
@@ -304,6 +563,29 @@ export default function Users() {
               </button>
             </div>
           </div>
+
+        {activeChips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={chip.onRemove}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] border border-primary/40 bg-primary/5 text-xs font-medium text-foreground hover:bg-primary/10 transition-colors cursor-pointer"
+              >
+                <span>{chip.label}</span>
+                <X size={11} className="text-muted-foreground" />
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="px-2 py-1 text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              Clear all
+            </button>
+          </div>
+        )}
 
         <div className="flex justify-center">
           <div className="flex items-center h-9 p-1 border border-border bg-card rounded-xl text-sm">
@@ -317,11 +599,11 @@ export default function Users() {
                 onClick={() => {
                   setView(v.key)
                   setRoleFilter("all")
-                  setOnboardedFrom("")
-                  setOnboardedTo("")
+                  clearInternFilters()
                   if (v.key === "organizations") {
-                    setAffiliationId("")
-                    setAffiliationName("")
+                    setAffiliationIds([])
+                    setCountryFilters([])
+                    setInviteCodeFilters([])
                   }
                 }}
                 className={cn(
@@ -378,7 +660,10 @@ export default function Users() {
                     {u.email}
                     {!organizationsOnly && u.affiliation_name ? ` · ${u.affiliation_name}` : ""}
                     {isInternFilter && u.intern_ref_number ? ` · Ref ${u.intern_ref_number}` : ""}
+                    {isInternFilter && u.intern_city_name ? ` · ${u.intern_city_name}` : ""}
+                    {isInternFilter && u.intern_duration_weeks != null ? ` · ${u.intern_duration_weeks}w` : ""}
                     {isInternFilter && u.intern_onboarded_at ? ` · Accepted ${u.intern_onboarded_at}` : ""}
+                    {isInternFilter && u.intern_letter_status ? ` · ${LETTER_STATUS_LABEL[u.intern_letter_status] ?? u.intern_letter_status}` : ""}
                     {!organizationsOnly && !u.affiliation_name && u.organization_name ? ` · ${u.organization_name}` : ""}
                     {organizationsOnly && u.organization_city ? ` · ${u.organization_city}` : ""}
                   </p>

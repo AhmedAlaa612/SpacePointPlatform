@@ -10,20 +10,80 @@ export interface UsersFilterParams {
   role?: string
   q?: string
   affiliation_id?: string
+  affiliation_ids?: string[]
   affiliation?: string
+  statuses?: string[]
+  countries?: string[]
+  invite_codes?: string[]
   onboarded_from?: string
   onboarded_to?: string
+  work_city_ids?: string[]
+  start_from?: string
+  start_to?: string
+  letter_statuses?: string[]
+  duration_weeks?: number[]
 }
+
+export interface UsersFilterOptions {
+  cities: Array<{ id: string; name: string; country: string; count: number }>
+  durations: Array<{ weeks: number; count: number }>
+  countries: Array<{ value: string; label: string; count: number }>
+  invite_codes: Array<{ code: string; count: number }>
+  no_invite_code_count: number
+  statuses: Record<string, number>
+  letter_statuses: { signed: number; unsigned: number; no_letter: number }
+}
+
+/** Serialize scalar & array query params in FastAPI repeated-key format (?k=a&k=b). */
+function toSearchParams(params: Record<string, unknown>): URLSearchParams {
+  const sp = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item !== undefined && item !== null && item !== "") {
+          sp.append(key, String(item))
+        }
+      }
+    } else {
+      sp.append(key, String(value))
+    }
+  }
+  return sp
+}
+
+export const getUsersFilterOptionsApi = (params: { view?: UsersFilterParams["view"]; role?: string }) =>
+  api.get<UsersFilterOptions>("/admin/users/filter-options", { params }).then((r) => r.data)
 
 export const getUsersPagedApi = (params: UsersFilterParams & {
   page?: number
   page_size?: number
 }) =>
-  api.get<PaginatedResponse<User>>("/admin/users/paged", { params }).then((r) => r.data)
+  api
+    .get<PaginatedResponse<User>>("/admin/users/paged", {
+      params: toSearchParams(params as Record<string, unknown>),
+    })
+    .then((r) => r.data)
+
+export const exportUsersExcelApi = async (params: UsersFilterParams) => {
+  const res = await api.get("/admin/users/export.xlsx", {
+    params: toSearchParams(params as Record<string, unknown>),
+    responseType: "blob",
+  })
+  const blob = res.data as Blob
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = params.role === "intern" ? "interns_export.xlsx" : "users_export.xlsx"
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
 
 export const exportUsersCsvApi = async (params: UsersFilterParams) => {
   const res = await api.get("/admin/users/export.csv", {
-    params,
+    params: toSearchParams(params as Record<string, unknown>),
     responseType: "blob",
   })
   const blob = res.data as Blob
