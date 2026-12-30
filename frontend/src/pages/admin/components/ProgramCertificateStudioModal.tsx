@@ -41,8 +41,11 @@ const COLOR_SWATCHES = [
   { label: "Deep Black", value: "#000000" },
 ]
 
+export type StudioProgramRef = Pick<Program, "id" | "name"> &
+  Partial<Pick<Program, "code" | "default_certificate_template_id">>
+
 interface Props {
-  program: Program
+  program: StudioProgramRef
   onClose?: () => void
   onUpdated?: () => void
   embedded?: boolean
@@ -326,7 +329,7 @@ export function ProgramCertificateStudioModal({
       const url = URL.createObjectURL(pdfBlob)
       const a = document.createElement("a")
       a.href = url
-      a.download = `preview_${program.code}_${name.replace(/[^a-z0-9]+/gi, "_")}.pdf`
+      a.download = `preview_${program.code || "program"}_${name.replace(/[^a-z0-9]+/gi, "_")}.pdf`
       a.click()
       URL.revokeObjectURL(url)
     } catch (err) {

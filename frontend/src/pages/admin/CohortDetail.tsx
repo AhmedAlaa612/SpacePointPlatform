@@ -1293,6 +1293,12 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
           cohortId={cohort.id}
           cohortName={cohort.name}
           programName={programs.find((p) => p.id === cohort.program_id)?.name ?? cohort.program_name ?? undefined}
+          program={
+            programs.find((p) => p.id === cohort.program_id) ??
+            (cohort.program_id
+              ? { id: cohort.program_id, name: cohort.program_name ?? cohort.name }
+              : null)
+          }
           programTemplates={programTemplates}
           onOpenExcuseLetter={showFinancialsAndLogistics ? () => setExcuseModalOpen(true) : undefined}
           readOnly={isCohortReadOnly}

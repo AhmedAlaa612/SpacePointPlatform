@@ -6,11 +6,11 @@ import {
   Check,
   Circle,
   Download,
-  Flag,
+  FileSpreadsheet,
   Loader2,
   Lock,
   Mail,
-  Search,
+  Plus,
   SendHorizonal,
   X,
 } from "lucide-react"
@@ -22,14 +22,21 @@ import {
   sendCohortCertificatesApi,
   sendTestCertificateEmailApi,
 } from "@/api/competitions"
+import { MultiFilterPopover, type MultiFilterGroup } from "@/components/ui/MultiFilterPopover"
+import { SplitSelectButton } from "@/components/ui/SplitButton"
 import { useToast } from "@/components/ui/toast"
 import { getErrorMessage } from "@/lib/utils"
 import { CertificateEmailTemplatesModal } from "@/pages/admin/components/CertificateEmailTemplatesModal"
+import {
+  ProgramCertificateStudioModal,
+  type StudioProgramRef,
+} from "@/pages/admin/components/ProgramCertificateStudioModal"
 
 interface CompetitionCertificatesModalProps {
   cohortId: string
   cohortName: string
   programName?: string
+  program?: StudioProgramRef | null
   open?: boolean
   onClose?: () => void
   embedded?: boolean
@@ -37,13 +44,35 @@ interface CompetitionCertificatesModalProps {
 }
 
 type ViewMode = "students" | "teams"
+type MatchMode = "all" | "any"
+
+function matchesProgramCriterion(
+  reqDone: number,
+  reqTotal: number,
+  optDone: number,
+  optTotal: number,
+  key: string,
+): boolean {
+  const mandDone = reqTotal > 0 && reqDone >= reqTotal
+  const allDone = mandDone && optDone >= optTotal
+  if (key === "completed_mandatory") return mandDone
+  if (key === "completed_all") return allDone
+  if (key === "has_submission") return reqDone >= 1
+  return true
+}
+
+function evalGlobalRules(checks: boolean[], matchMode: MatchMode): boolean {
+  if (checks.length === 0) return true
+  return matchMode === "all" ? checks.every(Boolean) : checks.some(Boolean)
+}
 
 export function CompetitionCertificatesModal({
   cohortId,
   cohortName,
   programName,
+  program = null,
   open = true,
-  onClose = () => { },
+  onClose = () => {},
   embedded = false,
   readOnly = false,
 }: CompetitionCertificatesModalProps) {
@@ -53,8 +82,27 @@ export function CompetitionCertificatesModal({
   const [view, setView] = useState<ViewMode>("students")
   const [issueKind, setIssueKind] = useState<"individual" | "team">("individual")
   const [search, setSearch] = useState("")
-  const [checkpointFilter, setCheckpointFilter] = useState<string>("all")
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+
+  // Multi-filter state (with Option C per-option include/exclude + global All/Any match mode)
+  const [filterMatchMode, setFilterMatchMode] = useState<MatchMode>("all")
+  const [programInc, setProgramInc] = useState<string[]>([])
+  const [programExc, setProgramExc] = useState<string[]>([])
+
+  const [cpInc, setCpInc] = useState<string[]>([])
+  const [cpExc, setCpExc] = useState<string[]>([])
+
+  const [certInc, setCertInc] = useState<string[]>([])
+  const [certExc, setCertExc] = useState<string[]>([])
+
+  const [lockInc, setLockInc] = useState<string[]>([])
+  const [lockExc, setLockExc] = useState<string[]>([])
+
+  const [teamInc, setTeamInc] = useState<string[]>([])
+  const [teamExc, setTeamExc] = useState<string[]>([])
+
+  const [rankingInc, setRankingInc] = useState<string[]>([])
+  const [rankingExc, setRankingExc] = useState<string[]>([])
 
   const [primaryTemplateOverride, setPrimaryTemplateId] = useState<string | null>(null)
   const [primaryEmailOverride, setPrimaryEmailTemplateId] = useState<string | null>(null)
@@ -67,6 +115,8 @@ export function CompetitionCertificatesModal({
 
   const [skipAlreadyIssued, setSkipAlreadyIssued] = useState(true)
   const [emailModalOpen, setEmailModalOpen] = useState(false)
+  const [studioModalOpen, setStudioModalOpen] = useState(false)
+  const [exportingExcel, setExportingExcel] = useState(false)
   const [testEmailAddress, setTestEmailAddress] = useState("")
   const [showTestInput, setShowTestInput] = useState(false)
 
@@ -118,94 +168,383 @@ export function CompetitionCertificatesModal({
   const recipients = useMemo(() => summary?.recipients ?? [], [summary?.recipients])
   const teams = useMemo(() => summary?.teams ?? [], [summary?.teams])
 
-  const matchesCheckpointIds = useMemo(() => {
-    return (completedIds: string[] | undefined, filterValue: string) => {
-      if (filterValue === "all") return true
-      const done = completedIds ?? []
-      if (filterValue === "all_completed") {
-        return checkpoints.length > 0 && checkpoints.every((cp) => done.includes(cp.item_id))
-      }
-      return done.includes(filterValue)
+  const clearAllFilters = () => {
+    setProgramInc([])
+    setProgramExc([])
+    setCpInc([])
+    setCpExc([])
+    setCertInc([])
+    setCertExc([])
+    setLockInc([])
+    setLockExc([])
+    setTeamInc([])
+    setTeamExc([])
+    setRankingInc([])
+    setRankingExc([])
+  }
+
+  const hasActiveFilters =
+    programInc.length > 0 ||
+    programExc.length > 0 ||
+    cpInc.length > 0 ||
+    cpExc.length > 0 ||
+    certInc.length > 0 ||
+    certExc.length > 0 ||
+    lockInc.length > 0 ||
+    lockExc.length > 0 ||
+    (view === "students" && (teamInc.length > 0 || teamExc.length > 0)) ||
+    rankingInc.length > 0 ||
+    rankingExc.length > 0
+
+  const matchStudentCert = (r: CompetitionCertificateRecipient, key: string) => {
+    const issued =
+      issueKind === "team"
+        ? (r.team_cert_issued ?? false)
+        : (r.student_cert_issued ?? r.certificate_issued)
+    if (key === "issued") return issued
+    return true
+  }
+
+  const matchTeamCert = (t: CompetitionCertificateTeam, key: string) => {
+    if (issueKind === "team") {
+      if (key === "issued") return t.team_cert_issued
+      return true
     }
-  }, [checkpoints])
+    if (key === "all_issued") {
+      return t.member_count > 0 && t.member_student_certs_issued >= t.member_count
+    }
+    if (key === "partial_issued") {
+      return t.member_student_certs_issued > 0 && t.member_student_certs_issued < t.member_count
+    }
+    if (key === "none_issued") return t.member_student_certs_issued === 0
+    return true
+  }
 
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase()
     return recipients.filter((r) => {
-      if (!matchesCheckpointIds(r.completed_checkpoint_ids, checkpointFilter)) return false
-      if (!q) return true
-      return (
-        r.student_name.toLowerCase().includes(q) ||
-        (r.email ?? "").toLowerCase().includes(q) ||
-        (r.team_name ?? "").toLowerCase().includes(q)
-      )
+      if (q) {
+        const hit =
+          r.student_name.toLowerCase().includes(q) ||
+          (r.email ?? "").toLowerCase().includes(q) ||
+          (r.team_name ?? "").toLowerCase().includes(q)
+        if (!hit) return false
+      }
+      const checks: boolean[] = []
+      const reqDone = r.required_submissions_done ?? r.submissions_done
+      const reqTotal = r.required_submissions_total
+      const optDone = r.optional_submissions_done ?? 0
+      const optTotal = r.optional_submissions_total ?? 0
+      for (const k of programInc) checks.push(matchesProgramCriterion(reqDone, reqTotal, optDone, optTotal, k))
+      for (const k of programExc) checks.push(!matchesProgramCriterion(reqDone, reqTotal, optDone, optTotal, k))
+
+      const doneIds = r.completed_checkpoint_ids ?? []
+      for (const id of cpInc) checks.push(doneIds.includes(id))
+      for (const id of cpExc) checks.push(!doneIds.includes(id))
+
+      for (const k of certInc) checks.push(matchStudentCert(r, k))
+      for (const k of certExc) checks.push(!matchStudentCert(r, k))
+
+      for (const k of lockInc) checks.push(k === "locked" ? r.team_locked : true)
+      for (const k of lockExc) checks.push(k === "locked" ? !r.team_locked : false)
+
+      for (const k of teamInc) checks.push(k === "has_team" ? Boolean(r.team_id) : true)
+      for (const k of teamExc) checks.push(k === "has_team" ? !r.team_id : false)
+
+      for (const k of rankingInc) checks.push(k === "ranked" ? r.team_rank != null : true)
+      for (const k of rankingExc) checks.push(k === "ranked" ? r.team_rank == null : false)
+
+      return evalGlobalRules(checks, filterMatchMode)
     })
-  }, [recipients, search, checkpointFilter, matchesCheckpointIds])
+  }, [
+    recipients,
+    search,
+    filterMatchMode,
+    programInc,
+    programExc,
+    cpInc,
+    cpExc,
+    certInc,
+    certExc,
+    lockInc,
+    lockExc,
+    teamInc,
+    teamExc,
+    rankingInc,
+    rankingExc,
+    issueKind,
+  ])
 
   const filteredTeams = useMemo(() => {
     const q = search.trim().toLowerCase()
     return teams.filter((t) => {
-      if (!matchesCheckpointIds(t.completed_checkpoint_ids, checkpointFilter)) return false
-      if (!q) return true
-      return t.team_name.toLowerCase().includes(q)
+      if (q && !t.team_name.toLowerCase().includes(q)) return false
+      const checks: boolean[] = []
+      for (const k of programInc) {
+        checks.push(
+          matchesProgramCriterion(
+            t.required_submissions_done,
+            t.required_submissions_total,
+            t.optional_submissions_done,
+            t.optional_submissions_total,
+            k,
+          ),
+        )
+      }
+      for (const k of programExc) {
+        checks.push(
+          !matchesProgramCriterion(
+            t.required_submissions_done,
+            t.required_submissions_total,
+            t.optional_submissions_done,
+            t.optional_submissions_total,
+            k,
+          ),
+        )
+      }
+
+      const doneIds = t.completed_checkpoint_ids ?? []
+      for (const id of cpInc) checks.push(doneIds.includes(id))
+      for (const id of cpExc) checks.push(!doneIds.includes(id))
+
+      for (const k of certInc) checks.push(matchTeamCert(t, k))
+      for (const k of certExc) checks.push(!matchTeamCert(t, k))
+
+      for (const k of lockInc) checks.push(k === "locked" ? t.team_locked : true)
+      for (const k of lockExc) checks.push(k === "locked" ? !t.team_locked : false)
+
+      for (const k of rankingInc) checks.push(k === "ranked" ? t.rank != null : true)
+      for (const k of rankingExc) checks.push(k === "ranked" ? t.rank == null : false)
+
+      return evalGlobalRules(checks, filterMatchMode)
     })
-  }, [teams, search, checkpointFilter, matchesCheckpointIds])
+  }, [
+    teams,
+    search,
+    filterMatchMode,
+    programInc,
+    programExc,
+    cpInc,
+    cpExc,
+    certInc,
+    certExc,
+    lockInc,
+    lockExc,
+    rankingInc,
+    rankingExc,
+    issueKind,
+  ])
 
-  const checkpointCounts = useMemo(() => {
-    const counts: Record<string, number> = { all_completed: 0 }
-    for (const cp of checkpoints) counts[cp.item_id] = 0
-    const rows = view === "students" ? recipients : teams
-    for (const row of rows) {
-      const done = row.completed_checkpoint_ids ?? []
-      for (const cp of checkpoints) {
-        if (done.includes(cp.item_id)) counts[cp.item_id] += 1
-      }
-      if (checkpoints.length > 0 && checkpoints.every((cp) => done.includes(cp.item_id))) {
-        counts.all_completed += 1
-      }
-    }
-    return counts
-  }, [checkpoints, view, recipients, teams])
+  const filterGroups = useMemo<MultiFilterGroup[]>(() => {
+    const baseTotal = view === "students" ? recipients.length : teams.length
+    const withNegCount = (value: string, label: string, count: number) => ({
+      value,
+      label,
+      count,
+      excludedCount: Math.max(0, baseTotal - count),
+    })
 
-  const matchingIdsForCheckpoint = (nextFilter: string, targetView: ViewMode = view) => {
-    const q = search.trim().toLowerCase()
-    if (targetView === "students") {
-      return recipients
-        .filter((r) => {
-          if (!matchesCheckpointIds(r.completed_checkpoint_ids, nextFilter)) return false
-          if (!q) return true
-          return (
-            r.student_name.toLowerCase().includes(q) ||
-            (r.email ?? "").toLowerCase().includes(q) ||
-            (r.team_name ?? "").toLowerCase().includes(q)
-          )
-        })
-        .map((r) => r.registration_id)
-    }
-    return teams
-      .filter((t) => {
-        if (!matchesCheckpointIds(t.completed_checkpoint_ids, nextFilter)) return false
-        if (!q) return true
-        return t.team_name.toLowerCase().includes(q)
+    const countProgram = (key: string) =>
+      view === "students"
+        ? recipients.filter((r) =>
+            matchesProgramCriterion(
+              r.required_submissions_done ?? r.submissions_done,
+              r.required_submissions_total,
+              r.optional_submissions_done ?? 0,
+              r.optional_submissions_total ?? 0,
+              key,
+            ),
+          ).length
+        : teams.filter((t) =>
+            matchesProgramCriterion(
+              t.required_submissions_done,
+              t.required_submissions_total,
+              t.optional_submissions_done,
+              t.optional_submissions_total,
+              key,
+            ),
+          ).length
+
+    const groups: MultiFilterGroup[] = [
+      {
+        key: "program",
+        label: "Program",
+        searchable: false,
+        options: [
+          withNegCount("completed_mandatory", "Completed mandatory", countProgram("completed_mandatory")),
+          withNegCount("completed_all", "Completed all (incl. optional)", countProgram("completed_all")),
+          withNegCount("has_submission", "Has ≥ 1 submission", countProgram("has_submission")),
+        ],
+        selected: programInc,
+        onChange: setProgramInc,
+        excluded: programExc,
+        onExcludedChange: setProgramExc,
+      },
+    ]
+
+    if (checkpoints.length > 0) {
+      const baseRows = view === "students" ? recipients : teams
+      groups.push({
+        key: "checkpoints",
+        label: "Checkpoints",
+        searchPlaceholder: "Search checkpoints...",
+        options: checkpoints.map((cp) => {
+          const cnt = baseRows.filter((row) => (row.completed_checkpoint_ids ?? []).includes(cp.item_id)).length
+          return withNegCount(cp.item_id, cp.title, cnt)
+        }),
+        selected: cpInc,
+        onChange: setCpInc,
+        excluded: cpExc,
+        onExcludedChange: setCpExc,
       })
-      .map((t) => t.team_id)
-  }
+    }
+
+    const certOptions =
+      view === "teams" && issueKind === "individual"
+        ? [
+            withNegCount("all_issued", "All members issued", teams.filter((t) => matchTeamCert(t, "all_issued")).length),
+            withNegCount("partial_issued", "Partially issued", teams.filter((t) => matchTeamCert(t, "partial_issued")).length),
+            withNegCount("none_issued", "None issued", teams.filter((t) => matchTeamCert(t, "none_issued")).length),
+          ]
+        : [
+            withNegCount(
+              "issued",
+              "Certificate issued",
+              view === "students"
+                ? recipients.filter((r) => matchStudentCert(r, "issued")).length
+                : teams.filter((t) => matchTeamCert(t, "issued")).length,
+            ),
+          ]
+
+    groups.push(
+      {
+        key: "cert",
+        label: "Certificate",
+        searchable: false,
+        options: certOptions,
+        selected: certInc,
+        onChange: setCertInc,
+        excluded: certExc,
+        onExcludedChange: setCertExc,
+      },
+      {
+        key: "lock",
+        label: "Submission Lock",
+        searchable: false,
+        options: [
+          withNegCount(
+            "locked",
+            "Locked",
+            (view === "students" ? recipients : teams).filter((row) => row.team_locked).length,
+          ),
+        ],
+        selected: lockInc,
+        onChange: setLockInc,
+        excluded: lockExc,
+        onExcludedChange: setLockExc,
+      },
+    )
+
+    if (view === "students") {
+      groups.push({
+        key: "team",
+        label: "Team",
+        searchable: false,
+        options: [
+          withNegCount("has_team", "Has a team", recipients.filter((r) => Boolean(r.team_id)).length),
+        ],
+        selected: teamInc,
+        onChange: setTeamInc,
+        excluded: teamExc,
+        onExcludedChange: setTeamExc,
+      })
+    }
+
+    groups.push({
+      key: "ranking",
+      label: "Ranking",
+      searchable: false,
+      options: [
+        withNegCount(
+          "ranked",
+          "Ranked",
+          view === "students"
+            ? recipients.filter((r) => r.team_rank != null).length
+            : teams.filter((t) => t.rank != null).length,
+        ),
+      ],
+      selected: rankingInc,
+      onChange: setRankingInc,
+      excluded: rankingExc,
+      onExcludedChange: setRankingExc,
+    })
+
+    return groups
+  }, [
+    view,
+    issueKind,
+    recipients,
+    teams,
+    checkpoints,
+    programInc,
+    programExc,
+    cpInc,
+    cpExc,
+    certInc,
+    certExc,
+    lockInc,
+    lockExc,
+    teamInc,
+    teamExc,
+    rankingInc,
+    rankingExc,
+  ])
+
+  const activeChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; excluded?: boolean; onRemove: () => void }> = []
+    for (const g of filterGroups) {
+      if (g.type === "date-range") continue
+      for (const val of g.selected) {
+        const opt = g.options.find((o) => o.value === val)
+        if (!opt) continue
+        chips.push({
+          key: `${g.key}-inc-${val}`,
+          label: `${g.label}: ${opt.label}`,
+          onRemove: () => g.onChange(g.selected.filter((x) => x !== val)),
+        })
+      }
+      const excList = g.excluded ?? []
+      for (const val of excList) {
+        const opt = g.options.find((o) => o.value === val)
+        if (!opt) continue
+        chips.push({
+          key: `${g.key}-exc-${val}`,
+          label: `${g.label}: NOT ${opt.label}`,
+          excluded: true,
+          onRemove: () => g.onExcludedChange?.(excList.filter((x) => x !== val)),
+        })
+      }
+    }
+    return chips
+  }, [filterGroups])
 
   const switchView = (next: ViewMode) => {
     setView(next)
-    if (checkpointFilter !== "all") {
-      setSelectedIds(new Set(matchingIdsForCheckpoint(checkpointFilter, next)))
-    } else {
-      setSelectedIds(new Set())
+    setSelectedIds(new Set())
+    setCertInc([])
+    setCertExc([])
+    if (next === "teams") {
+      setTeamInc([])
+      setTeamExc([])
     }
   }
 
-  const handleCheckpointChange = (nextFilter: string) => {
-    setCheckpointFilter(nextFilter)
-    if (nextFilter === "all") {
-      setSelectedIds(new Set())
-    } else {
-      setSelectedIds(new Set(matchingIdsForCheckpoint(nextFilter, view)))
+  const switchIssueKind = (next: "individual" | "team") => {
+    setIssueKind(next)
+    setPrimaryEmailTemplateId(null)
+    if (view === "teams") {
+      setCertInc([])
+      setCertExc([])
     }
   }
 
@@ -218,54 +557,102 @@ export function CompetitionCertificatesModal({
     })
   }
 
-  const applyQuickSelect = (mode: string) => {
-    const next = new Set<string>()
-    if (view === "students") {
-      for (const r of filteredStudents) {
-        const reqDone = r.required_submissions_done ?? r.submissions_done
-        const reqTotal = r.required_submissions_total
-        const optDone = r.optional_submissions_done ?? 0
-        const optTotal = r.optional_submissions_total ?? 0
-        const issued =
-          issueKind === "team"
-            ? (r.team_cert_issued ?? false)
-            : (r.student_cert_issued ?? r.certificate_issued)
-        if (
-          mode === "all" ||
-          (mode === "mandatory" && reqTotal > 0 && reqDone >= reqTotal) ||
-          (mode === "completed" && reqTotal > 0 && reqDone >= reqTotal && optDone >= optTotal) ||
-          (mode === "one" && reqDone >= 1) ||
-          (mode === "locked" && r.team_locked) ||
-          (mode === "new" && !issued && (issueKind === "individual" || Boolean(r.team_id))) ||
-          (mode === "noteam" && !r.team_id)
-        ) {
-          next.add(r.registration_id)
-        }
-      }
-    } else {
-      for (const t of filteredTeams) {
-        const teamNeedsCert =
-          issueKind === "individual"
-            ? t.member_student_certs_issued < t.member_count
-            : !t.team_cert_issued
-        if (
-          mode === "all" ||
-          (mode === "mandatory" && t.required_submissions_total > 0 && t.required_submissions_done >= t.required_submissions_total) ||
-          (mode === "completed" &&
-            t.required_submissions_total > 0 &&
-            t.required_submissions_done >= t.required_submissions_total &&
-            t.optional_submissions_done >= t.optional_submissions_total) ||
-          (mode === "one" && t.required_submissions_done >= 1) ||
-          (mode === "locked" && t.team_locked) ||
-          (mode === "ranked" && t.rank != null) ||
-          (mode === "unranked" && t.rank == null) ||
-          (mode === "new" && teamNeedsCert)
-        ) {
-          next.add(t.team_id)
-        }
-      }
+  const selectAllMatching = () => {
+    const ids =
+      view === "students"
+        ? filteredStudents.map((r) => r.registration_id)
+        : filteredTeams.map((t) => t.team_id)
+    setSelectedIds((prev) => new Set([...prev, ...ids]))
+  }
+
+  const refreshTemplatesAndSummary = () => {
+    queryClient.invalidateQueries({ queryKey: ["cohort-certificate-recipients", cohortId] })
+    if (program?.id) {
+      queryClient.invalidateQueries({ queryKey: ["program-certificate-templates", program.id] })
     }
-    setSelectedIds(next)
+  }
+
+  const handleExportExcel = async () => {
+    const safeCell = (val: string | number | null | undefined) => {
+      if (val === null || val === undefined) return ""
+      if (typeof val === "number") return val
+      const s = String(val)
+      return s && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
+    }
+
+    try {
+      setExportingExcel(true)
+      const XLSX = await import("xlsx")
+      const rows: Record<string, string | number>[] =
+        view === "students"
+          ? filteredStudents.map((r) => {
+              const sIssued = r.student_cert_issued ?? r.certificate_issued
+              const tIssued = r.team_cert_issued ?? false
+              const doneSet = new Set(r.completed_checkpoint_ids ?? [])
+              const row: Record<string, string | number> = {
+                "Student Name": safeCell(r.student_name),
+                Email: safeCell(r.email ?? ""),
+                Team: safeCell(r.team_name ?? "No team"),
+                Rank: r.team_rank != null ? r.team_rank : "",
+                "Mandatory Done": r.required_submissions_done ?? r.submissions_done,
+                "Mandatory Total": r.required_submissions_total,
+                "Optional Done": r.optional_submissions_done ?? 0,
+                "Optional Total": r.optional_submissions_total ?? 0,
+                Locked: r.team_locked ? "Yes" : "No",
+              }
+              for (const cp of checkpoints) {
+                row[cp.title] = doneSet.has(cp.item_id) ? "Yes" : "No"
+              }
+              row["Student Cert"] = sIssued ? "Issued" : "Not issued"
+              row["Student Cert Date"] = r.student_cert_generated_at
+                ? r.student_cert_generated_at.slice(0, 10)
+                : r.certificate_generated_at
+                  ? r.certificate_generated_at.slice(0, 10)
+                  : ""
+              row["Team Cert"] = !r.team_id ? "N/A" : tIssued ? "Issued" : "Not issued"
+              row["Team Cert Date"] = r.team_cert_generated_at ? r.team_cert_generated_at.slice(0, 10) : ""
+              return row
+            })
+          : filteredTeams.map((t) => {
+              const doneSet = new Set(t.completed_checkpoint_ids ?? [])
+              const row: Record<string, string | number> = {
+                Rank: t.rank != null ? t.rank : "",
+                Team: safeCell(t.team_name),
+                Members: t.member_count,
+                "Mandatory Done": t.required_submissions_done,
+                "Mandatory Total": t.required_submissions_total,
+                "Optional Done": t.optional_submissions_done,
+                "Optional Total": t.optional_submissions_total,
+                Locked: t.team_locked ? "Yes" : "No",
+              }
+              for (const cp of checkpoints) {
+                row[cp.title] = doneSet.has(cp.item_id) ? "Yes" : "No"
+              }
+              row["Team Cert"] = t.team_cert_issued ? "Issued" : "Not issued"
+              row["Team Cert Date"] = t.team_cert_generated_at ? t.team_cert_generated_at.slice(0, 10) : ""
+              row["Member Certs Issued"] = `${t.member_student_certs_issued} / ${t.member_count}`
+              return row
+            })
+
+      const ws = XLSX.utils.json_to_sheet(rows)
+      const headers = rows.length > 0 ? Object.keys(rows[0]) : []
+      ws["!cols"] = headers.map((h) => {
+        const maxLen = Math.max(
+          h.length,
+          ...rows.map((r) => String(r[h] ?? "").length),
+        )
+        return { wch: Math.max(10, Math.min(maxLen + 3, 44)) }
+      })
+
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, view === "students" ? "Students" : "Teams")
+      const safeName = (cohortName || "cohort").replace(/[^a-z0-9_-]+/gi, "_").replace(/^_+|_+$/g, "") || "cohort"
+      XLSX.writeFile(wb, `${safeName}_${view}_certificates.xlsx`)
+    } catch (e: unknown) {
+      toast.error(getErrorMessage(e, "Failed to export Excel"))
+    } finally {
+      setExportingExcel(false)
+    }
   }
 
   const sendMutation = useMutation({
@@ -304,7 +691,7 @@ export function CompetitionCertificatesModal({
         const targetRegIds =
           ids.length > 0
             ? ids
-            : search.trim() || checkpointFilter !== "all"
+            : search.trim() || hasActiveFilters
               ? filteredStudents.map((r) => r.registration_id)
               : undefined
         await downloadCompetitionCertificatesApi(
@@ -315,7 +702,7 @@ export function CompetitionCertificatesModal({
           targetRegIds,
           primaryTemplateId,
           null,
-          issueKind
+          issueKind,
         )
       } else {
         const targetTeams =
@@ -329,7 +716,7 @@ export function CompetitionCertificatesModal({
           regIds.length > 0 ? regIds : undefined,
           primaryTemplateId,
           null,
-          issueKind
+          issueKind,
         )
       }
     },
@@ -368,30 +755,41 @@ export function CompetitionCertificatesModal({
 
   if (!open) return null
 
-  const primaryOptions = allTemplates
-  const secondaryOptions = allTemplates
+  const templateSelectOptions = allTemplates.map((t) => ({
+    value: t.id,
+    label: t.name,
+  }))
+  const emailSelectOptions = emailTemplates.map((et) => ({
+    value: et.id,
+    label: et.name,
+  }))
+
+  const visibleCount = view === "students" ? filteredStudents.length : filteredTeams.length
+  const totalCount = view === "students" ? recipients.length : teams.length
 
   const renderProgressChips = (
     reqDone: number,
     reqTotal: number,
     optDone: number,
     optTotal: number,
-    locked: boolean
+    locked: boolean,
   ) => {
     const reqComplete = reqTotal > 0 && reqDone >= reqTotal
     const optComplete = optTotal > 0 && optDone >= optTotal
     return (
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <span
-          className={`px-2 py-0.5 rounded-[10px] border ${reqComplete ? "border-emerald-500/50 text-emerald-500" : "border-border text-foreground"
-            }`}
+          className={`px-2 py-0.5 rounded-[10px] border ${
+            reqComplete ? "border-emerald-500/50 text-emerald-500" : "border-border text-foreground"
+          }`}
         >
           Mandatory {reqDone}/{reqTotal}
         </span>
         {optTotal > 0 && (
           <span
-            className={`px-2 py-0.5 rounded-[10px] border ${optComplete ? "border-emerald-500/50 text-emerald-500" : "border-border text-muted-foreground"
-              }`}
+            className={`px-2 py-0.5 rounded-[10px] border ${
+              optComplete ? "border-emerald-500/50 text-emerald-500" : "border-border text-muted-foreground"
+            }`}
           >
             Optional {optDone}/{optTotal}
           </span>
@@ -430,292 +828,314 @@ export function CompetitionCertificatesModal({
   const body = (
     <div className="space-y-4">
       {!readOnly && (
-      <div className="bg-card border border-border rounded-[10px] p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-border">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-medium text-muted-foreground">Certificate to issue</span>
-            <div className="inline-flex rounded-[10px] border border-border overflow-hidden text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setIssueKind("individual")
+        <div className="bg-card border border-border rounded-[10px] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-border">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs font-medium text-muted-foreground">Certificate to issue</span>
+              <div className="inline-flex rounded-[10px] border border-border overflow-hidden text-xs">
+                <button
+                  type="button"
+                  onClick={() => switchIssueKind("individual")}
+                  className={`px-3 py-1.5 font-medium transition-colors cursor-pointer ${
+                    issueKind === "individual"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-foreground hover:bg-muted/50"
+                  }`}
+                >
+                  Individual certificates
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchIssueKind("team")}
+                  className={`px-3 py-1.5 font-medium transition-colors cursor-pointer ${
+                    issueKind === "team"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-foreground hover:bg-muted/50"
+                  }`}
+                >
+                  Team certificates
+                </button>
+              </div>
+            </div>
+            {view === "teams" && issueKind === "individual" && (
+              <span className="text-xs text-muted-foreground">
+                Members of selected teams will each receive an individual certificate.
+              </span>
+            )}
+          </div>
+
+          <div className={`grid grid-cols-1 ${willSendEmail ? "md:grid-cols-2" : ""} gap-4`}>
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground block">1. Certificate template</span>
+              {program ? (
+                <SplitSelectButton
+                  value={primaryTemplateId}
+                  options={templateSelectOptions}
+                  onChange={setPrimaryTemplateId}
+                  actionLabel={
+                    <>
+                      <Plus size={13} />
+                      <span>New</span>
+                    </>
+                  }
+                  onAction={() => setStudioModalOpen(true)}
+                  placeholder="Select certificate template..."
+                  ariaLabel="Certificate template"
+                />
+              ) : (
+                <select
+                  value={primaryTemplateId}
+                  onChange={(e) => setPrimaryTemplateId(e.target.value)}
+                  className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                >
+                  {allTemplates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {willSendEmail && (
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium text-muted-foreground block">2. Email template</span>
+                <SplitSelectButton
+                  value={primaryEmailTemplateId}
+                  options={emailSelectOptions}
+                  onChange={setPrimaryEmailTemplateId}
+                  actionLabel="Manage"
+                  onAction={() => setEmailModalOpen(true)}
+                  placeholder="Select email template..."
+                  ariaLabel="Email template"
+                />
+                <div className="flex items-center gap-4 text-xs text-primary pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowTestInput((v) => !v)}
+                    className="hover:underline cursor-pointer"
+                  >
+                    Send test email
+                  </button>
+                </div>
+                {showTestInput && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="email"
+                      value={testEmailAddress}
+                      onChange={(e) => setTestEmailAddress(e.target.value)}
+                      placeholder="you@example.com"
+                      className="flex-1 h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs text-foreground"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => testEmailMutation.mutate()}
+                      disabled={testEmailMutation.isPending}
+                      className="h-8 px-3 rounded-[10px] bg-primary text-primary-foreground text-xs font-medium disabled:opacity-50 cursor-pointer"
+                    >
+                      {testEmailMutation.isPending ? "Sending..." : "Send"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 pt-2 border-t border-border text-sm">
+            <span className="text-xs font-medium text-muted-foreground">3. Delivery</span>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="radio"
+                name={`delivery-${cohortId}`}
+                checked={deliveryMode === "email"}
+                onChange={() => {
+                  setDeliveryMode("email")
                   setPrimaryEmailTemplateId(null)
                 }}
-                className={`px-3 py-1.5 font-medium transition-colors cursor-pointer ${
-                  issueKind === "individual"
-                    ? "bg-primary text-primary-foreground"
-                    : "text-foreground hover:bg-muted/50"
+                className="accent-primary"
+              />
+              <span>Email with PDF attached</span>
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="radio"
+                name={`delivery-${cohortId}`}
+                checked={deliveryMode === "publish"}
+                onChange={() => {
+                  setDeliveryMode("publish")
+                  setPrimaryEmailTemplateId(null)
+                }}
+                className="accent-primary"
+              />
+              <span>Publish to profile only</span>
+            </label>
+            {deliveryMode === "publish" && (
+              <label className="inline-flex items-center gap-2 cursor-pointer pl-2 border-l border-border text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={notifyByEmail}
+                  onChange={(e) => setNotifyByEmail(e.target.checked)}
+                  className="accent-primary"
+                />
+                <span>Notify by email</span>
+              </label>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Recipients Toolbar: View toggle + Search + MultiFilterPopover + Download PDF */}
+      <div className="space-y-2.5">
+        <div className="flex flex-col md:flex-row md:items-center gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex rounded-[10px] border border-border bg-card overflow-hidden text-sm shrink-0">
+              <button
+                type="button"
+                onClick={() => switchView("students")}
+                className={`px-4 py-1.5 font-medium transition-colors cursor-pointer ${
+                  view === "students" ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted/50"
                 }`}
               >
-                Individual certificates
+                Students
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setIssueKind("team")
-                  setPrimaryEmailTemplateId(null)
-                }}
-                className={`px-3 py-1.5 font-medium transition-colors cursor-pointer ${
-                  issueKind === "team"
-                    ? "bg-primary text-primary-foreground"
-                    : "text-foreground hover:bg-muted/50"
+                onClick={() => switchView("teams")}
+                className={`px-4 py-1.5 font-medium transition-colors cursor-pointer ${
+                  view === "teams" ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted/50"
                 }`}
               >
-                Team certificates
+                Teams
+              </button>
+            </div>
+            <div className="md:hidden flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleExportExcel()}
+                disabled={exportingExcel || visibleCount === 0}
+                className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs font-medium text-foreground hover:bg-muted/50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>{exportingExcel ? "…" : "Excel"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadMutation.mutate()}
+                disabled={downloadMutation.isPending}
+                className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-[10px] border border-border bg-card text-xs font-medium text-foreground hover:bg-muted/50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{downloadMutation.isPending ? "…" : "PDF"}</span>
               </button>
             </div>
           </div>
-          {view === "teams" && issueKind === "individual" && (
-            <span className="text-xs text-muted-foreground">
-              Members of selected teams will each receive an individual certificate.
-            </span>
-          )}
-        </div>
 
-        <div className={`grid grid-cols-1 ${willSendEmail ? "md:grid-cols-2" : ""} gap-4`}>
-          <label className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground block">1. Certificate template</span>
-            <select
-              value={primaryTemplateId}
-              onChange={(e) => setPrimaryTemplateId(e.target.value)}
-              className="w-full h-9 px-3 rounded-[10px] border border-border bg-background text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              {primaryOptions.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {willSendEmail && (
-            <div className="space-y-1.5">
-              <span className="text-xs font-medium text-muted-foreground block">2. Email template</span>
-              <select
-                value={primaryEmailTemplateId}
-                onChange={(e) => setPrimaryEmailTemplateId(e.target.value)}
-                className="w-full h-9 px-3 rounded-[10px] border border-border bg-background text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-              >
-                {emailTemplates.map((et) => (
-                  <option key={et.id} value={et.id}>
-                    {et.name}
-                  </option>
-                ))}
-              </select>
-              <div className="flex items-center gap-4 text-xs text-primary pt-0.5">
-                <button type="button" onClick={() => setEmailModalOpen(true)} className="hover:underline">
-                  Manage email templates
-                </button>
-                <button type="button" onClick={() => setShowTestInput((v) => !v)} className="hover:underline">
-                  Send test
-                </button>
-              </div>
-              {showTestInput && (
-                <div className="flex items-center gap-2 pt-1">
-                  <input
-                    type="email"
-                    value={testEmailAddress}
-                    onChange={(e) => setTestEmailAddress(e.target.value)}
-                    placeholder="you@example.com"
-                    className="flex-1 h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs text-foreground"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => testEmailMutation.mutate()}
-                    disabled={testEmailMutation.isPending}
-                    className="h-8 px-3 rounded-[10px] bg-primary text-primary-foreground text-xs font-medium disabled:opacity-50"
-                  >
-                    {testEmailMutation.isPending ? "Sending..." : "Send"}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-5 pt-2 border-t border-border text-sm">
-          <span className="text-xs font-medium text-muted-foreground">3. Delivery</span>
-          <label className="inline-flex items-center gap-2 cursor-pointer">
-            <input
-              type="radio"
-              name={`delivery-${cohortId}`}
-              checked={deliveryMode === "email"}
-              onChange={() => {
-                setDeliveryMode("email")
-                setPrimaryEmailTemplateId(null)
-              }}
-              className="accent-primary"
-            />
-            <span>Email with PDF attached</span>
-          </label>
-          <label className="inline-flex items-center gap-2 cursor-pointer">
-            <input
-              type="radio"
-              name={`delivery-${cohortId}`}
-              checked={deliveryMode === "publish"}
-              onChange={() => {
-                setDeliveryMode("publish")
-                setPrimaryEmailTemplateId(null)
-              }}
-              className="accent-primary"
-            />
-            <span>Publish to profile only</span>
-          </label>
-          {deliveryMode === "publish" && (
-            <label className="inline-flex items-center gap-2 cursor-pointer pl-2 border-l border-border text-xs text-muted-foreground">
-              <input
-                type="checkbox"
-                checked={notifyByEmail}
-                onChange={(e) => setNotifyByEmail(e.target.checked)}
-                className="accent-primary"
-              />
-              <span>Notify by email</span>
-            </label>
-          )}
-        </div>
-      </div>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-[10px] border border-border overflow-hidden text-sm">
-          <button
-            type="button"
-            onClick={() => switchView("students")}
-            className={`px-4 py-1.5 font-medium transition-colors ${view === "students" ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted/50"
-              }`}
-          >
-            Students
-          </button>
-          <button
-            type="button"
-            onClick={() => switchView("teams")}
-            className={`px-4 py-1.5 font-medium transition-colors ${view === "teams" ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted/50"
-              }`}
-          >
-            Teams
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <div className="flex items-center gap-2 flex-1 min-w-0">
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={view === "students" ? "Search students..." : "Search teams..."}
-              className="h-8 pl-8 pr-3 rounded-[10px] border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              placeholder={view === "students" ? "Search students, email, or team..." : "Search teams..."}
+              className="h-9 px-3 flex-1 min-w-0 md:max-w-xs rounded-[10px] border border-border bg-card text-xs sm:text-sm text-foreground focus:outline-none focus:border-primary transition-colors"
             />
-          </div>
-          <button
-            type="button"
-            onClick={() => downloadMutation.mutate()}
-            disabled={downloadMutation.isPending}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] border border-border text-xs font-medium text-foreground hover:bg-muted/50 disabled:opacity-50"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>{downloadMutation.isPending ? "Preparing..." : "Download PDF"}</span>
-          </button>
-        </div>
-      </div>
-
-      {checkpoints.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium">
-            <Flag className="w-3.5 h-3.5 text-primary" />
-            <span>Checkpoint filter:</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => handleCheckpointChange("all")}
-            className={`px-3 py-1 rounded-[10px] border transition-colors cursor-pointer ${
-              checkpointFilter === "all"
-                ? "bg-primary text-primary-foreground border-transparent font-medium"
-                : "border-border text-foreground hover:bg-muted/50"
-            }`}
-          >
-            All ({view === "students" ? recipients.length : teams.length})
-          </button>
-          {checkpoints.map((cp) => {
-            const active = checkpointFilter === cp.item_id
-            const count = checkpointCounts[cp.item_id] ?? 0
-            return (
+            <MultiFilterPopover
+              groups={filterGroups}
+              onClearAll={clearAllFilters}
+              matchMode={filterMatchMode}
+              onMatchModeChange={setFilterMatchMode}
+              panelClassName="sm:w-[540px]"
+            />
+            <div className="hidden md:flex items-center gap-2 ml-auto shrink-0">
               <button
-                key={cp.item_id}
                 type="button"
-                onClick={() => handleCheckpointChange(active ? "all" : cp.item_id)}
-                className={`px-3 py-1 rounded-[10px] border transition-colors cursor-pointer ${
-                  active
-                    ? "bg-primary text-primary-foreground border-transparent font-medium"
-                    : "border-border text-foreground hover:bg-muted/50"
+                onClick={() => void handleExportExcel()}
+                disabled={exportingExcel || visibleCount === 0}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[10px] border border-border bg-card text-xs font-medium text-foreground hover:bg-muted/50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>{exportingExcel ? "Exporting..." : "Export Excel"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadMutation.mutate()}
+                disabled={downloadMutation.isPending}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[10px] border border-border bg-card text-xs font-medium text-foreground hover:bg-muted/50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{downloadMutation.isPending ? "Preparing..." : "Download PDF"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Active filter chips */}
+        {activeChips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeChips.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setFilterMatchMode((m) => (m === "all" ? "any" : "all"))}
+                title="Click to switch between matching All (AND) and Any (OR)"
+                className="inline-flex items-center px-2 py-1 rounded-[10px] border border-border bg-card text-[11px] font-semibold text-muted-foreground hover:text-foreground hover:border-primary/60 transition-colors cursor-pointer"
+              >
+                Match: {filterMatchMode === "all" ? "All (AND)" : "Any (OR)"}
+              </button>
+            )}
+            {activeChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={chip.onRemove}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] border text-xs font-medium transition-colors cursor-pointer ${
+                  chip.excluded
+                    ? "border-rose-500/50 bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/15"
+                    : "border-primary/40 bg-primary/5 text-foreground hover:bg-primary/10"
                 }`}
               >
-                {cp.title} ({count})
+                <span>{chip.label}</span>
+                <X size={11} className={chip.excluded ? "opacity-75" : "text-muted-foreground"} />
               </button>
-            )
-          })}
-          {checkpoints.length > 1 && (
+            ))}
             <button
               type="button"
-              onClick={() =>
-                handleCheckpointChange(checkpointFilter === "all_completed" ? "all" : "all_completed")
-              }
-              className={`px-3 py-1 rounded-[10px] border transition-colors cursor-pointer ${
-                checkpointFilter === "all_completed"
-                  ? "bg-primary text-primary-foreground border-transparent font-medium"
-                  : "border-border text-foreground hover:bg-muted/50"
-              }`}
+              onClick={clearAllFilters}
+              className="px-2 py-1 text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
             >
-              All checkpoints ({checkpointCounts.all_completed ?? 0})
+              Clear all
             </button>
+          </div>
+        )}
+
+        {/* Match count + one-click Select all matching */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-0.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-muted-foreground tabular-nums">
+              Showing {visibleCount} of {totalCount} {view}
+            </span>
+            {!readOnly && visibleCount > 0 && (
+              <button
+                type="button"
+                onClick={selectAllMatching}
+                className="font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Select all {visibleCount} matching
+              </button>
+            )}
+            {!readOnly && selectedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                Clear selection ({selectedIds.size})
+              </button>
+            )}
+          </div>
+          {!readOnly && (
+            <span className="text-muted-foreground tabular-nums">{selectedIds.size} selected</span>
           )}
         </div>
-      )}
-
-      {!readOnly && (
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="text-muted-foreground font-medium">Quick select:</span>
-        {(view === "students"
-          ? [
-            { id: "all", label: "All" },
-            { id: "mandatory", label: "Completed all mandatory" },
-            { id: "completed", label: "Completed all" },
-            { id: "one", label: "≥ 1 submission" },
-            { id: "locked", label: "Locked" },
-            { id: "new", label: "Not issued yet" },
-            { id: "noteam", label: "No team" },
-          ]
-          : [
-            { id: "all", label: "All" },
-            { id: "mandatory", label: "Completed all mandatory" },
-            { id: "completed", label: "Completed all" },
-            { id: "one", label: "≥ 1 submission" },
-            { id: "locked", label: "Locked" },
-            { id: "ranked", label: "Ranked" },
-            { id: "unranked", label: "Unranked" },
-            { id: "new", label: "Not issued yet" },
-          ]
-        ).map((chip) => (
-          <button
-            key={chip.id}
-            type="button"
-            onClick={() => applyQuickSelect(chip.id)}
-            className="px-3 py-1 rounded-[10px] border border-border text-foreground hover:bg-muted/50 transition-colors"
-          >
-            {chip.label}
-          </button>
-        ))}
-        {selectedIds.size > 0 && (
-          <button
-            type="button"
-            onClick={() => setSelectedIds(new Set())}
-            className="px-3 py-1 rounded-[10px] border border-border text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
-          >
-            Clear ({selectedIds.size})
-          </button>
-        )}
       </div>
-      )}
 
       <div className="bg-card border border-border rounded-[10px] overflow-x-auto">
         {isLoading ? (
@@ -728,21 +1148,25 @@ export function CompetitionCertificatesModal({
             <thead className="text-xs text-muted-foreground bg-background border-b border-border">
               <tr>
                 {!readOnly && (
-                <th className="p-3 w-8">
-                  <input
-                    type="checkbox"
-                    aria-label="Toggle all students"
-                    checked={filteredStudents.length > 0 && filteredStudents.every((r) => selectedIds.has(r.registration_id))}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setSelectedIds(new Set(filteredStudents.map((r) => r.registration_id)))
-                      } else {
-                        setSelectedIds(new Set())
+                  <th className="p-3 w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Toggle all students"
+                      checked={
+                        filteredStudents.length > 0 &&
+                        filteredStudents.every((r) => selectedIds.has(r.registration_id))
                       }
-                    }}
-                    className="accent-primary"
-                  />
-                </th>
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedIds((prev) => new Set([...prev, ...filteredStudents.map((r) => r.registration_id)]))
+                        } else {
+                          const visibleSet = new Set(filteredStudents.map((r) => r.registration_id))
+                          setSelectedIds((prev) => new Set([...prev].filter((id) => !visibleSet.has(id))))
+                        }
+                      }}
+                      className="accent-primary"
+                    />
+                  </th>
                 )}
                 <th className="p-3 text-left">Student</th>
                 <th className="p-3 text-left">Team</th>
@@ -763,14 +1187,14 @@ export function CompetitionCertificatesModal({
                     className={`border-t border-border ${primaryIssued && skipAlreadyIssued ? "opacity-65" : ""}`}
                   >
                     {!readOnly && (
-                    <td className="p-3">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleRow(r.registration_id)}
-                        className="accent-primary"
-                      />
-                    </td>
+                      <td className="p-3">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleRow(r.registration_id)}
+                          className="accent-primary"
+                        />
+                      </td>
                     )}
                     <td className="p-3">
                       <div className="font-medium text-foreground">{r.student_name}</div>
@@ -795,7 +1219,7 @@ export function CompetitionCertificatesModal({
                           r.required_submissions_total,
                           r.optional_submissions_done ?? 0,
                           r.optional_submissions_total ?? 0,
-                          r.team_locked
+                          r.team_locked,
                         )}
                         {checkpoints.length > 0 && r.team_id && (
                           <span
@@ -829,21 +1253,25 @@ export function CompetitionCertificatesModal({
             <thead className="text-xs text-muted-foreground bg-background border-b border-border">
               <tr>
                 {!readOnly && (
-                <th className="p-3 w-8">
-                  <input
-                    type="checkbox"
-                    aria-label="Toggle all teams"
-                    checked={filteredTeams.length > 0 && filteredTeams.every((t) => selectedIds.has(t.team_id))}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setSelectedIds(new Set(filteredTeams.map((t) => t.team_id)))
-                      } else {
-                        setSelectedIds(new Set())
+                  <th className="p-3 w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Toggle all teams"
+                      checked={
+                        filteredTeams.length > 0 &&
+                        filteredTeams.every((t) => selectedIds.has(t.team_id))
                       }
-                    }}
-                    className="accent-primary"
-                  />
-                </th>
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedIds((prev) => new Set([...prev, ...filteredTeams.map((t) => t.team_id)]))
+                        } else {
+                          const visibleSet = new Set(filteredTeams.map((t) => t.team_id))
+                          setSelectedIds((prev) => new Set([...prev].filter((id) => !visibleSet.has(id))))
+                        }
+                      }}
+                      className="accent-primary"
+                    />
+                  </th>
                 )}
                 <th className="p-3 text-left">Rank</th>
                 <th className="p-3 text-left">Team</th>
@@ -865,14 +1293,14 @@ export function CompetitionCertificatesModal({
                     className={`border-t border-border ${primaryIssued && skipAlreadyIssued ? "opacity-65" : ""}`}
                   >
                     {!readOnly && (
-                    <td className="p-3">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleRow(t.team_id)}
-                        className="accent-primary"
-                      />
-                    </td>
+                      <td className="p-3">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleRow(t.team_id)}
+                          className="accent-primary"
+                        />
+                      </td>
                     )}
                     <td className="p-3 font-medium">{t.rank != null ? t.rank : "—"}</td>
                     <td className="p-3 font-medium text-foreground">{t.team_name}</td>
@@ -884,7 +1312,7 @@ export function CompetitionCertificatesModal({
                           t.required_submissions_total,
                           t.optional_submissions_done,
                           t.optional_submissions_total,
-                          t.team_locked
+                          t.team_locked,
                         )}
                         {checkpoints.length > 0 && (
                           <span
@@ -919,98 +1347,127 @@ export function CompetitionCertificatesModal({
       </div>
 
       {!readOnly && (
-      <div className="bg-card border border-border rounded-[10px] p-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-6">
-          <label className="inline-flex items-center gap-2.5 text-sm font-medium text-foreground cursor-pointer">
-            <input
-              type="checkbox"
-              checked={alsoSendOther}
-              onChange={(e) => setAlsoSendOther(e.target.checked)}
-              className="w-[18px] h-[18px] accent-primary cursor-pointer"
-            />
-            <span>
-              {issueKind === "individual"
-                ? "Also send team certificate"
-                : "Also send each member their student certificate"}
-            </span>
-          </label>
-
-          <label className="inline-flex items-center gap-2.5 text-sm font-medium text-foreground cursor-pointer">
-            <input
-              type="checkbox"
-              checked={skipAlreadyIssued}
-              onChange={(e) => setSkipAlreadyIssued(e.target.checked)}
-              className="w-[18px] h-[18px] accent-primary cursor-pointer"
-            />
-            <span>Skip already issued</span>
-          </label>
-        </div>
-
-        {alsoSendOther && (
-          <div className="pt-2 border-t border-border">
-            <label className="space-y-1.5 block max-w-md">
-              <span className="text-xs font-medium text-muted-foreground block">
-                {issueKind === "individual" ? "Team certificate template" : "Student certificate template"}
+        <div className="bg-card border border-border rounded-[10px] p-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-6">
+            <label className="inline-flex items-center gap-2.5 text-sm font-medium text-foreground cursor-pointer">
+              <input
+                type="checkbox"
+                checked={alsoSendOther}
+                onChange={(e) => setAlsoSendOther(e.target.checked)}
+                className="w-[18px] h-[18px] accent-primary cursor-pointer"
+              />
+              <span>
+                {issueKind === "individual"
+                  ? "Also send team certificate"
+                  : "Also send each member their student certificate"}
               </span>
-              <select
-                value={secondaryTemplateId}
-                onChange={(e) => setSecondaryTemplateId(e.target.value)}
-                className="w-full h-9 px-3 rounded-[10px] border border-border bg-background text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-              >
-                {secondaryOptions.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+            </label>
+
+            <label className="inline-flex items-center gap-2.5 text-sm font-medium text-foreground cursor-pointer">
+              <input
+                type="checkbox"
+                checked={skipAlreadyIssued}
+                onChange={(e) => setSkipAlreadyIssued(e.target.checked)}
+                className="w-[18px] h-[18px] accent-primary cursor-pointer"
+              />
+              <span>Skip already issued</span>
             </label>
           </div>
-        )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="font-semibold text-foreground">{selectedIds.size} selected</span>
-            {view === "teams" && selectedIds.size > 0 && (
-              <span className="text-muted-foreground">{selectedTeamMemberCount} students</span>
-            )}
-            {unrankedSelected && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-rose-500">
-                <AlertCircle className="w-3.5 h-3.5" />
-                <span>Unranked teams selected</span>
+          {alsoSendOther && (
+            <div className="pt-2 border-t border-border">
+              <div className="space-y-1.5 max-w-md">
+                <span className="text-xs font-medium text-muted-foreground block">
+                  {issueKind === "individual" ? "Team certificate template" : "Student certificate template"}
+                </span>
+                {program ? (
+                  <SplitSelectButton
+                    value={secondaryTemplateId}
+                    options={templateSelectOptions}
+                    onChange={setSecondaryTemplateId}
+                    actionLabel={
+                      <>
+                        <Plus size={13} />
+                        <span>New</span>
+                      </>
+                    }
+                    onAction={() => setStudioModalOpen(true)}
+                    placeholder="Select certificate template..."
+                    ariaLabel="Secondary certificate template"
+                  />
+                ) : (
+                  <select
+                    value={secondaryTemplateId}
+                    onChange={(e) => setSecondaryTemplateId(e.target.value)}
+                    className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  >
+                    {allTemplates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="font-semibold text-foreground">{selectedIds.size} selected</span>
+              {view === "teams" && selectedIds.size > 0 && (
+                <span className="text-muted-foreground">{selectedTeamMemberCount} students</span>
+              )}
+              {unrankedSelected && (
+                <span className="inline-flex items-center gap-1.5 text-xs text-rose-500">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>Unranked teams selected</span>
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={selectedIds.size === 0 || sendMutation.isPending}
+              onClick={() => sendMutation.mutate()}
+              className="inline-flex items-center gap-2 h-9 px-5 rounded-[10px] bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+            >
+              {sendMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <SendHorizonal className="w-4 h-4" />}
+              <span>
+                {deliveryMode === "publish" && !notifyByEmail
+                  ? selectedIds.size > 0
+                    ? `Publish to ${selectedIds.size}`
+                    : "Publish"
+                  : selectedIds.size > 0
+                    ? `Send to ${selectedIds.size}`
+                    : "Send"}
               </span>
-            )}
+            </button>
           </div>
-
-          <button
-            type="button"
-            disabled={selectedIds.size === 0 || sendMutation.isPending}
-            onClick={() => sendMutation.mutate()}
-            className="inline-flex items-center gap-2 h-9 px-5 rounded-[10px] bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 disabled:opacity-50"
-          >
-            {sendMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <SendHorizonal className="w-4 h-4" />}
-            <span>
-              {deliveryMode === "publish" && !notifyByEmail
-                ? selectedIds.size > 0
-                  ? `Publish to ${selectedIds.size}`
-                  : "Publish"
-                : selectedIds.size > 0
-                  ? `Send to ${selectedIds.size}`
-                  : "Send"}
-            </span>
-          </button>
         </div>
-      </div>
       )}
 
       <CertificateEmailTemplatesModal
         open={emailModalOpen}
-        onClose={() => setEmailModalOpen(false)}
+        onClose={() => {
+          setEmailModalOpen(false)
+          refreshTemplatesAndSummary()
+        }}
         cohortId={cohortId}
         initialTemplateId={primaryEmailTemplateId}
-        onUpdated={() => {
-          queryClient.invalidateQueries({ queryKey: ["cohort-certificate-recipients", cohortId] })
-        }}
+        onUpdated={refreshTemplatesAndSummary}
       />
+
+      {studioModalOpen && program && (
+        <ProgramCertificateStudioModal
+          program={program}
+          onClose={() => {
+            setStudioModalOpen(false)
+            refreshTemplatesAndSummary()
+          }}
+          onUpdated={refreshTemplatesAndSummary}
+        />
+      )}
     </div>
   )
 
@@ -1029,7 +1486,7 @@ export function CompetitionCertificatesModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-[10px] text-muted-foreground hover:text-foreground hover:bg-muted/50"
+            className="p-1.5 rounded-[10px] text-muted-foreground hover:text-foreground hover:bg-muted/50 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1037,6 +1494,6 @@ export function CompetitionCertificatesModal({
         {body}
       </div>
     </div>,
-    document.body
+    document.body,
   )
 }

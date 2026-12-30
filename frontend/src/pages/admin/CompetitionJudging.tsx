@@ -153,6 +153,11 @@ export default function CompetitionJudging() {
         cohortId={cohort.id}
         cohortName={cohort.name}
         programName={cohort.program_name ?? undefined}
+        program={
+          cohort.program_id
+            ? { id: cohort.program_id, name: cohort.program_name ?? cohort.name }
+            : null
+        }
         open={certificatesOpen}
         onClose={() => setCertificatesOpen(false)}
       />

@@ -1,17 +1,20 @@
 import { FileText } from "lucide-react"
 import type { ProgramCertificateTemplate } from "@/types/sessions"
+import type { StudioProgramRef } from "@/pages/admin/components/ProgramCertificateStudioModal"
 import { CompetitionCertificatesModal } from "@/pages/admin/components/CompetitionCertificatesModal"
 
 export function CohortCertificatesPanel({
   cohortId,
   cohortName,
   programName,
+  program,
   onOpenExcuseLetter,
   readOnly = false,
 }: {
   cohortId: string
   cohortName: string
   programName?: string
+  program?: StudioProgramRef | null
   programTemplates?: ProgramCertificateTemplate[]
   onOpenExcuseLetter?: () => void
   readOnly?: boolean
@@ -35,6 +38,7 @@ export function CohortCertificatesPanel({
         cohortId={cohortId}
         cohortName={cohortName}
         programName={programName}
+        program={program}
         embedded
         readOnly={readOnly}
       />
