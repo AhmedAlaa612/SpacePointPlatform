@@ -383,7 +383,7 @@ export function MultiFilterPopover({
                                     aria-pressed={checked}
                                     onClick={() => toggleOption(activeGroup, opt.value)}
                                     className={cn(
-                                      "w-6 h-5 inline-flex items-center justify-center cursor-pointer transition-colors",
+                                      "w-6 h-5 px-0 inline-flex items-center justify-center cursor-pointer transition-colors focus:outline-none",
                                       checked
                                         ? "bg-primary text-primary-foreground"
                                         : "text-muted-foreground hover:text-foreground hover:bg-secondary",
@@ -399,7 +399,7 @@ export function MultiFilterPopover({
                                     aria-pressed={excluded}
                                     onClick={() => toggleExcludedOption(activeGroup, opt.value)}
                                     className={cn(
-                                      "w-6 h-5 inline-flex items-center justify-center cursor-pointer transition-colors",
+                                      "w-6 h-5 px-0 inline-flex items-center justify-center cursor-pointer transition-colors focus:outline-none",
                                       excluded
                                         ? "bg-rose-600 text-white"
                                         : "text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 hover:bg-secondary",

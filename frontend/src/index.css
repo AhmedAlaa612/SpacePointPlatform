@@ -940,7 +940,7 @@ body:not(:has(.sp-legacy-lms)) a.bg-primary {
   border-radius: var(--sp-control-radius) !important;
 }
 
-body:not(:has(.sp-legacy-lms)) button:has(> svg:only-child):not(.orbit-ui *):not([class*="px-"]):not([class*="gap-"]):not(.bg-primary):not([class*="bg-[#653F84]"]):not([style*="background"]),
+body:not(:has(.sp-legacy-lms)) button:has(> svg:only-child):not(.orbit-ui *):not([class*="px-"]):not([class*="gap-"]):not(.bg-primary):not([class*="bg-[#653F84]"]):not([class*="bg-rose-"]):not([style*="background"]),
 body:not(:has(.sp-legacy-lms)) div:has(> svg:only-child):not(.orbit-ui *):not([class*="px-"]):not([class*="gap-"]):not([style*="background"]),
 body:not(:has(.sp-legacy-lms)) span:has(> svg:only-child):not(.orbit-ui *):not([class*="px-"]):not([class*="gap-"]):not([style*="background"]) {
   background-color: transparent !important;
