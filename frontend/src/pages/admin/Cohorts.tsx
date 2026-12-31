@@ -11,6 +11,7 @@ import {
   getCohortsPagedApi, createCohortApi, updateCohortApi, deleteCohortApi,
 } from "@/api/sessions/cohorts"
 import { PaginationBar } from "@/components/ui/PaginationBar"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Modal, Field, ModalActions, ConfirmDialog, Spinner, PageHeader, EmptyState } from "@/pages/admin/components/common"
@@ -181,30 +182,41 @@ export default function Cohorts() {
             className="w-full h-9 pl-9 pr-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors"
           />
         </div>
-        <select
-          value={programFilter} onChange={(e) => setProgramFilter(e.target.value)}
-          className="h-9 px-3 w-full sm:w-52 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-        >
-          <option value="">All programs</option>
-          {programs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-        <select
-          value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as CohortStatus | "")}
-          className="h-9 px-3 w-full sm:w-44 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-        >
-          <option value="">Any status</option>
-          {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{COHORT_STATUS_LABEL[s]}</option>)}
-        </select>
-        <select
+        <SearchableSelect
+          value={programFilter}
+          onChange={setProgramFilter}
+          searchPlaceholder="Search program..."
+          size="sm"
+          className="w-full sm:w-52"
+          options={[
+            { value: "", label: "All programs" },
+            ...programs.map((p) => ({ value: p.id, label: p.name })),
+          ]}
+        />
+        <SearchableSelect
+          value={statusFilter}
+          onChange={(val) => setStatusFilter(val as CohortStatus | "")}
+          searchPlaceholder="Search status..."
+          size="sm"
+          className="w-full sm:w-44"
+          options={[
+            { value: "", label: "Any status" },
+            ...STATUS_OPTIONS.map((s) => ({ value: s, label: COHORT_STATUS_LABEL[s] })),
+          ]}
+        />
+        <SearchableSelect
           value={managementModeFilter}
-          onChange={(e) => setManagementModeFilter(e.target.value as "spacepoint" | "partner" | "all")}
-          aria-label="Management mode filter"
-          className="h-9 px-3 w-full sm:w-44 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-        >
-          <option value="spacepoint">SpacePoint-Run</option>
-          <option value="partner">Partner-Run</option>
-          <option value="all">All Modes</option>
-        </select>
+          onChange={(val) => setManagementModeFilter(val as "spacepoint" | "partner" | "all")}
+          ariaLabel="Management mode filter"
+          searchPlaceholder="Search mode..."
+          size="sm"
+          className="w-full sm:w-44"
+          options={[
+            { value: "spacepoint", label: "SpacePoint-Run" },
+            { value: "partner", label: "Partner-Run" },
+            { value: "all", label: "All Modes" },
+          ]}
+        />
       </div>
 
       {grouped.total === 0 ? (
@@ -608,10 +620,9 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
       <div className="flex flex-col gap-3">
         {!isEdit && (
           <Field label="Program">
-            <select
+            <SearchableSelect
               value={programId}
-              onChange={(e) => {
-                const nextId = e.target.value
+              onChange={(nextId) => {
                 setProgramId(nextId)
                 const prog = programs.find((p) => p.id === nextId)
                 if (prog) {
@@ -621,31 +632,34 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
                   }
                 }
               }}
-              className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-            >
-              <option value="">— Select a program —</option>
-              {programs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+              placeholder="Select a program..."
+              searchPlaceholder="Search program..."
+              className="w-full"
+              options={[
+                { value: "", label: "Select a program..." },
+                ...programs.map((p) => ({ value: p.id, label: p.name })),
+              ]}
+            />
           </Field>
         )}
         {programId && (
           <Field label={isEdit ? "Program variation" : "Variation / Program defaults"}>
-            <select
+            <SearchableSelect
               value={effectiveVariationId}
-              onChange={(e) => setVariationChoice(e.target.value)}
-              className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-            >
-              {variations.length === 0 && !isEdit && (
-                <option value="">Apply Program Base Defaults</option>
-              )}
-              {isEdit && <option value="">Program Base (no variation)</option>}
-              {variations.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}{v.is_default ? " ★" : ""} · {v.days_count} day{v.days_count === 1 ? "" : "s"}
-                </option>
-              ))}
-              {!isEdit && <option value="__blank__">Start blank (do not apply defaults)</option>}
-            </select>
+              onChange={setVariationChoice}
+              searchPlaceholder="Search variation..."
+              className="w-full"
+              options={[
+                ...(variations.length === 0 && !isEdit ? [{ value: "", label: "Apply Program Base Defaults" }] : []),
+                ...(isEdit ? [{ value: "", label: "Program Base (no variation)" }] : []),
+                ...variations.map((v) => ({
+                  value: v.id,
+                  label: v.is_default ? `${v.name} (Default)` : v.name,
+                  sublabel: `${v.days_count} day${v.days_count === 1 ? "" : "s"}`,
+                })),
+                ...(!isEdit ? [{ value: "__blank__", label: "Start blank (do not apply defaults)" }] : []),
+              ]}
+            />
           </Field>
         )}
         <Field label="Name">
@@ -680,25 +694,23 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
               </Field>
             ) : (
               <Field label="Assigned organization">
-                <select
+                <SearchableSelect
                   value={selectedOrgId}
-                  onChange={(e) => {
-                    setSelectedOrgId(e.target.value)
+                  onChange={(val) => {
+                    setSelectedOrgId(val)
                     setCoordinatorAccessMode("general")
                     setCoordinatorUserIds([])
                   }}
-                  className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-                >
-                  <option value="">— None (not assigned to an organization) —</option>
-                  {selectedOrgId && !organizations.some((o) => o.id === selectedOrgId) && (
-                    <option value={selectedOrgId}>
-                      {cohort?.organization_name || "Current organization"}
-                    </option>
-                  )}
-                  {organizations.map((o) => (
-                    <option key={o.id} value={o.id}>{o.name_latin}</option>
-                  ))}
-                </select>
+                  searchPlaceholder="Search organization..."
+                  className="w-full"
+                  options={[
+                    { value: "", label: "None (not assigned to an organization)" },
+                    ...(selectedOrgId && !organizations.some((o) => o.id === selectedOrgId)
+                      ? [{ value: selectedOrgId, label: cohort?.organization_name || "Current organization" }]
+                      : []),
+                    ...organizations.map((o) => ({ value: o.id, label: o.name_latin })),
+                  ]}
+                />
                 <p className="text-xs text-muted-foreground mt-1">
                   {selectedOrgId
                     ? "SpacePoint delivers this cohort on behalf of the assigned organization."
@@ -708,14 +720,15 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
             )}
             {(managementMode === "partner" || Boolean(selectedOrgId) || Boolean(effectiveOrgId)) && (
               <Field label="Partner access">
-                <select
+                <SearchableSelect
                   value={organizationAccessMode}
-                  onChange={(e) => setOrganizationAccessMode(e.target.value as "manage" | "read_only")}
-                  className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-                >
-                  <option value="manage">Partner can manage</option>
-                  <option value="read_only">Partner view-only (observer mode)</option>
-                </select>
+                  onChange={(val) => setOrganizationAccessMode(val as "manage" | "read_only")}
+                  className="w-full"
+                  options={[
+                    { value: "manage", label: "Partner can manage" },
+                    { value: "read_only", label: "Partner view-only (observer mode)" },
+                  ]}
+                />
                 <p className="text-xs text-muted-foreground mt-1">
                   {organizationAccessMode === "read_only"
                     ? "Everyone in the partner organization (including owners, coordinators, and assigned instructors) can view this cohort, its sessions, roster, and staffing, but cannot edit anything."
@@ -747,13 +760,14 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
                 placeholder="Location name" autoFocus
                 className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors"
               />
-              <select
-                value={newLocCityId} onChange={(e) => setNewLocCityId(e.target.value)}
-                className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-              >
-                <option value="" disabled>City (required)</option>
-                {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              <SearchableSelect
+                value={newLocCityId}
+                onChange={setNewLocCityId}
+                placeholder="City (required)"
+                searchPlaceholder="Search city..."
+                className="w-full"
+                options={cities.map((c) => ({ value: c.id, label: c.name }))}
+              />
               <input
                 value={newLocAddress} onChange={(e) => setNewLocAddress(e.target.value)}
                 placeholder="Address (optional)"
@@ -788,14 +802,16 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
           ) : (
             <>
               <div className="flex items-center gap-2">
-                <select
+                <SearchableSelect
                   value={locationId}
-                  onChange={(e) => { setLocationId(e.target.value); setWarehouseId("") }}
-                  className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-                >
-                  <option value="">— None —</option>
-                  {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-                </select>
+                  onChange={(val) => { setLocationId(val); setWarehouseId("") }}
+                  searchPlaceholder="Search location..."
+                  className="w-full"
+                  options={[
+                    { value: "", label: "None" },
+                    ...locations.map((l) => ({ value: l.id, label: l.name })),
+                  ]}
+                />
                 {canCreateLocation && (
                   <button
                     type="button" onClick={() => setAddingLocation(true)}
@@ -813,13 +829,16 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
         </Field>
         {locationId && !hideWarehouse && (
           <Field label="Warehouse (optional)">
-            <select
-              value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}
-              className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-            >
-              <option value="">— Select a warehouse —</option>
-              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-            </select>
+            <SearchableSelect
+              value={warehouseId}
+              onChange={setWarehouseId}
+              searchPlaceholder="Search warehouse..."
+              className="w-full"
+              options={[
+                { value: "", label: "Select a warehouse" },
+                ...warehouses.map((w) => ({ value: w.id, label: w.name })),
+              ]}
+            />
             <p className="text-xs text-muted-foreground mt-1">
               Which warehouse equipment comes from. Pick any one, or leave it unset.
             </p>
@@ -840,12 +859,12 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
             />
           </Field>
           <Field label="Visibility">
-            <select
-              value={visibility} onChange={(e) => setVisibility(e.target.value as CohortVisibility)}
-              className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-            >
-              {VISIBILITY_OPTIONS.map((v) => <option key={v} value={v}>{v === "public" ? "Public" : "Private"}</option>)}
-            </select>
+            <SearchableSelect
+              value={visibility}
+              onChange={(val) => setVisibility(val as CohortVisibility)}
+              className="w-full"
+              options={VISIBILITY_OPTIONS.map((v) => ({ value: v, label: v === "public" ? "Public" : "Private" }))}
+            />
           </Field>
         </div>
         <p className="text-xs text-muted-foreground -mt-2">
@@ -853,12 +872,12 @@ export function CohortModal({ programs, cohort, onClose, onSuccess, initialProgr
         </p>
         {isEdit && (
           <Field label="Status">
-            <select
-              value={status} onChange={(e) => setStatus(e.target.value as CohortStatus)}
-              className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-            >
-              {statusOptionsFor(cohort?.status ?? "planned").map((s) => <option key={s} value={s}>{COHORT_STATUS_LABEL[s]}</option>)}
-            </select>
+            <SearchableSelect
+              value={status}
+              onChange={(val) => setStatus(val as CohortStatus)}
+              className="w-full"
+              options={statusOptionsFor(cohort?.status ?? "planned").map((s) => ({ value: s, label: COHORT_STATUS_LABEL[s] }))}
+            />
           </Field>
         )}
         <Field label="Notes (optional)">

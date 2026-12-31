@@ -15,6 +15,7 @@ import { useAuth } from "@/context/AuthContext"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import { useToast } from "@/components/ui/toast"
 import { Modal, Spinner } from "@/pages/admin/components/common"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { cn } from "@/lib/utils"
 import type { Cohort } from "@/types/sessions"
 
@@ -258,24 +259,34 @@ export function CohortKitHandoversPanel({
                   <td className="py-3 px-4 min-w-[200px]">
                     <div className="flex flex-col gap-1.5">
                       {canEdit ? (
-                        <select
+                        <SearchableSelect
                           value={row.kit_id ?? ""}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             assignMutation.mutate({
                               team_id: row.team_id,
                               user_id: row.user_id,
-                              kit_id: e.target.value || null,
+                              kit_id: val || null,
                             })
                           }
-                          className="h-9 px-2.5 rounded-[10px] border border-border bg-background text-foreground text-xs font-mono cursor-pointer focus:outline-none focus:border-primary"
-                        >
-                          <option value="">Unassigned</option>
-                          {availableKits.map((k) => (
-                            <option key={k.id} value={k.id}>
-                              {k.label} {k.template_name ? `(${k.template_name})` : ""}{k.is_cohort_default ? " [Default]" : ""}{k.status === "damaged" ? " [Damaged]" : ""}
-                            </option>
-                          ))}
-                        </select>
+                          searchPlaceholder="Search kit..."
+                          size="sm"
+                          className="bg-background text-xs font-mono min-w-[180px]"
+                          options={[
+                            { value: "", label: "Unassigned" },
+                            ...availableKits.map((k) => {
+                              const tags = [
+                                k.template_name || "",
+                                k.is_cohort_default ? "Default" : "",
+                                k.status === "damaged" ? "Damaged" : "",
+                              ].filter(Boolean).join(" / ")
+                              return {
+                                value: k.id,
+                                label: k.label,
+                                sublabel: tags || undefined,
+                              }
+                            }),
+                          ]}
+                        />
                       ) : (
                         <span className="font-mono text-xs font-semibold text-foreground">
                           {row.kit_label || "Unassigned"}

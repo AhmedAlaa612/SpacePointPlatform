@@ -5,6 +5,7 @@ import { MapPin, X } from "lucide-react"
 import { createLocationApi, getCitiesApi } from "@/api/inventory"
 import type { Location } from "@/types/inventory"
 import { Button } from "@/components/ui/button"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { useToast } from "@/components/ui/toast"
 
 interface Props {
@@ -98,20 +99,20 @@ export function QuickCreateLocationModal({ onClose, onCreated }: Props) {
             <label className="block text-xs font-medium text-muted-foreground mb-1">
               City <span className="text-destructive">*</span>
             </label>
-            <select
-              required
+            <SearchableSelect
               value={cityId}
-              onChange={(e) => setCityId(e.target.value)}
+              onChange={setCityId}
               disabled={loadingCities}
-              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
-            >
-              <option value="">{loadingCities ? "Loading cities..." : "Select a city"}</option>
-              {cities.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.country})
-                </option>
-              ))}
-            </select>
+              placeholder={loadingCities ? "Loading cities..." : "Select a city"}
+              searchPlaceholder="Search city..."
+              size="sm"
+              className="w-full bg-background"
+              options={cities.map((c) => ({
+                value: c.id,
+                label: c.name,
+                sublabel: c.country,
+              }))}
+            />
           </div>
 
           <div>

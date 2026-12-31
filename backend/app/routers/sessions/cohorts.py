@@ -102,6 +102,7 @@ from app.schemas.sessions.cohorts import (
     UpdateSessionRequest,
 )
 from app.schemas.sessions.registration_desk import (
+    CcRecipientOut,
     ConfirmPaymentRequest,
     DeskRegistrationRequest,
     RegistrationAttendanceOut,
@@ -110,6 +111,12 @@ from app.schemas.sessions.registration_desk import (
 from app.schemas.sessions.reports import SessionReportOut
 from app.services import storage
 from app.services.competitions import judging as judging_svc
+from app.services.email_cc import (
+    CcRecipientSummaryRow,
+    list_cc_recipients,
+    resolve_cc_emails,
+    send_invitation_cc_summary_email,
+)
 from app.services.lms import program as lms_program_svc
 from app.services.lms.program import PROGRAM_ITEM_PDF_BUCKET
 from app.services.notification import create_notification
@@ -2057,6 +2064,27 @@ async def list_registrations(
     return await _hydrate_registrations(db, cohort_id, rows)
 
 
+# ── Invitation CC recipients (team members) ─────────────────────────────────
+
+@router.get("/cohorts/{cohort_id}/cc-recipients", response_model=list[CcRecipientOut])
+async def get_cohort_cc_recipients(
+    cohort_id: uuid.UUID,
+    q: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Scoped team members eligible for CC on cohort & competition invitations.
+    Classifies any active user holding a non-student/non-applicant role as a
+    team member; partner organization callers are restricted to their own org."""
+    if any(r in current_user.role_values for r in ("admin", "operations", "facilitator", "lms_author")):
+        cohort = await db.get(Cohort, cohort_id)
+        if cohort is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Cohort not found")
+    else:
+        await require_cohort_manager_or_ops(db, cohort_id, current_user)
+    return await list_cc_recipients(db, current_user, q=q)
+
+
 # ── Manual (desk) registration ───────────────────────────────────────────────
 
 @router.post("/cohorts/{cohort_id}/registrations", status_code=status.HTTP_201_CREATED)
@@ -2068,6 +2096,11 @@ async def desk_register(
     arq_redis: ArqRedis | None = Depends(get_arq_redis),
 ):
     cohort = await require_cohort_manager_or_ops(db, cohort_id, current_user)
+    cc_emails = (
+        await resolve_cc_emails(db, current_user, body.cc_user_ids)
+        if (body.send_ticket_email or body.send_welcome_email) and body.cc_user_ids
+        else []
+    )
     org_id = await cohort_organization_id(db, cohort)
     if org_id is not None and not is_ops_or_admin(current_user):
         org = await db.get(Organization, org_id)
@@ -2156,8 +2189,30 @@ async def desk_register(
     # Ticket email runs on the ARQ queue, not synchronously — same pattern as
     # the public registration endpoint (routers/sessions/public.py). Desk
     # staff can opt out entirely (e.g. printing the ticket directly instead).
+    per_email_cc = cc_emails if (cc_emails and body.cc_mode == "each" and body.send_ticket_email) else None
     if body.send_ticket_email:
-        await safe_enqueue(arq_redis, "send_ticket_email", str(registration.id))
+        if per_email_cc:
+            await safe_enqueue(arq_redis, "send_ticket_email", str(registration.id), cc_emails=per_email_cc)
+        else:
+            await safe_enqueue(arq_redis, "send_ticket_email", str(registration.id))
+
+    if cc_emails and (body.cc_mode == "summary" or (not body.send_ticket_email and body.send_welcome_email)):
+        program = await db.get(Program, cohort.program_id) if cohort.program_id else None
+        sent_items = []
+        if body.send_ticket_email:
+            sent_items.append("Ticket email")
+        if body.send_welcome_email and body.create_lms_account:
+            sent_items.append("LMS onboarding email")
+        if sent_items:
+            await send_invitation_cc_summary_email(
+                cc_emails=cc_emails,
+                cohort_name=cohort.name,
+                program_name=program.name if program else None,
+                action_label="Participant Registration",
+                recipients=[CcRecipientSummaryRow(name=student.full_name, email=student.email)],
+                sent_items=sent_items,
+                actor_name=current_user.full_name,
+            )
 
     return {
         "id": str(registration.id),

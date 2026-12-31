@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { listCoursesApi } from "@/api/lms_admin"
 import { listMissionsAdminApi } from "@/api/missions_admin"
 import type { PrerequisiteItemType } from "@/api/lms_prerequisites"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 
 /** Course-or-mission dropdown, shared by the prerequisites picker
  * (originally `LmsPrerequisites.tsx`, extracted 2026-08-12 so course/mission
@@ -12,15 +13,17 @@ export function ItemPicker({
   const { data: courses = [] } = useQuery({ queryKey: ["lms-admin-courses"], queryFn: listCoursesApi, enabled: type === "course" })
   const { data: missions = [] } = useQuery({ queryKey: ["missions-admin-list"], queryFn: listMissionsAdminApi, enabled: type === "mission" })
   const options = type === "course" ? courses : missions
+  const label = type === "course" ? "a course" : "a mission"
   return (
-    <select
-      value={value} onChange={(e) => onChange(e.target.value)}
-      className="h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-    >
-      <option value="">Select {type === "course" ? "a course" : "a mission"}…</option>
-      {options.filter((o) => o.id !== exclude).map((o) => (
-        <option key={o.id} value={o.id}>{o.title}</option>
-      ))}
-    </select>
+    <SearchableSelect
+      value={value}
+      onChange={onChange}
+      placeholder={`Select ${label}...`}
+      searchPlaceholder={`Search ${type}...`}
+      options={[
+        { value: "", label: `Select ${label}...` },
+        ...options.filter((o) => o.id !== exclude).map((o) => ({ value: o.id, label: o.title })),
+      ]}
+    />
   )
 }

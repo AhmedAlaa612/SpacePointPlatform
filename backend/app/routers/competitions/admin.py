@@ -51,6 +51,11 @@ from app.services.competitions import judging as judging_service
 from app.services.competitions import progression as progression_service
 from app.services.competitions import registration_import as import_service
 from app.services.competitions import team_management as team_service
+from app.services.email_cc import (
+    CcRecipientSummaryRow,
+    resolve_cc_emails,
+    send_invitation_cc_summary_email,
+)
 from app.services.lms import students as student_search_service
 from app.services.org_access import (
     can_org_read_program_template,
@@ -576,6 +581,8 @@ async def post_team_member(
     arq_redis: ArqRedis | None = Depends(get_arq_redis),
 ):
     registration_id: uuid.UUID | None = None
+    cc_emails: list[str] = []
+    added_user: User | None = None
     if body.user_id is not None:
         team = await db.get(Team, team_id)
         if team is None:
@@ -584,16 +591,51 @@ async def post_team_member(
         await _assert_users_in_org_scope(db, current_user, [body.user_id], cohort=cohort)
         await team_service.add_existing_member(db, team_id=team_id, user_id=body.user_id)
     elif body.full_name and body.email:
-        _user, registration_id = await team_service.register_and_add_member(
+        if (body.send_ticket_email or body.send_welcome_email) and body.cc_user_ids:
+            cc_emails = await resolve_cc_emails(db, current_user, body.cc_user_ids)
+        added_user, registration_id = await team_service.register_and_add_member(
             db, team_id=team_id, full_name=body.full_name, email=body.email,
             phone=body.phone, school=body.school, send_welcome_email=body.send_welcome_email,
         )
     else:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Provide either user_id, or full_name and email")
     await db.commit()
+    per_email_cc = cc_emails if (cc_emails and body.cc_mode == "each" and body.send_ticket_email) else None
     if registration_id is not None and body.send_ticket_email:
-        await safe_enqueue(arq_redis, "send_ticket_email", str(registration_id))
+        if per_email_cc:
+            await safe_enqueue(arq_redis, "send_ticket_email", str(registration_id), cc_emails=per_email_cc)
+        else:
+            await safe_enqueue(arq_redis, "send_ticket_email", str(registration_id))
     cohort_id = await _team_cohort_id(db, team_id)
+    if (
+        added_user is not None
+        and cc_emails
+        and (body.cc_mode == "summary" or (not body.send_ticket_email and body.send_welcome_email))
+    ):
+        cohort = await db.get(Cohort, cohort_id)
+        program = await db.get(Program, cohort.program_id) if cohort and cohort.program_id else None
+        team_obj = await db.get(Team, team_id)
+        sent_items = []
+        if body.send_ticket_email and registration_id is not None:
+            sent_items.append("Ticket email")
+        if body.send_welcome_email:
+            sent_items.append("LMS onboarding email")
+        if sent_items:
+            await send_invitation_cc_summary_email(
+                cc_emails=cc_emails,
+                cohort_name=cohort.name if cohort else "Cohort",
+                program_name=program.name if program else None,
+                action_label="Team Member Invitation",
+                recipients=[
+                    CcRecipientSummaryRow(
+                        name=added_user.full_name,
+                        email=added_user.email,
+                        team_name=team_obj.name if team_obj else None,
+                    )
+                ],
+                sent_items=sent_items,
+                actor_name=current_user.full_name,
+            )
     rows = await team_service.list_teams_with_members(db, cohort_id=cohort_id)
     return next(CompetitionTeamOut(**r) for r in rows if r["id"] == team_id)
 
@@ -669,13 +711,26 @@ async def post_cohort_registration_import_confirm(
     while the UI polls `/registration-import/batches/{batch_id}`."""
     from app.models.sessions.import_batch import ImportBatch
 
-    await _get_cohort_or_404(db, cohort_id)
+    cohort = await _get_cohort_or_404(db, cohort_id)
+    cc_emails = (
+        await resolve_cc_emails(db, current, body.cc_user_ids)
+        if (body.send_ticket_email or body.send_welcome_email) and body.cc_user_ids
+        else []
+    )
     rows = [
         {"row_number": r.row_number, "raw": r.model_dump(exclude={"row_number"})}
         for r in body.rows
     ]
     if body.async_mode:
         initial_summary = {"total": len(rows), "created": 0, "matched": 0, "error": 0}
+        batch_options: dict = {
+            "send_ticket_email": body.send_ticket_email,
+            "send_welcome_email": body.send_welcome_email,
+        }
+        if cc_emails:
+            batch_options["cc_emails"] = cc_emails
+            batch_options["cc_mode"] = body.cc_mode
+            batch_options["actor_name"] = current.full_name
         batch = ImportBatch(
             id=uuid.uuid4(),
             uploaded_by=current.id,
@@ -685,10 +740,7 @@ async def post_cohort_registration_import_confirm(
             status="queued",
             counts={
                 "rows_in": rows,
-                "options": {
-                    "send_ticket_email": body.send_ticket_email,
-                    "send_welcome_email": body.send_welcome_email,
-                },
+                "options": batch_options,
                 "progress": {"processed": 0, "total": len(rows)},
                 "summary": initial_summary,
                 "rows": [],
@@ -711,10 +763,40 @@ async def post_cohort_registration_import_confirm(
         db, cohort_id=cohort_id, rows=rows, send_welcome_email=body.send_welcome_email,
     )
     await db.commit()
+    per_email_cc = cc_emails if (cc_emails and body.cc_mode == "each" and body.send_ticket_email) else None
     if body.send_ticket_email:
         for r in results:
             if r.disposition == "created" and r.registration_id is not None:
-                await safe_enqueue(arq_redis, "send_ticket_email", str(r.registration_id))
+                if per_email_cc:
+                    await safe_enqueue(arq_redis, "send_ticket_email", str(r.registration_id), cc_emails=per_email_cc)
+                else:
+                    await safe_enqueue(arq_redis, "send_ticket_email", str(r.registration_id))
+    if cc_emails and (body.cc_mode == "summary" or (not body.send_ticket_email and body.send_welcome_email)):
+        summary_rows = [
+            CcRecipientSummaryRow(
+                name=str(entry["raw"].get("member_name") or entry["raw"].get("email") or "Participant"),
+                email=r.email,
+                team_name=r.team_name or r.team_id,
+            )
+            for r, entry in zip(results, rows)
+            if r.disposition == "created" and r.registration_id is not None
+        ]
+        if summary_rows:
+            program = await db.get(Program, cohort.program_id) if cohort.program_id else None
+            sent_items = []
+            if body.send_ticket_email:
+                sent_items.append("Ticket email")
+            if body.send_welcome_email:
+                sent_items.append("LMS onboarding email")
+            await send_invitation_cc_summary_email(
+                cc_emails=cc_emails,
+                cohort_name=cohort.name,
+                program_name=program.name if program else None,
+                action_label="Roster Import Invitations",
+                recipients=summary_rows,
+                sent_items=sent_items,
+                actor_name=current.full_name,
+            )
     return CompetitionImportResultOut(
         status="committed",
         summary=import_service.summarize(results),
@@ -806,6 +888,11 @@ async def post_cohort_assign_students(
     student to a different team has nothing new to ticket."""
     cohort = await _get_cohort_or_404(db, cohort_id)
     await _assert_users_in_org_scope(db, current_user, [r.user_id for r in body.rows], cohort=cohort)
+    cc_emails = (
+        await resolve_cc_emails(db, current_user, body.cc_user_ids)
+        if (body.send_ticket_email or body.send_welcome_email) and body.cc_user_ids
+        else []
+    )
     rows = [
         {"row_number": i, "user_id": r.user_id, "team_id": r.team_id, "team_name": r.team_name}
         for i, r in enumerate(body.rows, start=1)
@@ -814,10 +901,45 @@ async def post_cohort_assign_students(
         db, cohort_id=cohort_id, rows=rows, send_welcome_email=body.send_welcome_email,
     )
     await db.commit()
+    per_email_cc = cc_emails if (cc_emails and body.cc_mode == "each" and body.send_ticket_email) else None
     if body.send_ticket_email:
         for r in results:
             if r.disposition == "created" and r.registration_id is not None:
-                await safe_enqueue(arq_redis, "send_ticket_email", str(r.registration_id))
+                if per_email_cc:
+                    await safe_enqueue(arq_redis, "send_ticket_email", str(r.registration_id), cc_emails=per_email_cc)
+                else:
+                    await safe_enqueue(arq_redis, "send_ticket_email", str(r.registration_id))
+    if cc_emails and (body.cc_mode == "summary" or (not body.send_ticket_email and body.send_welcome_email)):
+        created_user_ids = [r.user_id for r in results if r.disposition == "created" and r.user_id is not None]
+        if created_user_ids:
+            users_map = {
+                u.id: u
+                for u in (await db.execute(select(User).where(User.id.in_(created_user_ids)))).scalars().all()
+            }
+            summary_rows = [
+                CcRecipientSummaryRow(
+                    name=users_map[r.user_id].full_name,
+                    email=users_map[r.user_id].email,
+                    team_name=r.team_name or r.team_id,
+                )
+                for r in results
+                if r.disposition == "created" and r.user_id in users_map
+            ]
+            program = await db.get(Program, cohort.program_id) if cohort.program_id else None
+            sent_items = []
+            if body.send_ticket_email:
+                sent_items.append("Ticket email")
+            if body.send_welcome_email:
+                sent_items.append("LMS onboarding email")
+            await send_invitation_cc_summary_email(
+                cc_emails=cc_emails,
+                cohort_name=cohort.name,
+                program_name=program.name if program else None,
+                action_label="Student Assignment Invitations",
+                recipients=summary_rows,
+                sent_items=sent_items,
+                actor_name=current_user.full_name,
+            )
     return CompetitionAssignStudentsOut(
         summary=import_service.summarize_assign_results(results),
         rows=[
@@ -845,16 +967,55 @@ async def post_cohort_register_users(
     Registration gets a job."""
     cohort = await _get_cohort_or_404(db, cohort_id)
     await _assert_users_in_org_scope(db, current_user, list(body.user_ids), cohort=cohort)
+    cc_emails = (
+        await resolve_cc_emails(db, current_user, body.cc_user_ids)
+        if (body.send_ticket_email or body.send_welcome_email) and body.cc_user_ids
+        else []
+    )
     results = await import_service.register_existing_users(
         db, cohort_id=cohort_id,
         user_ids=[r for r in body.user_ids],
         send_welcome_email=body.send_welcome_email,
     )
     await db.commit()
+    per_email_cc = cc_emails if (cc_emails and body.cc_mode == "each" and body.send_ticket_email) else None
     if body.send_ticket_email:
         for r in results:
             if r.disposition == "created" and r.registration_id is not None:
-                await safe_enqueue(arq_redis, "send_ticket_email", str(r.registration_id))
+                if per_email_cc:
+                    await safe_enqueue(arq_redis, "send_ticket_email", str(r.registration_id), cc_emails=per_email_cc)
+                else:
+                    await safe_enqueue(arq_redis, "send_ticket_email", str(r.registration_id))
+    if cc_emails and (body.cc_mode == "summary" or (not body.send_ticket_email and body.send_welcome_email)):
+        created_user_ids = [r.user_id for r in results if r.disposition == "created" and r.user_id is not None]
+        if created_user_ids:
+            users_map = {
+                u.id: u
+                for u in (await db.execute(select(User).where(User.id.in_(created_user_ids)))).scalars().all()
+            }
+            summary_rows = [
+                CcRecipientSummaryRow(
+                    name=users_map[r.user_id].full_name,
+                    email=users_map[r.user_id].email,
+                )
+                for r in results
+                if r.disposition == "created" and r.user_id in users_map
+            ]
+            program = await db.get(Program, cohort.program_id) if cohort.program_id else None
+            sent_items = []
+            if body.send_ticket_email:
+                sent_items.append("Ticket email")
+            if body.send_welcome_email:
+                sent_items.append("LMS onboarding email")
+            await send_invitation_cc_summary_email(
+                cc_emails=cc_emails,
+                cohort_name=cohort.name,
+                program_name=program.name if program else None,
+                action_label="Program Registration Invitations",
+                recipients=summary_rows,
+                sent_items=sent_items,
+                actor_name=current_user.full_name,
+            )
     return CompetitionAssignStudentsOut(
         summary=import_service.summarize_assign_results(results),
         rows=[
@@ -891,9 +1052,15 @@ async def get_cohort_advance_options(cohort_id: uuid.UUID, db: AsyncSession = De
 @router.post("/cohorts/{cohort_id}/advance-teams", response_model=list[CompetitionAdvanceResultOut])
 async def post_cohort_advance_teams(
     cohort_id: uuid.UUID, body: CompetitionAdvanceTeamsIn, db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
     arq_redis: ArqRedis | None = Depends(get_arq_redis),
 ):
     await _get_cohort_or_404(db, cohort_id)
+    cc_emails = (
+        await resolve_cc_emails(db, current_user, body.cc_user_ids)
+        if body.cc_user_ids
+        else []
+    )
     results = await progression_service.advance_teams(
         db, team_ids=body.team_ids, from_cohort_id=cohort_id, to_cohort_id=body.to_cohort_id,
         send_welcome_email=body.send_welcome_email,
@@ -902,17 +1069,54 @@ async def post_cohort_advance_teams(
         excuse_letter_overrides=body.excuse_letter_overrides.dict() if body.excuse_letter_overrides else None,
         save_letter_config_as_default=body.save_letter_config_as_default,
         copy_mission_summary=body.copy_mission_summary,
+        cc_emails=cc_emails,
+        cc_mode=body.cc_mode,
     )
     await db.commit()
     # Same "only genuinely new registrations get a ticket job" rule the bulk
     # import confirm endpoint already follows — a member already registered
     # in the target cohort (idempotent re-run) most likely already has one.
+    per_email_cc = cc_emails if (cc_emails and body.cc_mode == "each" and body.send_ticket_email) else None
     if body.send_ticket_email:
         for r in results:
             for registration_id in r.new_registration_ids:
-                await safe_enqueue(arq_redis, "send_ticket_email", str(registration_id))
+                if per_email_cc:
+                    await safe_enqueue(arq_redis, "send_ticket_email", str(registration_id), cc_emails=per_email_cc)
+                else:
+                    await safe_enqueue(arq_redis, "send_ticket_email", str(registration_id))
+    if cc_emails and body.cc_mode == "summary":
+        summary_rows = [
+            CcRecipientSummaryRow(
+                name=m["name"],
+                email=m["email"],
+                team_name=m["team_name"],
+            )
+            for r in results
+            for m in r.advanced_members
+        ]
+        if summary_rows:
+            to_cohort = await db.get(Cohort, body.to_cohort_id)
+            program = await db.get(Program, to_cohort.program_id) if to_cohort and to_cohort.program_id else None
+            sent_items = ["Advancement invitation email"]
+            if body.attach_excuse_letter:
+                sent_items.append("Excuse & invitation letter PDF")
+            if body.send_ticket_email:
+                sent_items.append("Ticket email")
+            if body.send_welcome_email:
+                sent_items.append("LMS onboarding email")
+            await send_invitation_cc_summary_email(
+                cc_emails=cc_emails,
+                cohort_name=to_cohort.name if to_cohort else "Target Cohort",
+                program_name=program.name if program else None,
+                action_label="Competition Team Advancement Invitations",
+                recipients=summary_rows,
+                sent_items=sent_items,
+                actor_name=current_user.full_name,
+            )
     return [
-        CompetitionAdvanceResultOut(**{k: v for k, v in r.items() if k != "new_registration_ids"})
+        CompetitionAdvanceResultOut(
+            **{k: v for k, v in r.items() if k not in ("new_registration_ids", "advanced_members")}
+        )
         for r in progression_service.results_as_dicts(results)
     ]
 
@@ -1226,6 +1430,13 @@ async def post_cohort_certificates_send(
 ):
     await _get_cohort_or_404(db, cohort_id)
 
+    will_send_email = body.delivery_mode != "publish" or body.notify_by_email
+    cc_emails = (
+        await resolve_cc_emails(db, current, body.cc_user_ids)
+        if (will_send_email and body.cc_user_ids)
+        else []
+    )
+
     # Quickly resolve recipient count to report back to admin
     recip_summary = await certificates_service.get_cohort_certificate_recipients(
         db, cohort_id=cohort_id, filter_type="all" if (body.registration_ids or body.team_ids) else body.filter
@@ -1297,6 +1508,9 @@ async def post_cohort_certificates_send(
         custom_email_body=body.custom_email_body,
         save_email_to_template=False,
         force_certificate_type=body.force_certificate_type,
+        cc_emails=cc_emails or None,
+        cc_mode=body.cc_mode,
+        actor_name=current.full_name,
     )
 
     return CompetitionCertificateSendResultOut(

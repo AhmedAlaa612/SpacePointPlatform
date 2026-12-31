@@ -1,5 +1,6 @@
 import { api } from "@/api/client";
 import type { PaginatedResponse } from "@/types/pagination";
+import type { CcMode, CcRecipient } from "@/types/sessions";
 import type { Role } from "@/types/shared";
 
 export type AnnouncementStatus = "draft" | "sending" | "sent" | "partial_failed";
@@ -36,6 +37,8 @@ export interface AudienceFilter {
   exclude_roles: Role[];
   user_ids: string[];
   exclude_user_ids: string[];
+  cc_user_ids?: string[];
+  cc_mode?: CcMode;
 }
 
 export interface AnnouncementRecipientCounts {
@@ -148,6 +151,8 @@ export interface TargetingUserOption {
 export interface TargetingOptionsResponse {
   cohorts: TargetingCohortOption[];
   users: TargetingUserOption[];
+  role_counts?: Record<string, number>;
+  total_matching_users?: number;
 }
 
 export interface AnnouncementRecipientLog {
@@ -183,6 +188,13 @@ export interface TestSendResponse {
   email: string;
   message: string;
 }
+
+export const listAnnouncementCcRecipientsApi = async (q?: string): Promise<CcRecipient[]> => {
+  const { data } = await api.get<CcRecipient[]>("/admin/announcements/cc-recipients", {
+    params: q?.trim() ? { q: q.trim() } : undefined,
+  });
+  return data;
+};
 
 export const listAnnouncementsApi = async (params?: {
   status?: AnnouncementStatus | "all";
@@ -245,9 +257,21 @@ export const duplicateAnnouncementApi = async (id: string): Promise<Announcement
 
 export const getTargetingOptionsApi = async (params?: {
   q?: string;
+  role?: Role;
+  cohort_ids?: string[];
   limit?: number;
 }): Promise<TargetingOptionsResponse> => {
-  const { data } = await api.get("/admin/announcements/targeting-options", { params });
+  const qs = new URLSearchParams();
+  if (params?.q?.trim()) qs.set("q", params.q.trim());
+  if (params?.role) qs.set("role", params.role);
+  if (params?.limit != null) qs.set("limit", String(params.limit));
+  for (const cid of params?.cohort_ids ?? []) {
+    if (cid) qs.append("cohort_ids", cid);
+  }
+  const queryStr = qs.toString();
+  const { data } = await api.get(
+    `/admin/announcements/targeting-options${queryStr ? `?${queryStr}` : ""}`,
+  );
   return data;
 };
 

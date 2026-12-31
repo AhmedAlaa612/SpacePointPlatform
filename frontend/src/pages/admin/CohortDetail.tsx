@@ -63,6 +63,7 @@ import { useAuth } from "@/context/AuthContext"
 import { useToast } from "@/components/ui/toast"
 import { CohortHeader, CohortBackButton } from "@/components/cohort/CohortHeader"
 import { SubNavTabs } from "@/components/ui/SubNavTabs"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { ScopedAccessModal } from "@/components/ScopedAccessModal"
 import { useMyAccessGrants } from "@/hooks/useMyAccessGrants"
 import { Card } from "@/components/ui/card"
@@ -550,10 +551,10 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
 
             <div className="grid grid-cols-2 gap-2">
               {canManageDelivery && (
-                <select
+                <SearchableSelect
                   value={cohort.status}
-                  onChange={(e) => {
-                    const next = e.target.value as CohortStatus
+                  onChange={(val) => {
+                    const next = val as CohortStatus
                     if (next === "completed") {
                       setSendCertificates(false)
                       setCompleteConfirmOpen(true)
@@ -561,17 +562,16 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
                     }
                     statusMutation.mutate(next)
                   }}
-                  disabled={statusMutation.isPending || completeCohortMutation.isPending}
-                  title="Change cohort status"
-                  className="h-9 px-2.5 bg-transparent border-2 border-solid border-[#D7D2CB] rounded-[10px] text-xs font-medium text-white hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait focus:outline-none [&>option]:bg-[#231134] [&>option]:text-white"
-                >
-                  {(cohort.status !== "completed" && cohort.status !== "cancelled"
+                  options={(cohort.status !== "completed" && cohort.status !== "cancelled"
                     ? [...statusOptionsFor(cohort.status), "completed" as CohortStatus]
                     : statusOptionsFor(cohort.status)
-                  ).map((s) => (
-                    <option key={s} value={s}>{COHORT_STATUS_LABEL[s]}</option>
-                  ))}
-                </select>
+                  ).map((s) => ({ value: s, label: COHORT_STATUS_LABEL[s] }))}
+                  disabled={statusMutation.isPending || completeCohortMutation.isPending}
+                  title="Change cohort status"
+                  searchPlaceholder="Search status..."
+                  size="sm"
+                  className="bg-transparent border-2 border-solid border-[#D7D2CB] text-xs font-medium text-white hover:bg-white/10 hover:border-[#D7D2CB]"
+                />
               )}
 
               {canManageDelivery && (!isPartnerUser || Boolean(cohort.program_is_competition)) && (
@@ -969,40 +969,49 @@ function CohortDetailView({ cohort }: { cohort: Cohort }) {
                       )}
                     </div>
                     <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap w-full sm:w-auto">
-                      <select
+                      <SearchableSelect
                         value={regGenderFilter}
-                        onChange={(e) => setRegGenderFilter(e.target.value)}
-                        aria-label="Filter registrations by gender"
-                        className="flex-1 sm:flex-none sm:w-auto h-9 px-2.5 bg-background border border-border rounded-xl text-xs focus:outline-none focus:border-primary transition-colors cursor-pointer"
-                      >
-                        <option value="all">Any gender</option>
-                        <option value="male">Gender: Male</option>
-                        <option value="female">Gender: Female</option>
-                        {customGenderOptions.map(([key, label]) => (
-                          <option key={key} value={key}>Gender: {label}</option>
-                        ))}
-                        <option value="unspecified">Gender: Not specified</option>
-                      </select>
-                      <select
+                        onChange={setRegGenderFilter}
+                        ariaLabel="Filter registrations by gender"
+                        searchPlaceholder="Search gender..."
+                        size="sm"
+                        className="flex-1 sm:flex-none bg-background text-xs"
+                        options={[
+                          { value: "all", label: "Any gender" },
+                          { value: "male", label: "Gender: Male" },
+                          { value: "female", label: "Gender: Female" },
+                          ...customGenderOptions.map(([key, label]) => ({ value: key, label: `Gender: ${label}` })),
+                          { value: "unspecified", label: "Gender: Not specified" },
+                        ]}
+                      />
+                      <SearchableSelect
                         value={regLoginFilter}
-                        onChange={(e) => setRegLoginFilter(e.target.value as "all" | "never" | "has_logged_in")}
-                        className="flex-1 sm:flex-none sm:w-auto h-9 px-2.5 bg-background border border-border rounded-xl text-xs focus:outline-none focus:border-primary transition-colors cursor-pointer"
-                      >
-                        <option value="all">Any login status</option>
-                        <option value="never">Never logged in</option>
-                        <option value="has_logged_in">Has logged in</option>
-                      </select>
+                        onChange={(val) => setRegLoginFilter(val as "all" | "never" | "has_logged_in")}
+                        ariaLabel="Filter registrations by login status"
+                        searchPlaceholder="Search login status..."
+                        size="sm"
+                        className="flex-1 sm:flex-none bg-background text-xs"
+                        options={[
+                          { value: "all", label: "Any login status" },
+                          { value: "never", label: "Never logged in" },
+                          { value: "has_logged_in", label: "Has logged in" },
+                        ]}
+                      />
                       {showFinancialsAndLogistics && (
-                        <select
+                        <SearchableSelect
                           value={regConsentFilter}
-                          onChange={(e) => setRegConsentFilter(e.target.value as "all" | "consented" | "declined" | "pending")}
-                          className="flex-1 sm:flex-none sm:w-auto h-9 px-2.5 bg-background border border-border rounded-xl text-xs focus:outline-none focus:border-primary transition-colors cursor-pointer"
-                        >
-                          <option value="all">Any media consent</option>
-                          <option value="consented">Consent: Granted</option>
-                          <option value="declined">Consent: Declined</option>
-                          <option value="pending">Consent: Pending</option>
-                        </select>
+                          onChange={(val) => setRegConsentFilter(val as "all" | "consented" | "declined" | "pending")}
+                          ariaLabel="Filter registrations by media consent"
+                          searchPlaceholder="Search consent status..."
+                          size="sm"
+                          className="flex-1 sm:flex-none bg-background text-xs"
+                          options={[
+                            { value: "all", label: "Any media consent" },
+                            { value: "consented", label: "Consent: Granted" },
+                            { value: "declined", label: "Consent: Declined" },
+                            { value: "pending", label: "Consent: Pending" },
+                          ]}
+                        />
                       )}
                       <button
                         onClick={handleExportRegistrations}
@@ -1708,13 +1717,15 @@ function ConfirmPaymentModal({ registration, onClose, onSuccess }: {
           />
         </Field>
         <Field label="Status">
-          <select
-            value={status} onChange={(e) => setStatus(e.target.value as "paid" | "partial")}
-            className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-          >
-            <option value="paid">Paid in full</option>
-            <option value="partial">Partial payment / deposit</option>
-          </select>
+          <SearchableSelect
+            value={status}
+            onChange={(val) => setStatus(val as "paid" | "partial")}
+            className="w-full"
+            options={[
+              { value: "paid", label: "Paid in full" },
+              { value: "partial", label: "Partial payment / deposit" },
+            ]}
+          />
         </Field>
         {error && <p className="text-xs text-red-500">{error}</p>}
         <ModalActions

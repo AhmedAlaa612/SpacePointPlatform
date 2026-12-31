@@ -1,4 +1,4 @@
-"""Admin-only Email Announcements & 1:1 Live Email Designer router."""
+"""Operations & Admin Email Announcements & 1:1 Live Email Designer router."""
 
 from __future__ import annotations
 
@@ -10,10 +10,12 @@ from arq.connections import ArqRedis
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
-from app.core.dependencies import require_admin
+from app.core.dependencies import require_operations
 from app.db.session import get_db
 from app.models.announcement import Announcement, AnnouncementRecipient
+from app.models.enums import UserRole
 from app.models.lms.program import LmsProgramAssignment
 from app.models.sessions.cohort import Cohort
 from app.models.sessions.program import Program
@@ -43,6 +45,7 @@ from app.schemas.pagination import (
     build_page,
     clamp_pagination,
 )
+from app.schemas.sessions.registration_desk import CcRecipientOut
 from app.services import email as email_service
 from app.services import storage
 from app.services.announcements import (
@@ -50,6 +53,7 @@ from app.services.announcements import (
     render_announcement_email,
     resolve_announcement_recipients,
 )
+from app.services.email_cc import list_cc_recipients, resolve_cc_emails
 from app.workers.settings import get_arq_redis, safe_enqueue
 
 router = APIRouter(prefix="/announcements", tags=["admin-announcements"])
@@ -84,7 +88,7 @@ async def list_announcements_paged(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     safe_page, safe_size, offset = clamp_pagination(page, page_size)
     stmt = select(Announcement)
@@ -112,7 +116,7 @@ async def list_announcements(
     status_filter: Optional[str] = Query(None, alias="status"),
     search: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     stmt = select(Announcement).order_by(Announcement.updated_at.desc(), Announcement.created_at.desc())
     if status_filter and status_filter != "all":
@@ -130,7 +134,7 @@ async def list_announcements(
 async def create_announcement(
     body: AnnouncementCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     row = Announcement(
         title=body.title.strip(),
@@ -155,12 +159,24 @@ async def create_announcement(
     return _to_out(row)
 
 
+@router.get("/cc-recipients", response_model=list[CcRecipientOut])
+async def get_announcement_cc_recipients(
+    q: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_operations),
+):
+    """List active team members (holding a non-student, non-applicant role) eligible for CC."""
+    return await list_cc_recipients(db, current_user, q=q)
+
+
 @router.get("/targeting-options", response_model=TargetingOptionsOut)
 async def get_targeting_options(
     q: Optional[str] = Query(None),
-    limit: int = Query(100, ge=1, le=500),
+    role: Optional[str] = Query(None),
+    cohort_ids: Optional[list[str]] = Query(None),
+    limit: int = Query(500, ge=1, le=2000),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     cohort_rows = (
         await db.execute(
@@ -191,12 +207,56 @@ async def get_targeting_options(
         for c, program_name in cohort_rows
     ]
 
-    user_stmt = select(User).where(User.status == "active").order_by(User.full_name.asc())
+    active_email_filter = (
+        User.status == "active",
+        User.email.isnot(None),
+        func.trim(User.email) != "",
+    )
+
+    # Single lightweight query for per-role active recipient counts
+    role_rows = (
+        await db.execute(select(User.roles).where(*active_email_filter))
+    ).scalars().all()
+    role_counts: dict[str, int] = {}
+    for roles_arr in role_rows:
+        for r in roles_arr or []:
+            rv = r.value if hasattr(r, "value") else str(r)
+            role_counts[rv] = role_counts.get(rv, 0) + 1
+
+    user_stmt = select(User).where(*active_email_filter)
+    valid_roles = {r.value for r in UserRole}
+    if role and role.strip():
+        clean_role = role.strip()
+        if clean_role not in valid_roles:
+            return TargetingOptionsOut(
+                cohorts=cohorts,
+                users=[],
+                role_counts=role_counts,
+                total_matching_users=0,
+            )
+        user_stmt = user_stmt.where(User.roles.any(clean_role))
+    if cohort_ids:
+        parsed_cids: list[uuid.UUID] = []
+        for raw_cid in cohort_ids:
+            try:
+                parsed_cids.append(uuid.UUID(str(raw_cid)))
+            except (ValueError, TypeError):
+                continue
+        if parsed_cids:
+            enrolled_subq = select(LmsProgramAssignment.user_id).where(
+                LmsProgramAssignment.cohort_id.in_(parsed_cids)
+            )
+            user_stmt = user_stmt.where(User.id.in_(enrolled_subq))
     if q and q.strip():
         like = f"%{q.strip()}%"
         user_stmt = user_stmt.where(or_(User.full_name.ilike(like), User.email.ilike(like)))
-    user_stmt = user_stmt.limit(limit)
-    users_rows = (await db.execute(user_stmt)).scalars().all()
+
+    total_matching = int(
+        (await db.execute(select(func.count()).select_from(user_stmt.subquery()))).scalar() or 0
+    )
+    users_rows = (
+        await db.execute(user_stmt.order_by(func.lower(User.full_name).asc(), User.created_at.asc()).limit(limit))
+    ).scalars().all()
 
     user_ids = [u.id for u in users_rows]
     user_cohort_map: dict[uuid.UUID, list[str]] = {uid: [] for uid in user_ids}
@@ -224,13 +284,18 @@ async def get_targeting_options(
         for u in users_rows
     ]
 
-    return TargetingOptionsOut(cohorts=cohorts, users=users)
+    return TargetingOptionsOut(
+        cohorts=cohorts,
+        users=users,
+        role_counts=role_counts,
+        total_matching_users=total_matching,
+    )
 
 
 @router.post("/render-preview", response_model=RenderPreviewOut)
 async def render_preview(
     body: RenderPreviewIn,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     subj, html_out, text_out = render_announcement_email(
         subject=body.subject,
@@ -253,7 +318,7 @@ async def render_preview(
 async def preview_recipients(
     body: AudienceFilterIn,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     return await resolve_announcement_recipients(db, body)
 
@@ -261,7 +326,7 @@ async def preview_recipients(
 @router.post("/upload-banner")
 async def upload_banner(
     file: UploadFile,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     content_type = (file.content_type or "").lower()
     ext = _ALLOWED_BANNER_TYPES.get(content_type)
@@ -285,7 +350,7 @@ async def upload_banner(
 async def get_announcement(
     announcement_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     row = await _get_or_404(db, announcement_id)
     counts_map = await get_recipient_counts_map(db, [row.id])
@@ -297,7 +362,7 @@ async def update_announcement(
     announcement_id: uuid.UUID,
     body: AnnouncementUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     row = await _get_or_404(db, announcement_id)
     if row.status != "draft":
@@ -327,7 +392,7 @@ async def update_announcement(
 async def delete_announcement(
     announcement_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     row = await _get_or_404(db, announcement_id)
     if row.status != "draft":
@@ -344,7 +409,7 @@ async def delete_announcement(
 async def duplicate_announcement(
     announcement_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     src = await _get_or_404(db, announcement_id)
     clone = Announcement(
@@ -375,7 +440,7 @@ async def test_send_announcement(
     announcement_id: uuid.UUID,
     body: TestSendIn,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     row = await _get_or_404(db, announcement_id)
     target_email = str(body.email or current_user.email).strip().lower()
@@ -433,7 +498,7 @@ async def test_send_announcement(
 async def publish_announcement(
     announcement_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
     arq_redis: ArqRedis | None = Depends(get_arq_redis),
 ):
     row = await _get_or_404(db, announcement_id)
@@ -449,12 +514,37 @@ async def publish_announcement(
         )
 
     audience = AudienceFilterIn.model_validate(row.audience_filter or {})
+    parsed_cc_ids: list[uuid.UUID] = []
+    for raw_id in audience.cc_user_ids:
+        try:
+            parsed_cc_ids.append(uuid.UUID(str(raw_id)))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Invalid CC user ID: {raw_id}",
+            ) from exc
+    cc_emails = await resolve_cc_emails(db, current_user, parsed_cc_ids) if parsed_cc_ids else []
+
     resolved = await resolve_announcement_recipients(db, audience)
     if resolved.total_count == 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Audience resolved to 0 active recipients. Adjust targeting before publishing.",
         )
+
+    af_payload = dict(row.audience_filter or {})
+    af_payload["cc_mode"] = audience.cc_mode
+    af_payload["cc_user_ids"] = [str(uid) for uid in parsed_cc_ids]
+    if cc_emails:
+        af_payload["cc_emails_snapshot"] = cc_emails
+        af_payload["cc_actor_name"] = current_user.full_name
+        af_payload["cc_summary_sent"] = False
+    else:
+        af_payload.pop("cc_emails_snapshot", None)
+        af_payload.pop("cc_actor_name", None)
+        af_payload.pop("cc_summary_sent", None)
+    row.audience_filter = af_payload
+    flag_modified(row, "audience_filter")
 
     _, html_snapshot, text_snapshot = render_announcement_email(
         subject=row.subject,
@@ -516,7 +606,7 @@ async def get_announcement_recipients(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
 ):
     await _get_or_404(db, announcement_id)
     counts_map = await get_recipient_counts_map(db, [announcement_id])
@@ -570,7 +660,7 @@ async def get_announcement_recipients(
 async def retry_failed_recipients(
     announcement_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_operations),
     arq_redis: ArqRedis | None = Depends(get_arq_redis),
 ):
     row = await _get_or_404(db, announcement_id)

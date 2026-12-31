@@ -833,8 +833,9 @@ const adminBirthdaysRoute = createRoute({
 const adminAnnouncementsRoute = createRoute({
   getParentRoute: () => authLayoutRoute,
   path: "/admin/announcements",
-  beforeLoad: requireAdminRole,
-  component: AdminAnnouncements,
+  beforeLoad: () => {
+    throw redirect({ to: "/operations/announcements" });
+  },
 });
 
 /**
@@ -1001,6 +1002,16 @@ const operationsRoutes = [
     component: SalesProgramRequests,
   }),
   createRoute({ getParentRoute: po, path: "/delivery-settings", component: DeliverySettings }),
+  createRoute({
+    getParentRoute: po,
+    path: "/announcements",
+    beforeLoad: () => {
+      if (localStorage.getItem("active_role") === "storekeeper") {
+        throw redirect({ to: "/operations/inventory" });
+      }
+    },
+    component: AdminAnnouncements,
+  }),
   createRoute({ getParentRoute: po, path: "/ground-station-devices", component: GroundStationDevices }),
   createRoute({ getParentRoute: po, path: "/test-accounts", component: TestAccounts }),
   createRoute({ getParentRoute: po, path: "/website", component: WebsiteManagement }),

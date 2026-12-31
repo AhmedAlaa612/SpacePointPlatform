@@ -9,6 +9,7 @@ import {
   type TournamentMatch,
 } from "@/api/tournaments"
 import { PaginationBar } from "@/components/ui/PaginationBar"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { EmptyState } from "@/components/ui/primitives"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
@@ -129,18 +130,17 @@ export function TournamentMatchCards({
           </div>
 
           {roundOptions.length > 1 && (
-            <select
+            <SearchableSelect
               value={roundFilter}
-              onChange={(e) => setRoundFilter(e.target.value)}
-              className="h-9 !w-auto min-w-[132px] px-3 rounded-[10px] border border-border bg-background text-sm text-foreground shrink-0"
-            >
-              <option value="all">All Rounds</option>
-              {roundOptions.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
+              onChange={setRoundFilter}
+              searchPlaceholder="Search round..."
+              size="sm"
+              className="min-w-[132px] bg-background shrink-0"
+              options={[
+                { value: "all", label: "All Rounds" },
+                ...roundOptions.map((r) => ({ value: r, label: r })),
+              ]}
+            />
           )}
 
           <div className="flex flex-wrap items-center gap-1.5">

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import {
   Bar,
   BarChart,
@@ -232,18 +233,16 @@ export function OrbitPortalPanel({
             ))}
           </div>
 
-          <select
+          <SearchableSelect
             value={cohortId}
-            onChange={(e) => setCohortId(e.target.value)}
-            className="h-10 min-w-[220px] rounded-[10px] border border-border bg-card px-3 text-sm text-foreground focus:border-primary focus:outline-none cursor-pointer"
-          >
-            <option value="">{isStaff ? "All cohorts" : "All assigned cohorts"}</option>
-            {cohorts.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+            onChange={setCohortId}
+            searchPlaceholder="Search cohort..."
+            className="min-w-[220px]"
+            options={[
+              { value: "", label: isStaff ? "All cohorts" : "All assigned cohorts" },
+              ...cohorts.map((c) => ({ value: c.id, label: c.name })),
+            ]}
+          />
         </div>
       </div>
 
@@ -500,16 +499,17 @@ export function OrbitPortalPanel({
               />
             </div>
 
-            <select
+            <SearchableSelect
               value={stuFilter}
-              onChange={(e) => setStuFilter(e.target.value)}
-              className="h-10 rounded-[10px] border border-border bg-card px-3 text-sm text-foreground focus:border-primary focus:outline-none cursor-pointer"
-            >
-              <option value="all">All students</option>
-              <option value="active">With Orbit activity</option>
-              <option value="completed_today">Passed a lesson today</option>
-              <option value="out_of_fuel">Out of energy (0/5)</option>
-            </select>
+              onChange={setStuFilter}
+              searchPlaceholder="Search filter..."
+              options={[
+                { value: "all", label: "All students" },
+                { value: "active", label: "With Orbit activity" },
+                { value: "completed_today", label: "Passed a lesson today" },
+                { value: "out_of_fuel", label: "Out of energy (0/5)" },
+              ]}
+            />
           </div>
 
           {studentsLoading && !studentsPage ? (
@@ -1328,36 +1328,37 @@ function OrbitQuestionEditorModal({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-foreground">
-            Lesson
-            <select
+          <div className="flex flex-col gap-1 text-xs font-semibold text-foreground">
+            <span>Lesson</span>
+            <SearchableSelect
               value={lessonId}
-              onChange={(e) => setLessonId(e.target.value)}
-              className="h-10 rounded-[10px] border border-border bg-card px-3 text-sm"
-            >
-              {lessons.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.track_title} / {l.title}
-                </option>
-              ))}
-            </select>
-          </label>
+              onChange={setLessonId}
+              searchPlaceholder="Search lesson..."
+              className="w-full"
+              options={lessons.map((l) => ({
+                value: l.id,
+                label: l.title,
+                sublabel: l.track_title,
+              }))}
+            />
+          </div>
 
-          <label className="flex flex-col gap-1 text-xs font-semibold text-foreground">
-            Question Type
-            <select
+          <div className="flex flex-col gap-1 text-xs font-semibold text-foreground">
+            <span>Question Type</span>
+            <SearchableSelect
               value={kind}
-              onChange={(e) => setKind(e.target.value as typeof kind)}
-              className="h-10 rounded-[10px] border border-border bg-card px-3 text-sm"
-            >
-              <option value="mcq">MCQ</option>
-              <option value="tf">True / False</option>
-              <option value="numeric">Numeric</option>
-              <option value="slider">Slider</option>
-              <option value="order">Order steps</option>
-              <option value="match">Match pairs</option>
-            </select>
-          </label>
+              onChange={(val) => setKind(val as typeof kind)}
+              className="w-full"
+              options={[
+                { value: "mcq", label: "MCQ" },
+                { value: "tf", label: "True / False" },
+                { value: "numeric", label: "Numeric" },
+                { value: "slider", label: "Slider" },
+                { value: "order", label: "Order steps" },
+                { value: "match", label: "Match pairs" },
+              ]}
+            />
+          </div>
         </div>
 
         <label className="flex flex-col gap-1 text-xs font-semibold text-foreground">
@@ -1391,28 +1392,28 @@ function OrbitQuestionEditorModal({
         )}
 
         {(kind === "mcq" || kind === "tf") && (
-          <label className="flex flex-col gap-1 text-xs font-semibold text-foreground">
-            Correct Option
-            <select
-              value={correctIndex}
-              onChange={(e) => setCorrectIndex(Number(e.target.value))}
-              className="h-9 rounded-[10px] border border-border bg-card px-3 text-sm"
-            >
-              {kind === "tf" ? (
-                <>
-                  <option value={0}>True</option>
-                  <option value={1}>False</option>
-                </>
-              ) : (
-                <>
-                  <option value={0}>Option A</option>
-                  <option value={1}>Option B</option>
-                  <option value={2}>Option C</option>
-                  <option value={3}>Option D</option>
-                </>
-              )}
-            </select>
-          </label>
+          <div className="flex flex-col gap-1 text-xs font-semibold text-foreground">
+            <span>Correct Option</span>
+            <SearchableSelect
+              value={String(correctIndex)}
+              onChange={(val) => setCorrectIndex(Number(val))}
+              size="sm"
+              className="w-full"
+              options={
+                kind === "tf"
+                  ? [
+                      { value: "0", label: "True" },
+                      { value: "1", label: "False" },
+                    ]
+                  : [
+                      { value: "0", label: "Option A" },
+                      { value: "1", label: "Option B" },
+                      { value: "2", label: "Option C" },
+                      { value: "3", label: "Option D" },
+                    ]
+              }
+            />
+          </div>
         )}
 
         {(kind === "numeric" || kind === "slider") && (

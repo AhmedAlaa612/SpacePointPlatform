@@ -10,6 +10,7 @@ import {
   updateCertificateEmailTemplateApi,
 } from "@/api/sessions/certificateEmailTemplates"
 import { Modal } from "@/pages/admin/components/common"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import type { CertificateEmailTemplate, CertificateEmailTemplateKind } from "@/types/sessions"
 
 function errText(e: unknown, fallback: string): string {
@@ -251,20 +252,16 @@ function TemplateEditorBody({
               />
             </label>
 
-            <label className="space-y-1.5">
+            <div className="space-y-1.5">
               <span className="text-xs font-medium text-muted-foreground block">Type</span>
-              <select
+              <SearchableSelect
                 value={kind}
-                onChange={(e) => setKind(e.target.value as CertificateEmailTemplateKind)}
-                className="w-full h-9 px-3 rounded-[10px] border border-border bg-background text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-              >
-                {KIND_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={(val) => setKind(val as CertificateEmailTemplateKind)}
+                size="sm"
+                className="w-full bg-background"
+                options={KIND_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+              />
+            </div>
           </div>
 
           <label className="space-y-1.5 block">

@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useToast } from "@/components/ui/toast"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import {
   getProgramsApi,
   getProgramTemplateApi,
@@ -352,73 +353,75 @@ function ImportCohortDefaultBody({
 
           {!isOrgScope && (
             <div className={cn("grid gap-3", sourceType === "cohort" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1")}>
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Program
                 </span>
-                <select
+                <SearchableSelect
                   value={effectiveProgramId}
-                  onChange={(e) => {
-                    setSelectedProgramId(e.target.value)
+                  onChange={(val) => {
+                    setSelectedProgramId(val)
                     setSelectedSourceCohortId("")
                   }}
                   disabled={loadingPrograms}
-                  className="h-9 px-3 border border-border bg-card text-foreground rounded-xl text-xs font-medium focus:outline-none focus:border-primary cursor-pointer"
-                >
-                  {programs.length === 0 && (
-                    <option value={cohort.program_id}>{cohort.program_name || "Current Program"}</option>
-                  )}
-                  {programs.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                      {p.id === cohort.program_id ? " (Current Program)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  searchPlaceholder="Search program..."
+                  size="sm"
+                  className="w-full text-xs font-medium"
+                  options={
+                    programs.length === 0
+                      ? [{ value: cohort.program_id, label: cohort.program_name || "Current Program" }]
+                      : programs.map((p) => ({
+                          value: p.id,
+                          label: p.id === cohort.program_id ? `${p.name} (Current Program)` : p.name,
+                        }))
+                  }
+                />
+              </div>
 
               {sourceType === "program" && programVariations.length > 0 && (
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     Variation
                   </span>
-                  <select
+                  <SearchableSelect
                     value={effectiveVariationId}
-                    onChange={(e) => setSelectedVariationId(e.target.value)}
-                    className="h-9 px-3 border border-border bg-card text-foreground rounded-xl text-xs font-medium focus:outline-none focus:border-primary cursor-pointer"
-                  >
-                    {programVariations.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}{v.is_default ? " (Default)" : ""} · {v.days_count}d
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={setSelectedVariationId}
+                    searchPlaceholder="Search variation..."
+                    size="sm"
+                    className="w-full text-xs font-medium"
+                    options={programVariations.map((v) => ({
+                      value: v.id,
+                      label: v.is_default ? `${v.name} (Default)` : v.name,
+                      sublabel: `${v.days_count}d`,
+                    }))}
+                  />
+                </div>
               )}
 
               {sourceType === "cohort" && (
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     Source Cohort
                   </span>
-                  <select
+                  <SearchableSelect
                     value={effectiveSourceCohortId}
-                    onChange={(e) => setSelectedSourceCohortId(e.target.value)}
+                    onChange={setSelectedSourceCohortId}
                     disabled={loadingCohorts || eligibleCohorts.length === 0}
-                    className="h-9 px-3 border border-border bg-card text-foreground rounded-xl text-xs font-medium focus:outline-none focus:border-primary cursor-pointer disabled:opacity-50"
-                  >
-                    {eligibleCohorts.length === 0 ? (
-                      <option value="">No other cohorts in this program</option>
-                    ) : (
-                      eligibleCohorts.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                          {c.starts_on ? ` (${c.starts_on})` : ""}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </label>
+                    placeholder="No other cohorts in this program"
+                    searchPlaceholder="Search cohort..."
+                    size="sm"
+                    className="w-full text-xs font-medium"
+                    options={
+                      eligibleCohorts.length === 0
+                        ? [{ value: "", label: "No other cohorts in this program" }]
+                        : eligibleCohorts.map((c) => ({
+                            value: c.id,
+                            label: c.name,
+                            sublabel: c.starts_on || undefined,
+                          }))
+                    }
+                  />
+                </div>
               )}
             </div>
           )}
@@ -600,10 +603,9 @@ function ImportCohortDefaultBody({
                     </span>
                   </div>
                   <ArrowRight className="w-3.5 h-3.5 text-muted-foreground hidden sm:block shrink-0" />
-                  <select
+                  <SearchableSelect
                     value={effectiveMappings[tSess.id] ?? ""}
-                    onChange={(e) => {
-                      const val = e.target.value
+                    onChange={(val) => {
                       setManualMappings((prev) => ({
                         sourceKey: currentMappingKey,
                         map: {
@@ -612,15 +614,14 @@ function ImportCohortDefaultBody({
                         },
                       }))
                     }}
-                    className="h-8 px-2.5 sm:w-64 border border-border bg-background text-foreground rounded-lg text-xs focus:outline-none focus:border-primary cursor-pointer"
-                  >
-                    <option value="">— Skip this day —</option>
-                    {sourceDays.map((sd) => (
-                      <option key={sd.id} value={sd.id}>
-                        {sd.label}
-                      </option>
-                    ))}
-                  </select>
+                    searchPlaceholder="Search day..."
+                    size="xs"
+                    className="sm:w-64 bg-background"
+                    options={[
+                      { value: "", label: "Skip this day" },
+                      ...sourceDays.map((sd) => ({ value: sd.id, label: sd.label })),
+                    ]}
+                  />
                 </div>
               ))}
             </div>

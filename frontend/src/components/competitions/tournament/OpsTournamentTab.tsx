@@ -3,6 +3,7 @@
  * bg-card, sp-wireframe-header). */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import {
   Award,
   Check,
@@ -888,18 +889,20 @@ export function OpsTournamentTab({
                     <label className="block text-xs font-semibold text-muted-foreground mb-1">
                       Linked Operations Rubric Criterion
                     </label>
-                    <select
+                    <SearchableSelect
                       value={cfgRubricKey}
-                      onChange={(e) => setCfgRubricKey(e.target.value)}
-                      className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-medium"
-                    >
-                      <option value="">Not linked</option>
-                      {opsRubricCriteria.map((c) => (
-                        <option key={c.key} value={c.key}>
-                          {c.label} (max {c.max_points} pts)
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setCfgRubricKey}
+                      searchPlaceholder="Search rubric criterion..."
+                      className="w-full bg-background font-medium"
+                      options={[
+                        { value: "", label: "Not linked" },
+                        ...opsRubricCriteria.map((c) => ({
+                          value: c.key,
+                          label: c.label,
+                          sublabel: `max ${c.max_points} pts`,
+                        })),
+                      ]}
+                    />
                   </div>
 
                   <div className="space-y-2">
@@ -1395,35 +1398,39 @@ export function OpsTournamentTab({
                   <label className="block text-xs font-semibold text-muted-foreground mb-1">
                     Team 1
                   </label>
-                  <select
+                  <SearchableSelect
                     value={manualTeamA}
-                    onChange={(e) => setManualTeamA(e.target.value)}
-                    className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-medium"
-                  >
-                    <option value="">TBD</option>
-                    {participatingTeams.map((t) => (
-                      <option key={t.id} value={t.id} disabled={t.id === manualTeamB}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setManualTeamA}
+                    searchPlaceholder="Search team..."
+                    className="w-full bg-background font-medium"
+                    options={[
+                      { value: "", label: "TBD" },
+                      ...participatingTeams.map((t) => ({
+                        value: t.id,
+                        label: t.name,
+                        disabled: t.id === manualTeamB,
+                      })),
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-muted-foreground mb-1">
                     Team 2
                   </label>
-                  <select
+                  <SearchableSelect
                     value={manualTeamB}
-                    onChange={(e) => setManualTeamB(e.target.value)}
-                    className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-medium"
-                  >
-                    <option value="">TBD</option>
-                    {participatingTeams.map((t) => (
-                      <option key={t.id} value={t.id} disabled={t.id === manualTeamA}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setManualTeamB}
+                    searchPlaceholder="Search team..."
+                    className="w-full bg-background font-medium"
+                    options={[
+                      { value: "", label: "TBD" },
+                      ...participatingTeams.map((t) => ({
+                        value: t.id,
+                        label: t.name,
+                        disabled: t.id === manualTeamA,
+                      })),
+                    ]}
+                  />
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">

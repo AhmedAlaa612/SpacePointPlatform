@@ -6,7 +6,9 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { ArrowLeft, ArrowUpRight, Award, Copy, Download, Eye, FileText, Mail, Megaphone, MessageSquare, Plus, RefreshCw, Search, Trash2, Trophy, Upload, UserPlus, UserMinus, Pencil, X, Check, RotateCcw } from "lucide-react"
 import { getCohortApi, getCohortsApi } from "@/api/sessions/cohorts"
-import type { Cohort } from "@/types/sessions"
+import type { CcMode, Cohort } from "@/types/sessions"
+import { CcRecipientsPicker } from "@/components/ui/CcRecipientsPicker"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { searchStaffApi, listCohortInviteCodesApi, type StaffOption } from "@/api/lms_admin"
 import { getOrganizationTeamApi, memberOrgRoles, type OrgTeamMember } from "@/api/websiteEvents"
 import { UserProfileModal } from "@/components/UserProfileModal"
@@ -282,6 +284,8 @@ export function RosterTab({ cohortId }: { cohortId: string }) {
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null)
   const [sendWelcomeEmail, setSendWelcomeEmail] = useState(true)
   const [sendTicketEmail, setSendTicketEmail] = useState(true)
+  const [ccUserIds, setCcUserIds] = useState<string[]>([])
+  const [ccMode, setCcMode] = useState<CcMode>("summary")
 
   const previewMutation = useMutation({
     mutationFn: (file: File) => previewCohortRegistrationImportApi(cohortId, file),
@@ -302,11 +306,17 @@ export function RosterTab({ cohortId }: { cohortId: string }) {
         send_welcome_email: sendWelcomeEmail,
         send_ticket_email: sendTicketEmail,
         async_mode: true,
+        cc_user_ids: (sendWelcomeEmail || sendTicketEmail) && ccUserIds.length > 0 ? ccUserIds : undefined,
+        cc_mode: (sendWelcomeEmail || sendTicketEmail) && ccUserIds.length > 0
+          ? (sendTicketEmail ? ccMode : "summary")
+          : undefined,
       }),
     onSuccess: (res) => {
       setPreviewRows(null)
       setSendWelcomeEmail(true)
       setSendTicketEmail(true)
+      setCcUserIds([])
+      setCcMode("summary")
       if (res.batch_id && (res.status === "queued" || res.status === "running")) {
         setActiveBatchId(res.batch_id)
         setResult(res)
@@ -476,7 +486,7 @@ export function RosterTab({ cohortId }: { cohortId: string }) {
             </table>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer select-none">
               <input
                 type="checkbox" checked={sendWelcomeEmail}
@@ -492,6 +502,17 @@ export function RosterTab({ cohortId }: { cohortId: string }) {
               Send Ticket
             </label>
           </div>
+
+          {(sendWelcomeEmail || sendTicketEmail) && (
+            <CcRecipientsPicker
+              cohortId={cohortId}
+              selectedIds={ccUserIds}
+              onChangeIds={setCcUserIds}
+              ccMode={ccMode}
+              onChangeMode={setCcMode}
+              allowPerEmail={sendTicketEmail}
+            />
+          )}
 
           <button
             onClick={() => confirmMutation.mutate(previewRows)}
@@ -624,6 +645,8 @@ export function AssignTab({ cohortId, isOrgScope = false }: { cohortId: string; 
   const [newTeamName, setNewTeamName] = useState("")
   const [sendWelcomeEmail, setSendWelcomeEmail] = useState(true)
   const [sendTicketEmail, setSendTicketEmail] = useState(true)
+  const [ccUserIds, setCcUserIds] = useState<string[]>([])
+  const [ccMode, setCcMode] = useState<CcMode>("summary")
   const [result, setResult] = useState<CompetitionAssignStudentsResult | null>(null)
   // Snapshot of who each result row refers to, taken at click time — the
   // list refreshes after the mutation, so looking names up from the live
@@ -675,10 +698,19 @@ export function AssignTab({ cohortId, isOrgScope = false }: { cohortId: string; 
   // the observer role + a mode="observer" assignment server-side).
   const registerMutation = useMutation({
     mutationFn: (userIds: string[]) =>
-      registerUsersToCohortApi(cohortId, userIds, { send_welcome_email: sendWelcomeEmail, send_ticket_email: sendTicketEmail }),
+      registerUsersToCohortApi(cohortId, userIds, {
+        send_welcome_email: sendWelcomeEmail,
+        send_ticket_email: sendTicketEmail,
+        cc_user_ids: (sendWelcomeEmail || sendTicketEmail) && ccUserIds.length > 0 ? ccUserIds : undefined,
+        cc_mode: (sendWelcomeEmail || sendTicketEmail) && ccUserIds.length > 0
+          ? (sendTicketEmail ? ccMode : "summary")
+          : undefined,
+      }),
     onSuccess: (res) => {
       setResult(res)
       setSelected({})
+      setCcUserIds([])
+      setCcMode("summary")
       invalidate()
       toast.success(`Added: ${res.summary.created} newly registered, ${res.summary.matched} already in program, ${res.summary.error} errors`)
     },
@@ -734,35 +766,42 @@ export function AssignTab({ cohortId, isOrgScope = false }: { cohortId: string; 
             className="w-full h-10 pl-8 pr-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors"
           />
         </div>
-        <select
+        <SearchableSelect
           value={inviteCode}
-          onChange={(e) => setInviteCode(e.target.value)}
-          className="w-auto shrink-0 h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-        >
-          <option value="">All batches</option>
-          {codes.map((c) => (
-            <option key={c.id} value={c.code}>{c.label ? `${c.label} (${c.code})` : c.code}</option>
-          ))}
-          <option value="none">No code</option>
-        </select>
-        <select
+          onChange={setInviteCode}
+          searchPlaceholder="Search batch or code..."
+          className="w-auto shrink-0"
+          options={[
+            { value: "", label: "All batches" },
+            ...codes.map((c) => ({
+              value: c.code,
+              label: c.label ? `${c.label} (${c.code})` : c.code,
+            })),
+            { value: "none", label: "No code" },
+          ]}
+        />
+        <SearchableSelect
           value={teamStatus}
-          onChange={(e) => setTeamStatus(e.target.value as TeamStatusFilter)}
-          className="w-auto shrink-0 h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-        >
-          <option value="all">Any team status</option>
-          <option value="no_team">No team yet</option>
-          <option value="has_team">Has a team</option>
-        </select>
-        <select
+          onChange={(val) => setTeamStatus(val as TeamStatusFilter)}
+          searchPlaceholder="Search team status..."
+          className="w-auto shrink-0"
+          options={[
+            { value: "all", label: "Any team status" },
+            { value: "no_team", label: "No team yet" },
+            { value: "has_team", label: "Has a team" },
+          ]}
+        />
+        <SearchableSelect
           value={loginStatus}
-          onChange={(e) => setLoginStatus(e.target.value as LoginStatusFilter)}
-          className="w-auto shrink-0 h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-        >
-          <option value="all">Any login status</option>
-          <option value="never">Never logged in</option>
-          <option value="has_logged_in">Has logged in</option>
-        </select>
+          onChange={(val) => setLoginStatus(val as LoginStatusFilter)}
+          searchPlaceholder="Search login status..."
+          className="w-auto shrink-0"
+          options={[
+            { value: "all", label: "Any login status" },
+            { value: "never", label: "Never logged in" },
+            { value: "has_logged_in", label: "Has logged in" },
+          ]}
+        />
 
         <div className="flex items-center p-1 bg-muted/60 border border-border/80 rounded-xl text-xs">
           <button
@@ -791,16 +830,16 @@ export function AssignTab({ cohortId, isOrgScope = false }: { cohortId: string; 
           </button>
         </div>
         {mode === "staff" && (
-          <select
+          <SearchableSelect
             value={role}
-            onChange={(e) => setRole(e.target.value)}
-            className="w-auto shrink-0 h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-          >
-            <option value="">All roles</option>
-            {(isOrgScope ? ORG_STAFF_ROLE_OPTIONS : STAFF_ROLE_OPTIONS).map((r) => (
-              <option key={r} value={r}>{r}</option>
-            ))}
-          </select>
+            onChange={setRole}
+            searchPlaceholder="Search role..."
+            className="w-auto shrink-0"
+            options={[
+              { value: "", label: "All roles" },
+              ...(isOrgScope ? ORG_STAFF_ROLE_OPTIONS : STAFF_ROLE_OPTIONS).map((r) => ({ value: r, label: r })),
+            ]}
+          />
         )}
       </div>
 
@@ -809,16 +848,22 @@ export function AssignTab({ cohortId, isOrgScope = false }: { cohortId: string; 
         <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
           {mode === "student" ? "Student teams" : "Observer teams"} ({teamPool.length})
         </span>
-        <select
+        <SearchableSelect
           value={bulkTeam}
-          onChange={(e) => setBulkTeam(e.target.value)}
-          className="h-9 px-2 border border-border bg-card text-foreground rounded-lg text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer min-w-[180px]"
-        >
-          <option value="">Select a team…</option>
-          {teamPool.map((t) => (
-            <option key={t.id} value={t.id}>{t.name} ({t.member_ids.length})</option>
-          ))}
-        </select>
+          onChange={setBulkTeam}
+          placeholder="Select a team..."
+          searchPlaceholder="Search team..."
+          size="sm"
+          className="min-w-[180px]"
+          options={[
+            { value: "", label: "Select a team..." },
+            ...teamPool.map((t) => ({
+              value: t.id,
+              label: t.name,
+              sublabel: `${t.member_ids.length} members`,
+            })),
+          ]}
+        />
         <div className="flex items-center gap-2">
           <input
             value={newTeamName}
@@ -856,7 +901,7 @@ export function AssignTab({ cohortId, isOrgScope = false }: { cohortId: string; 
             </button>
           </>
         )}
-        <div className="flex items-center gap-4 ml-auto">
+        <div className="flex flex-wrap items-center gap-3 ml-auto">
           <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer select-none">
             <input type="checkbox" checked={sendWelcomeEmail} onChange={(e) => setSendWelcomeEmail(e.target.checked)} />
             LMS mail
@@ -865,6 +910,18 @@ export function AssignTab({ cohortId, isOrgScope = false }: { cohortId: string; 
             <input type="checkbox" checked={sendTicketEmail} onChange={(e) => setSendTicketEmail(e.target.checked)} />
             Ticket
           </label>
+          {(sendWelcomeEmail || sendTicketEmail) && (
+            <CcRecipientsPicker
+              cohortId={cohortId}
+              selectedIds={ccUserIds}
+              onChangeIds={setCcUserIds}
+              ccMode={ccMode}
+              onChangeMode={setCcMode}
+              allowPerEmail={sendTicketEmail}
+              compact
+              align="right"
+            />
+          )}
         </div>
       </div>
 
@@ -1003,24 +1060,22 @@ export function AssignTab({ cohortId, isOrgScope = false }: { cohortId: string; 
                     )}
                   </td>
                   <td className="py-1.5 pr-3">
-                    <select
+                    <SearchableSelect
                       value={rowTeam[s.id] ?? s.team_uuid ?? ""}
-                      onChange={(e) => {
-                        const teamId = e.target.value
+                      onChange={(teamId) => {
                         setRowTeam((prev) => ({ ...prev, [s.id]: teamId }))
                         if (teamId) moveMutation.mutate([{ user_id: s.id, team_id: teamId }])
                       }}
-                      className="h-8 px-2 rounded-lg border border-border bg-background text-sm min-w-[140px] max-w-[200px] cursor-pointer"
-                    >
-                      {s.team_uuid ? (
-                        <option value={s.team_uuid}>{s.team_name ?? "Current team"}</option>
-                      ) : (
-                        <option value="">No team</option>
-                      )}
-                      {teamPool.filter((t) => t.id !== s.team_uuid).map((t) => (
-                        <option key={t.id} value={t.id}>{t.name}</option>
-                      ))}
-                    </select>
+                      searchPlaceholder="Search team..."
+                      size="sm"
+                      className="bg-background min-w-[150px]"
+                      options={[
+                        s.team_uuid
+                          ? { value: s.team_uuid, label: s.team_name ?? "Current team" }
+                          : { value: "", label: "No team" },
+                        ...teamPool.filter((t) => t.id !== s.team_uuid).map((t) => ({ value: t.id, label: t.name })),
+                      ]}
+                    />
                   </td>
                 </tr>
               ))}
@@ -1306,6 +1361,8 @@ function TeamCard({ team, cohortId, onChanged }: { team: CompetitionTeam; cohort
   const [memberEmail, setMemberEmail] = useState("")
   const [memberSendWelcomeEmail, setMemberSendWelcomeEmail] = useState(true)
   const [memberSendTicketEmail, setMemberSendTicketEmail] = useState(true)
+  const [memberCcUserIds, setMemberCcUserIds] = useState<string[]>([])
+  const [memberCcMode, setMemberCcMode] = useState<CcMode>("each")
   const [profileUserId, setProfileUserId] = useState<string | null>(null)
 
   const isObserverTeam = !!team.is_observer
@@ -1361,10 +1418,15 @@ function TeamCard({ team, cohortId, onChanged }: { team: CompetitionTeam; cohort
     mutationFn: () => registerAndAddTeamMemberApi(team.id, {
       full_name: memberName.trim(), email: memberEmail.trim(),
       send_welcome_email: memberSendWelcomeEmail, send_ticket_email: memberSendTicketEmail,
+      cc_user_ids: (memberSendWelcomeEmail || memberSendTicketEmail) && memberCcUserIds.length > 0 ? memberCcUserIds : undefined,
+      cc_mode: (memberSendWelcomeEmail || memberSendTicketEmail) && memberCcUserIds.length > 0
+        ? (memberSendTicketEmail ? memberCcMode : "summary")
+        : undefined,
     }),
     onSuccess: () => {
       setMemberName(""); setMemberEmail(""); setAdding(false)
       setMemberSendWelcomeEmail(true); setMemberSendTicketEmail(true)
+      setMemberCcUserIds([]); setMemberCcMode("each")
       onChanged()
     },
     onError: (e: any) => toast.error(getErrorMessage(e, "Failed to add member")),
@@ -1679,7 +1741,7 @@ function TeamCard({ team, cohortId, onChanged }: { team: CompetitionTeam; cohort
                   {addMemberMutation.isPending ? "Adding…" : "Add"}
                 </button>
               </div>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-4">
                 <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer select-none">
                   <input
                     type="checkbox" checked={memberSendWelcomeEmail}
@@ -1695,6 +1757,17 @@ function TeamCard({ team, cohortId, onChanged }: { team: CompetitionTeam; cohort
                   Send Ticket
                 </label>
               </div>
+              {(memberSendWelcomeEmail || memberSendTicketEmail) && (
+                <CcRecipientsPicker
+                  cohortId={cohortId}
+                  selectedIds={memberCcUserIds}
+                  onChangeIds={setMemberCcUserIds}
+                  ccMode={memberCcMode}
+                  onChangeMode={setMemberCcMode}
+                  allowPerEmail={memberSendTicketEmail}
+                  compact
+                />
+              )}
             </div>
           )}
         </div>
@@ -2039,27 +2112,27 @@ export function JudgesTab({ cohortId }: { cohortId: string }) {
           <div className="flex flex-col gap-2">
             <Field label="Assign an organization judge">
               <div className="flex items-center gap-2">
-                <select
+                <SearchableSelect
                   value=""
-                  onChange={(e) => {
-                    const picked = orgJudgeCandidates.find((m) => m.id === e.target.value)
+                  onChange={(val) => {
+                    const picked = orgJudgeCandidates.find((m) => m.id === val)
                     if (picked) {
                       inviteMutation.mutate({ name: picked.full_name, email: picked.email })
                     }
                   }}
-                  className="w-full h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm focus:outline-none focus:border-primary"
-                >
-                  <option value="">
-                    {orgJudgeCandidates.length === 0
+                  placeholder={
+                    orgJudgeCandidates.length === 0
                       ? "No unassigned judges on org team — invite below"
-                      : "Pick an org judge to assign…"}
-                  </option>
-                  {orgJudgeCandidates.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.full_name} ({m.email})
-                    </option>
-                  ))}
-                </select>
+                      : "Pick an org judge to assign..."
+                  }
+                  searchPlaceholder="Search org judge..."
+                  className="w-full bg-background"
+                  options={orgJudgeCandidates.map((m) => ({
+                    value: m.id,
+                    label: m.full_name,
+                    sublabel: m.email,
+                  }))}
+                />
               </div>
             </Field>
           </div>
@@ -2239,6 +2312,8 @@ export function ResultsTab({
   const [sendTicketOnAdvance, setSendTicketOnAdvance] = useState(true)
   const [sendWelcomeOnAdvance, setSendWelcomeOnAdvance] = useState(true)
   const [attachExcuseOnAdvance, setAttachExcuseOnAdvance] = useState(false)
+  const [advanceCcUserIds, setAdvanceCcUserIds] = useState<string[]>([])
+  const [advanceCcMode, setAdvanceCcMode] = useState<CcMode>("summary")
   // Mission carry-over (2026-12) — opt-in, and only visible when the
   // source cohort actually has a mission_summary step (see the
   // advance-options query below).
@@ -2309,6 +2384,8 @@ export function ResultsTab({
       excuse_letter_overrides: advanceOpts?.overrides,
       save_letter_config_as_default: advanceOpts?.saveAsDefault,
       copy_mission_summary: copyMissionOnAdvance,
+      cc_user_ids: advanceCcUserIds.length > 0 ? advanceCcUserIds : undefined,
+      cc_mode: advanceCcUserIds.length > 0 ? advanceCcMode : undefined,
     }),
     onSuccess: (results) => {
       const targetName = advanceTargets.find((c) => c.id === toCohortId)?.name ?? "the next stage"
@@ -2319,6 +2396,8 @@ export function ResultsTab({
       setSendWelcomeOnAdvance(true)
       setAttachExcuseOnAdvance(false)
       setCopyMissionOnAdvance(false)
+      setAdvanceCcUserIds([])
+      setAdvanceCcMode("summary")
       setAdvanceExcuseModalOpen(false)
     },
     onError: (e: any) => toast.error(getErrorMessage(e, "Failed to advance teams")),
@@ -2477,17 +2556,21 @@ export function ResultsTab({
           <span className="text-sm text-foreground font-medium">
             {selected.size > 0 ? `${selected.size} team(s) selected` : "Select teams below to advance"}
           </span>
-          <select
+          <SearchableSelect
             value={toCohortId}
-            onChange={(e) => {
-              setToCohortId(e.target.value)
+            onChange={(val) => {
+              setToCohortId(val)
               setAttachExcuseOnAdvance(false)
             }}
-            className="h-9 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary cursor-pointer"
-          >
-            <option value="">Advance to…</option>
-            {advanceTargets.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+            placeholder="Advance to..."
+            searchPlaceholder="Search target cohort..."
+            size="sm"
+            className="min-w-[180px]"
+            options={[
+              { value: "", label: "Advance to..." },
+              ...advanceTargets.map((c) => ({ value: c.id, label: c.name })),
+            ]}
+          />
           <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer select-none">
             <input
               type="checkbox" checked={sendWelcomeOnAdvance}
@@ -2523,6 +2606,15 @@ export function ResultsTab({
               Carry over mission title &amp; summary
             </label>
           )}
+          <CcRecipientsPicker
+            cohortId={cohortId}
+            selectedIds={advanceCcUserIds}
+            onChangeIds={setAdvanceCcUserIds}
+            ccMode={advanceCcMode}
+            onChangeMode={setAdvanceCcMode}
+            allowPerEmail
+            compact
+          />
           <button
             type="button"
             onClick={handleAdvanceClick}

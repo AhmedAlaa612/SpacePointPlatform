@@ -5,7 +5,8 @@ import { useToast } from "@/components/ui/toast"
 import { getErrorMessage } from "@/lib/utils"
 import { listOrganizationsApi } from "@/api/spine/contacts"
 import { deskRegisterApi } from "@/api/sessions/cohorts"
-import type { Cohort, Session } from "@/types/sessions"
+import { CcRecipientsPicker } from "@/components/ui/CcRecipientsPicker"
+import type { CcMode, Cohort, Session } from "@/types/sessions"
 
 export function DeskRegisterModal({ cohort, sessions, onClose, onSuccess, isOrgScope = false, isPartnerContext = false }: {
   cohort: Cohort; sessions: Session[]; onClose: () => void; onSuccess: () => void; isOrgScope?: boolean; isPartnerContext?: boolean
@@ -25,6 +26,8 @@ export function DeskRegisterModal({ cohort, sessions, onClose, onSuccess, isOrgS
   const [parentEmail, setParentEmail] = useState("")
   const [sendTicketEmail, setSendTicketEmail] = useState(true)
   const [sendWelcomeEmail, setSendWelcomeEmail] = useState(true)
+  const [ccUserIds, setCcUserIds] = useState<string[]>([])
+  const [ccMode, setCcMode] = useState<CcMode>("each")
   const [selectedSessionIds, setSelectedSessionIds] = useState<string[]>([])
   const [error, setError] = useState("")
 
@@ -53,6 +56,10 @@ export function DeskRegisterModal({ cohort, sessions, onClose, onSuccess, isOrgS
       session_ids: selectedSessionIds.length > 0 ? selectedSessionIds : undefined,
       send_ticket_email: sendTicketEmail,
       send_welcome_email: sendWelcomeEmail,
+      cc_user_ids: (sendTicketEmail || sendWelcomeEmail) && ccUserIds.length > 0 ? ccUserIds : undefined,
+      cc_mode: (sendTicketEmail || sendWelcomeEmail) && ccUserIds.length > 0
+        ? (sendTicketEmail ? ccMode : "summary")
+        : undefined,
     }),
     onSuccess: () => { toast.success("Student registered"); onSuccess() },
     onError: (e: any) => setError(getErrorMessage(e, "Failed to register student")),
@@ -175,6 +182,17 @@ export function DeskRegisterModal({ cohort, sessions, onClose, onSuccess, isOrgS
           <input type="checkbox" checked={sendTicketEmail} onChange={(e) => setSendTicketEmail(e.target.checked)} />
           Send Ticket
         </label>
+
+        {(sendTicketEmail || sendWelcomeEmail) && (
+          <CcRecipientsPicker
+            cohortId={cohort.id}
+            selectedIds={ccUserIds}
+            onChangeIds={setCcUserIds}
+            ccMode={ccMode}
+            onChangeMode={setCcMode}
+            allowPerEmail={sendTicketEmail}
+          />
+        )}
 
         {error && <p className="text-xs text-red-500">{error}</p>}
         <ModalActions

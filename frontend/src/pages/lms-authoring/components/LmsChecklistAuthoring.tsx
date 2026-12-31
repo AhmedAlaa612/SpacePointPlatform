@@ -3,6 +3,7 @@ import { createPortal } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Plus, X, GripVertical, ImagePlus, Users, ExternalLink, Copy, Rocket, Target } from "lucide-react"
 import { EmptyState, Spinner } from "@/components/ui/primitives"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { ImageCropModal } from "@/components/ui/ImageCropModal"
 import { ObserverTeamModal } from "@/components/lms/ObserverTeamModal"
 import { ImportChecklistModal } from "./ImportChecklistModal"
@@ -1458,58 +1459,65 @@ export function ItemForm({
                   </div>
 
       {itemType === "course" && (
-        <select value={courseId} onChange={(e) => setCourseId(e.target.value)} className={`${inputCls} cursor-pointer`}>
-          <option value="">Select a course…</option>
-          {courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-        </select>
+        <SearchableSelect
+          value={courseId}
+          onChange={setCourseId}
+          placeholder="Select a course..."
+          searchPlaceholder="Search course..."
+          className="w-full"
+          options={[
+            { value: "", label: "Select a course..." },
+            ...courses.map((c) => ({ value: c.id, label: c.title })),
+          ]}
+        />
       )}
 
       {itemType === "arcade_game" && (
         <>
-          <select
+          <SearchableSelect
             value={arcadeGameId}
-            onChange={(e) => {
-              setArcadeGameId(e.target.value)
-              if (!title.trim() && e.target.value) {
-                const g = arcadeGames.find((x) => x.id === e.target.value)
+            onChange={(val) => {
+              setArcadeGameId(val)
+              if (!title.trim() && val) {
+                const g = arcadeGames.find((x) => x.id === val)
                 if (g) setTitle(g.title)
               }
             }}
-            className={`${inputCls} cursor-pointer`}
-          >
-            <option value="">Select an arcade game…</option>
-            {/* Flat options, module name inline: native <optgroup> labels render
-                as an unstyled white band on Chrome/Windows in dark mode, hiding
-                the group text. A disabled-header option has the same problem. */}
-            {[...arcadeGames]
-              .sort((a, b) => parseFloat(a.module_no) - parseFloat(b.module_no) || a.title.localeCompare(b.title))
-              .map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.title} ({g.kind}{g.is_3d ? " · 3D" : ""}) · Module {g.module_no}
-                </option>
-              ))}
-          </select>
+            placeholder="Select an arcade game..."
+            searchPlaceholder="Search arcade game or module..."
+            className="w-full"
+            options={[
+              { value: "", label: "Select an arcade game..." },
+              ...[...arcadeGames]
+                .sort((a, b) => parseFloat(a.module_no) - parseFloat(b.module_no) || a.title.localeCompare(b.title))
+                .map((g) => ({
+                  value: g.id,
+                  label: g.title,
+                  sublabel: `${g.kind}${g.is_3d ? " (3D)" : ""} — Module ${g.module_no}`,
+                })),
+            ]}
+          />
           <div className="flex flex-col gap-1">
             <label className="text-[11px] font-medium text-muted-foreground">Difficulty / Track</label>
-            <select
+            <SearchableSelect
               value={arcadeGameMode}
-              onChange={(e) => setArcadeGameMode(e.target.value as "explorer" | "engineer" | "either")}
-              className={`${inputCls} cursor-pointer`}
-            >
-              <option value="explorer">Explorer · Middle school</option>
-              <option value="engineer">Engineer · University / Pro</option>
-              <option value="either">Either mode</option>
-            </select>
+              onChange={(val) => setArcadeGameMode(val as "explorer" | "engineer" | "either")}
+              className="w-full"
+              options={[
+                { value: "explorer", label: "Explorer (Middle school)" },
+                { value: "engineer", label: "Engineer (University / Pro)" },
+                { value: "either", label: "Either mode" },
+              ]}
+            />
           </div>
         </>
       )}
 
       {itemType === "book" && (
         <div className="flex flex-col gap-2.5">
-          <select
+          <SearchableSelect
             value={bookId}
-            onChange={(e) => {
-              const id = e.target.value
+            onChange={(id) => {
               setBookId(id)
               const chosen = books.find((b) => b.id === id)
               if (chosen) {
@@ -1519,15 +1527,17 @@ export function ItemForm({
                 setBookChapters([])
               }
             }}
-            className={`${inputCls} cursor-pointer`}
-          >
-            <option value="">Select a book…</option>
-            {books.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.title}{b.is_published ? "" : " (Draft)"}
-              </option>
-            ))}
-          </select>
+            placeholder="Select a book..."
+            searchPlaceholder="Search book..."
+            className="w-full"
+            options={[
+              { value: "", label: "Select a book..." },
+              ...books.map((b) => ({
+                value: b.id,
+                label: b.is_published ? b.title : `${b.title} (Draft)`,
+              })),
+            ]}
+          />
 
           {selectedBook && (
             <>
@@ -1557,23 +1567,25 @@ export function ItemForm({
               {bookScopeMode === "edition" && (
                 <div className="flex flex-col gap-1">
                   <label className="text-[11px] font-medium text-muted-foreground">Book Edition</label>
-                  <select
+                  <SearchableSelect
                     value={bookEditionId}
-                    onChange={(e) => {
-                      const nextId = e.target.value
+                    onChange={(nextId) => {
                       setBookEditionId(nextId)
                       const ed = (selectedBook.editions ?? []).find((x) => x.id === nextId)
                       if (ed && !initial) setTitle(`${selectedBook.title} — ${ed.title}`)
                     }}
-                    className={`${inputCls} cursor-pointer`}
-                  >
-                    <option value="">Choose an edition…</option>
-                    {(selectedBook.editions ?? []).map((ed) => (
-                      <option key={ed.id} value={ed.id}>
-                        {ed.title} ({ed.chapter_keys.length} ch){ed.organization_id ? "" : " · SpacePoint"}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Choose an edition..."
+                    searchPlaceholder="Search edition..."
+                    className="w-full"
+                    options={[
+                      { value: "", label: "Choose an edition..." },
+                      ...(selectedBook.editions ?? []).map((ed) => ({
+                        value: ed.id,
+                        label: ed.title,
+                        sublabel: `${ed.chapter_keys.length} ch${ed.organization_id ? "" : " (SpacePoint)"}`,
+                      })),
+                    ]}
+                  />
                 </div>
               )}
 
@@ -1691,26 +1703,42 @@ export function ItemForm({
 
       {itemType === "mission_run" && (
         <>
-          <select
-            value={missionId} onChange={(e) => { setMissionId(e.target.value); setVariantId(""); setMissionStepKey("") }}
-            className={`${inputCls} cursor-pointer`}
-          >
-            <option value="">Select a mission…</option>
-            {missions.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
-          </select>
+          <SearchableSelect
+            value={missionId}
+            onChange={(val) => { setMissionId(val); setVariantId(""); setMissionStepKey("") }}
+            placeholder="Select a mission..."
+            searchPlaceholder="Search mission..."
+            className="w-full"
+            options={[
+              { value: "", label: "Select a mission..." },
+              ...missions.map((m) => ({ value: m.id, label: m.title })),
+            ]}
+          />
           {selectedMission && selectedMission.variants.length > 0 && (
-            <select value={variantId} onChange={(e) => setVariantId(e.target.value)} className={`${inputCls} cursor-pointer`}>
-              <option value="">Easiest variant (default)</option>
-              {selectedMission.variants.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
-            </select>
+            <SearchableSelect
+              value={variantId}
+              onChange={setVariantId}
+              searchPlaceholder="Search variant..."
+              className="w-full"
+              options={[
+                { value: "", label: "Easiest variant (default)" },
+                ...selectedMission.variants.map((v) => ({ value: v.id, label: v.label })),
+              ]}
+            />
           )}
           {isMultiStepMission && (
             <div className="flex flex-col gap-1">
               <label className="text-xs font-medium text-muted-foreground">Mission step</label>
-              <select value={missionStepKey} onChange={(e) => setMissionStepKey(e.target.value)} className={`${inputCls} cursor-pointer`}>
-                <option value="">Whole mission</option>
-                {phaseOptions.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-              </select>
+              <SearchableSelect
+                value={missionStepKey}
+                onChange={setMissionStepKey}
+                searchPlaceholder="Search mission step..."
+                className="w-full"
+                options={[
+                  { value: "", label: "Whole mission" },
+                  ...phaseOptions.map((s) => ({ value: s.value, label: s.label })),
+                ]}
+              />
             </div>
           )}
         </>
@@ -1727,17 +1755,21 @@ export function ItemForm({
       {itemType === "session" && (
         <>
           {!!cohortId && cohortSessions.length > 0 && (
-            <select
-              value={prefillSessionId} onChange={(e) => applySessionPrefill(e.target.value)}
-              className={`${inputCls} cursor-pointer`}
-            >
-              <option value="">Prefill from an existing session…</option>
-              {cohortSessions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title || "Untitled session"} — {s.meeting_date}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect
+              value={prefillSessionId}
+              onChange={applySessionPrefill}
+              placeholder="Prefill from an existing session..."
+              searchPlaceholder="Search session..."
+              className="w-full"
+              options={[
+                { value: "", label: "Prefill from an existing session..." },
+                ...cohortSessions.map((s) => ({
+                  value: s.id,
+                  label: s.title || "Untitled session",
+                  sublabel: s.meeting_date,
+                })),
+              ]}
+            />
           )}
           <div className="flex gap-2.5">
             <input
@@ -1809,14 +1841,16 @@ export function ItemForm({
           {submissionFormat === "single" && (
             <div className="flex flex-col gap-1">
               <label className="text-xs font-medium text-muted-foreground">The student submits</label>
-              <select
+              <SearchableSelect
                 value={submissionFieldType}
-                onChange={(e) => setSubmissionFieldType(e.target.value as "text" | "link")}
-                className="w-auto shrink-0 h-9 px-3 border border-border bg-card text-foreground rounded-lg text-sm cursor-pointer"
-              >
-                <option value="link">A link</option>
-                <option value="text">A text answer</option>
-              </select>
+                onChange={(val) => setSubmissionFieldType(val as "text" | "link")}
+                size="sm"
+                className="w-auto shrink-0 self-start"
+                options={[
+                  { value: "link", label: "A link" },
+                  { value: "text", label: "A text answer" },
+                ]}
+              />
             </div>
           )}
 
@@ -1835,14 +1869,16 @@ export function ItemForm({
                     placeholder="e.g. Member 1 link"
                     className={`${inputCls} flex-1`}
                   />
-                  <select
+                  <SearchableSelect
                     value={l.field_type}
-                    onChange={(e) => setLinkLabels((prev) => prev.map((x, j) => j === i ? { ...x, field_type: e.target.value as "text" | "link" } : x))}
-                    className="w-auto shrink-0 h-9 px-2 border border-border bg-card text-foreground rounded-lg text-xs cursor-pointer"
-                  >
-                    <option value="link">Link</option>
-                    <option value="text">Text</option>
-                  </select>
+                    onChange={(val) => setLinkLabels((prev) => prev.map((x, j) => j === i ? { ...x, field_type: val as "text" | "link" } : x))}
+                    size="sm"
+                    className="w-auto shrink-0 text-xs"
+                    options={[
+                      { value: "link", label: "Link" },
+                      { value: "text", label: "Text" },
+                    ]}
+                  />
                   <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none shrink-0">
                     <input
                       type="checkbox" checked={l.required}
@@ -1955,23 +1991,25 @@ export function ItemForm({
                         placeholder="Column Name (e.g. Link, Score, Notes)"
                         className={`${inputCls} ${col.type === "select" ? "w-full sm:w-48 shrink-0" : "flex-1"}`}
                       />
-                      <select
+                      <SearchableSelect
                         value={col.type}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           setTableColumns((prev) =>
                             prev.map((c, j) =>
                               j === idx
-                                ? { ...c, type: e.target.value as "link" | "text" | "select" }
+                                ? { ...c, type: val as "link" | "text" | "select" }
                                 : c
                             )
                           )
                         }
-                        className="w-auto shrink-0 h-9 px-2 border border-border bg-background text-foreground rounded-lg text-xs cursor-pointer"
-                      >
-                        <option value="link">Link</option>
-                        <option value="text">Text / Number</option>
-                        <option value="select">Dropdown (Select)</option>
-                      </select>
+                        size="sm"
+                        className="w-auto shrink-0 bg-background text-xs"
+                        options={[
+                          { value: "link", label: "Link" },
+                          { value: "text", label: "Text / Number" },
+                          { value: "select", label: "Dropdown (Select)" },
+                        ]}
+                      />
 
                       {col.type === "select" && (
                         <input
@@ -2068,18 +2106,20 @@ export function ItemForm({
         <div className="flex flex-col gap-3">
           <div>
             <label className={labelCls}>Kit Template</label>
-            <select
+            <SearchableSelect
               value={kitTemplateId}
-              onChange={(e) => setKitTemplateId(e.target.value)}
-              className={`${inputCls} cursor-pointer`}
-            >
-              <option value="">Any template (resolved from kit)</option>
-              {kitTemplates.map((kt) => (
-                <option key={kt.id} value={kt.id}>
-                  {kt.name} ({kt.code})
-                </option>
-              ))}
-            </select>
+              onChange={setKitTemplateId}
+              searchPlaceholder="Search kit template..."
+              className="w-full"
+              options={[
+                { value: "", label: "Any template (resolved from kit)" },
+                ...kitTemplates.map((kt) => ({
+                  value: kt.id,
+                  label: kt.name,
+                  sublabel: kt.code,
+                })),
+              ]}
+            />
           </div>
           <ModalSwitch
             label="Allow item datasheets"
@@ -2092,23 +2132,23 @@ export function ItemForm({
       {itemType === "quiz" && (
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
-            <select
-              value={cohortQuizTemplateId} onChange={(e) => setCohortQuizTemplateId(e.target.value)}
-              className={`${inputCls} cursor-pointer flex-1 min-w-0`}
-            >
-              <option value="">Select a quiz template…</option>
-              {quizTemplates
-                // Hide retired templates from new picks — except whichever
-                // one this item already points at, so an existing (now
-                // stale) selection stays visible and clearly labeled rather
-                // than silently vanishing from the list.
-                .filter((t) => t.is_active || t.id === cohortQuizTemplateId)
-                .map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} ({t.question_count} question{t.question_count === 1 ? "" : "s"}){!t.is_active ? " — retired" : ""}
-                  </option>
-                ))}
-            </select>
+            <SearchableSelect
+              value={cohortQuizTemplateId}
+              onChange={setCohortQuizTemplateId}
+              placeholder="Select a quiz template..."
+              searchPlaceholder="Search quiz template..."
+              className="flex-1 min-w-0"
+              options={[
+                { value: "", label: "Select a quiz template..." },
+                ...quizTemplates
+                  .filter((t) => t.is_active || t.id === cohortQuizTemplateId)
+                  .map((t) => ({
+                    value: t.id,
+                    label: t.is_active ? t.name : `${t.name} (retired)`,
+                    sublabel: `${t.question_count} question${t.question_count === 1 ? "" : "s"}`,
+                  })),
+              ]}
+            />
             <button
               type="button"
               onClick={() => setQuizCreatorOpen(true)}

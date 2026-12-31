@@ -6,6 +6,7 @@ import { updateSessionApi } from "@/api/sessions/cohorts"
 import { getLocationsApi } from "@/api/inventory"
 import { Modal, Field } from "@/pages/admin/components/common"
 import { QuickCreateLocationModal } from "@/pages/admin/components/QuickCreateLocationModal"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { useToast } from "@/components/ui/toast"
 
 export function EditSessionModal({
@@ -107,23 +108,23 @@ export function EditSessionModal({
 
         <Field label="Location Override (optional)">
           <div className="flex items-center gap-2">
-            <select
+            <SearchableSelect
               value={locationId}
-              onChange={(e) => setLocationId(e.target.value)}
-              className="flex-1 h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors"
-            >
-              <option value="">Inherit from cohort</option>
-              {currentLocMissing && (
-                <option value={locationId}>
-                  {session.effective_location_name ?? "Current session venue"}
-                </option>
-              )}
-              {locations.map((loc) => (
-                <option key={loc.id} value={loc.id}>
-                  {loc.name}{loc.city_name ? ` — ${loc.city_name}` : ""}
-                </option>
-              ))}
-            </select>
+              onChange={setLocationId}
+              searchPlaceholder="Search location..."
+              className="flex-1 bg-background"
+              options={[
+                { value: "", label: "Inherit from cohort" },
+                ...(currentLocMissing
+                  ? [{ value: locationId, label: session.effective_location_name ?? "Current session venue" }]
+                  : []),
+                ...locations.map((loc) => ({
+                  value: loc.id,
+                  label: loc.name,
+                  sublabel: loc.city_name || undefined,
+                })),
+              ]}
+            />
             <button
               type="button"
               onClick={() => setNewLocOpen(true)}

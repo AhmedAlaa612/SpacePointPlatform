@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Check,
@@ -11,17 +12,13 @@ import {
   List,
   Mail,
   Monitor,
-  Moon,
   Plus,
   RefreshCw,
   Search,
   Send,
   Smartphone,
-  Sun,
   Trash2,
   Upload,
-  UserCheck,
-  UserMinus,
   Users,
   X,
 } from "lucide-react";
@@ -33,6 +30,7 @@ import {
   getAnnouncementApi,
   getAnnouncementRecipientsApi,
   getTargetingOptionsApi,
+  listAnnouncementCcRecipientsApi,
   listAnnouncementsPagedApi,
   previewAnnouncementRecipientsApi,
   publishAnnouncementApi,
@@ -46,9 +44,11 @@ import {
   type AnnouncementItem,
   type AnnouncementStatus,
   type AudienceFilter,
-  type CalloutTone,
+  type TargetingUserOption,
 } from "@/api/admin/announcements";
 import { PaginationBar } from "@/components/ui/PaginationBar";
+import { CcRecipientsPicker } from "@/components/ui/CcRecipientsPicker";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { useAuth } from "@/context/AuthContext";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { EmptyState, Spinner } from "@/pages/admin/components/common";
@@ -128,10 +128,10 @@ function blankDraftPayload(): AnnouncementDraftPayload {
   return {
     title: "Untitled Announcement",
     subject: "Important Update from SpacePoint",
-    theme: "dark",
-    eyebrow: "SPACEPOINT ANNOUNCEMENT",
-    headline: "Hello, {first_name}",
-    intro_text: "",
+    theme: "light",
+    eyebrow: "",
+    headline: "Announcement",
+    intro_text: "Hello {first_name},",
     banner_url: null,
     banner_alt: null,
     sections: [
@@ -141,8 +141,8 @@ function blankDraftPayload(): AnnouncementDraftPayload {
         text: "Share your announcement message here.",
       },
     ],
-    cta_label: "Open SpacePoint Portal",
-    cta_url: "https://portal.spacepoint.ae",
+    cta_label: null,
+    cta_url: null,
     footer_note: "SpacePoint Team",
     audience_filter: {
       mode: "filtered",
@@ -151,6 +151,8 @@ function blankDraftPayload(): AnnouncementDraftPayload {
       exclude_roles: [],
       user_ids: [],
       exclude_user_ids: [],
+      cc_user_ids: [],
+      cc_mode: "each",
     },
   };
 }
@@ -163,6 +165,8 @@ function normalizeAudienceFilter(raw?: Partial<AudienceFilter> | null): Audience
     exclude_roles: Array.isArray(raw?.exclude_roles) ? raw.exclude_roles : [],
     user_ids: Array.isArray(raw?.user_ids) ? raw.user_ids : [],
     exclude_user_ids: Array.isArray(raw?.exclude_user_ids) ? raw.exclude_user_ids : [],
+    cc_user_ids: Array.isArray(raw?.cc_user_ids) ? raw.cc_user_ids : [],
+    cc_mode: raw?.cc_mode === "summary" ? "summary" : "each",
   };
 }
 
@@ -170,7 +174,7 @@ function toDraftPayload(item: AnnouncementItem): AnnouncementDraftPayload {
   return {
     title: item.title,
     subject: item.subject,
-    theme: item.theme,
+    theme: "light",
     eyebrow: item.eyebrow,
     headline: item.headline,
     intro_text: item.intro_text,
@@ -182,6 +186,39 @@ function toDraftPayload(item: AnnouncementItem): AnnouncementDraftPayload {
     footer_note: item.footer_note,
     audience_filter: normalizeAudienceFilter(item.audience_filter),
   };
+}
+
+function matchesBaseAudienceRule(
+  u: { roles: Role[]; cohort_ids: string[] },
+  filter: AudienceFilter,
+): boolean {
+  if (filter.mode === "all_active") {
+    return !u.roles.some((r) => filter.exclude_roles.includes(r));
+  }
+  if (u.roles.some((r) => filter.exclude_roles.includes(r))) {
+    return false;
+  }
+  const selectedNonStudent: Role[] = filter.roles.filter((r) => r !== "student");
+  if (u.roles.some((r) => selectedNonStudent.includes(r))) {
+    return true;
+  }
+  if (filter.roles.includes("student") && u.roles.includes("student")) {
+    if (filter.cohort_ids.length === 0) return true;
+    return u.cohort_ids.some((cid) => filter.cohort_ids.includes(cid));
+  }
+  if (filter.roles.length === 0 && filter.cohort_ids.length > 0) {
+    return u.cohort_ids.some((cid) => filter.cohort_ids.includes(cid));
+  }
+  return false;
+}
+
+function isUserSelectedInAudience(
+  u: { id: string; roles: Role[]; cohort_ids: string[] },
+  filter: AudienceFilter,
+): boolean {
+  if (filter.exclude_user_ids.includes(u.id)) return false;
+  if (filter.mode === "filtered" && filter.user_ids.includes(u.id)) return true;
+  return matchesBaseAudienceRule(u, filter);
 }
 
 function formatDateTime(iso?: string | null): string {
@@ -432,28 +469,35 @@ function AnnouncementStudio({
   const [previewDevice, setPreviewDevice] = useState<"desktop" | "mobile">("desktop");
   const [previewFormat, setPreviewFormat] = useState<"html" | "text">("html");
   const [testEmail, setTestEmail] = useState<string>(currentUser?.email ?? "");
-  const [userSearch, setUserSearch] = useState("");
-  const [debouncedUserSearch, setDebouncedUserSearch] = useState("");
+  const [activeRole, setActiveRole] = useState<Role>("instructor");
+  const [roleUserSearch, setRoleUserSearch] = useState("");
+  const debouncedRoleSearch = useDebouncedValue(roleUserSearch.trim(), 200);
+  const [selectionViewFilter, setSelectionViewFilter] = useState<"all" | "selected" | "unselected">("all");
+  const [studentCohortFilter, setStudentCohortFilter] = useState<string[]>([]);
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
     setDraft(null);
+    setDebouncedPreviewInput(null);
     setDirty(false);
     setPublishConfirmOpen(false);
     setFeedback(null);
+    setRoleUserSearch("");
+    setSelectionViewFilter("all");
+    setStudentCohortFilter([]);
   }, [announcementId]);
 
   useEffect(() => {
-    if (serverItem && (!draft || !dirty)) {
-      setDraft(toDraftPayload(serverItem));
+    if (serverItem && !dirty) {
+      const nextDraft = toDraftPayload(serverItem);
+      setDraft(nextDraft);
+      setStudentCohortFilter(nextDraft.audience_filter.cohort_ids);
+      if (nextDraft.audience_filter.roles.length > 0) {
+        setActiveRole(nextDraft.audience_filter.roles[0]);
+      }
     }
-  }, [serverItem, draft, dirty]);
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedUserSearch(userSearch.trim()), 200);
-    return () => clearTimeout(t);
-  }, [userSearch]);
+  }, [serverItem, dirty]);
 
   const isLocked = serverItem?.status !== "draft";
 
@@ -462,9 +506,18 @@ function AnnouncementStudio({
     setTimeout(() => setFeedback(null), 4000);
   };
 
-  const { data: targetingOptions } = useQuery({
-    queryKey: ["admin-announcements-targeting", debouncedUserSearch],
-    queryFn: () => getTargetingOptionsApi({ q: debouncedUserSearch || undefined, limit: 150 }),
+  const activeCohortQueryIds = activeRole === "student" ? studentCohortFilter : [];
+
+  const { data: targetingOptions, isFetching: loadingRoleUsers } = useQuery({
+    queryKey: ["admin-announcements-targeting", activeRole, activeCohortQueryIds, debouncedRoleSearch],
+    queryFn: () =>
+      getTargetingOptionsApi({
+        role: activeRole,
+        cohort_ids: activeCohortQueryIds.length > 0 ? activeCohortQueryIds : undefined,
+        q: debouncedRoleSearch || undefined,
+        limit: 1000,
+      }),
+    placeholderData: keepPreviousData,
   });
 
   const activeAudience = draft?.audience_filter ?? blankDraftPayload().audience_filter;
@@ -475,6 +528,38 @@ function AnnouncementStudio({
     enabled: Boolean(draft),
   });
 
+  const selectedCountByRole = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const rb of recipientPreview?.role_breakdown ?? []) {
+      map.set(rb.role, rb.count);
+    }
+    return map;
+  }, [recipientPreview]);
+
+  const roleCounts = targetingOptions?.role_counts ?? {};
+  const roleUsers = targetingOptions?.users ?? [];
+  const allCohorts = targetingOptions?.cohorts ?? [];
+
+  const cohortNameById = useMemo(
+    () => new Map(allCohorts.map((c) => [c.id, c])),
+    [allCohorts],
+  );
+
+  const displayedRoleUsers = useMemo(() => {
+    if (selectionViewFilter === "all") return roleUsers;
+    return roleUsers.filter((u) => {
+      const sel = isUserSelectedInAudience(u, activeAudience);
+      return selectionViewFilter === "selected" ? sel : !sel;
+    });
+  }, [roleUsers, selectionViewFilter, activeAudience]);
+
+  const allDisplayedSelected = useMemo(
+    () =>
+      displayedRoleUsers.length > 0 &&
+      displayedRoleUsers.every((u) => isUserSelectedInAudience(u, activeAudience)),
+    [displayedRoleUsers, activeAudience],
+  );
+
   const previewName = "Explorer";
 
   const [debouncedPreviewInput, setDebouncedPreviewInput] = useState<{
@@ -484,6 +569,10 @@ function AnnouncementStudio({
 
   useEffect(() => {
     if (!draft) return;
+    if (debouncedPreviewInput === null) {
+      setDebouncedPreviewInput({ draft, previewName });
+      return;
+    }
     const t = setTimeout(() => setDebouncedPreviewInput({ draft, previewName }), 150);
     return () => clearTimeout(t);
   }, [draft, previewName]);
@@ -640,65 +729,157 @@ function AnnouncementStudio({
     updateDraft({ ...draft, sections: draft.sections.filter((b) => b.id !== blockId) });
   };
 
-  const toggleRole = (role: Role) => {
-    const exists = activeAudience.roles.includes(role);
-    const roles = exists
-      ? activeAudience.roles.filter((r) => r !== role)
-      : [...activeAudience.roles, role];
-    // Clear cohort scope if student role is deselected so cohorts don't silently filter
-    const cohort_ids = roles.includes("student") ? activeAudience.cohort_ids : [];
-    updateFilter({ ...activeAudience, roles, cohort_ids });
-  };
-
-  const toggleExcludeRole = (role: Role) => {
-    const exists = activeAudience.exclude_roles.includes(role);
-    const exclude_roles = exists
-      ? activeAudience.exclude_roles.filter((r) => r !== role)
-      : [...activeAudience.exclude_roles, role];
-    updateFilter({ ...activeAudience, exclude_roles });
-  };
-
-  const toggleCohort = (cohortId: string) => {
-    const exists = activeAudience.cohort_ids.includes(cohortId);
-    const cohort_ids = exists
-      ? activeAudience.cohort_ids.filter((c) => c !== cohortId)
-      : [...activeAudience.cohort_ids, cohortId];
-    updateFilter({ ...activeAudience, cohort_ids });
-  };
-
-  const toggleIncludeUser = (userId: string) => {
-    const exists = activeAudience.user_ids.includes(userId);
-    const user_ids = exists
-      ? activeAudience.user_ids.filter((id) => id !== userId)
-      : [...activeAudience.user_ids, userId];
-    updateFilter({ ...activeAudience, user_ids });
-  };
-
-  const toggleExcludeUser = (userId: string) => {
-    const exists = activeAudience.exclude_user_ids.includes(userId);
-    const exclude_user_ids = exists
-      ? activeAudience.exclude_user_ids.filter((id) => id !== userId)
-      : [...activeAudience.exclude_user_ids, userId];
-    updateFilter({ ...activeAudience, exclude_user_ids });
-  };
-
-  // Determines whether a user matches the active role/cohort rules BEFORE direct include/exclude
-  const doesUserMatchBaseRules = (u: { roles: Role[]; cohort_ids: string[] }): boolean => {
-    if (activeAudience.mode === "all_active") {
-      return !u.roles.some((r) => activeAudience.exclude_roles.includes(r));
+  const toggleUserSelection = (u: TargetingUserOption) => {
+    const currentlySelected = isUserSelectedInAudience(u, activeAudience);
+    if (currentlySelected) {
+      const nextUserIds = activeAudience.user_ids.filter((id) => id !== u.id);
+      const baseMatched = matchesBaseAudienceRule(u, activeAudience);
+      const nextExcludeIds = baseMatched
+        ? Array.from(new Set([...activeAudience.exclude_user_ids, u.id]))
+        : activeAudience.exclude_user_ids;
+      updateFilter({
+        ...activeAudience,
+        user_ids: nextUserIds,
+        exclude_user_ids: nextExcludeIds,
+      });
+      return;
     }
-    if (u.roles.some((r) => activeAudience.exclude_roles.includes(r))) {
-      return false;
+
+    const nextExcludeIds = activeAudience.exclude_user_ids.filter((id) => id !== u.id);
+    const nextFilterWithoutDirect: AudienceFilter = {
+      ...activeAudience,
+      exclude_user_ids: nextExcludeIds,
+    };
+    const matchedByBase = matchesBaseAudienceRule(u, nextFilterWithoutDirect);
+    const nextUserIds = matchedByBase
+      ? activeAudience.user_ids
+      : Array.from(new Set([...activeAudience.user_ids, u.id]));
+    updateFilter({
+      ...activeAudience,
+      exclude_user_ids: nextExcludeIds,
+      user_ids: nextUserIds,
+    });
+  };
+
+  const handleSelectAllInActiveRole = () => {
+    const isNarrowed = Boolean(debouncedRoleSearch) || selectionViewFilter !== "all";
+    if (!isNarrowed) {
+      const loadedIds = new Set(roleUsers.map((u) => u.id));
+      if (activeAudience.mode === "all_active") {
+        updateFilter({
+          ...activeAudience,
+          exclude_roles: activeAudience.exclude_roles.filter((r) => r !== activeRole),
+          exclude_user_ids: activeAudience.exclude_user_ids.filter((id) => !loadedIds.has(id)),
+        });
+        return;
+      }
+
+      const nextRoles = activeAudience.roles.includes(activeRole)
+        ? activeAudience.roles
+        : [...activeAudience.roles, activeRole];
+      const nextExcludeRoles = activeAudience.exclude_roles.filter((r) => r !== activeRole);
+      const nextCohortIds =
+        activeRole === "student" ? studentCohortFilter : activeAudience.cohort_ids;
+      const nextExcludeUserIds = activeAudience.exclude_user_ids.filter((id) => !loadedIds.has(id));
+      const nextUserIds = activeAudience.user_ids.filter((id) => !loadedIds.has(id));
+      updateFilter({
+        ...activeAudience,
+        mode: "filtered",
+        roles: nextRoles,
+        exclude_roles: nextExcludeRoles,
+        cohort_ids: nextCohortIds,
+        exclude_user_ids: nextExcludeUserIds,
+        user_ids: nextUserIds,
+      });
+      return;
     }
-    const selectedNonStudent: Role[] = activeAudience.roles.filter((r) => r !== "student");
-    if (u.roles.some((r) => selectedNonStudent.includes(r))) {
-      return true;
+
+    const visibleIds = new Set(displayedRoleUsers.map((u) => u.id));
+    const nextExcludeIds = activeAudience.exclude_user_ids.filter((id) => !visibleIds.has(id));
+    const tempFilter: AudienceFilter = { ...activeAudience, exclude_user_ids: nextExcludeIds };
+    const toAdd = displayedRoleUsers
+      .filter((u) => !matchesBaseAudienceRule(u, tempFilter))
+      .map((u) => u.id);
+    updateFilter({
+      ...activeAudience,
+      exclude_user_ids: nextExcludeIds,
+      user_ids: Array.from(new Set([...activeAudience.user_ids, ...toAdd])),
+    });
+  };
+
+  const handleClearActiveRole = () => {
+    const isNarrowed = Boolean(debouncedRoleSearch) || selectionViewFilter !== "all";
+    if (!isNarrowed) {
+      const loadedIds = new Set(roleUsers.map((u) => u.id));
+      if (activeAudience.mode === "all_active") {
+        updateFilter({
+          ...activeAudience,
+          exclude_roles: Array.from(new Set([...activeAudience.exclude_roles, activeRole])),
+          user_ids: activeAudience.user_ids.filter((id) => !loadedIds.has(id)),
+        });
+        return;
+      }
+
+      const nextRoles = activeAudience.roles.filter((r) => r !== activeRole);
+      const nextCohortIds = activeRole === "student" ? [] : activeAudience.cohort_ids;
+      const nextUserIds = activeAudience.user_ids.filter((id) => !loadedIds.has(id));
+      const nextExcludeIds = activeAudience.exclude_user_ids.filter((id) => !loadedIds.has(id));
+      updateFilter({
+        ...activeAudience,
+        roles: nextRoles,
+        cohort_ids: nextCohortIds,
+        user_ids: nextUserIds,
+        exclude_user_ids: nextExcludeIds,
+      });
+      return;
     }
-    if (activeAudience.roles.includes("student") && u.roles.includes("student")) {
-      if (activeAudience.cohort_ids.length === 0) return true;
-      return u.cohort_ids.some((cid) => activeAudience.cohort_ids.includes(cid));
+
+    const visibleIds = new Set(displayedRoleUsers.map((u) => u.id));
+    const nextUserIds = activeAudience.user_ids.filter((id) => !visibleIds.has(id));
+    const extraExcludes = displayedRoleUsers
+      .filter((u) => matchesBaseAudienceRule(u, activeAudience))
+      .map((u) => u.id);
+    updateFilter({
+      ...activeAudience,
+      user_ids: nextUserIds,
+      exclude_user_ids: Array.from(new Set([...activeAudience.exclude_user_ids, ...extraExcludes])),
+    });
+  };
+
+  const handleStudentCohortFilterChange = (nextCohorts: string[]) => {
+    setStudentCohortFilter(nextCohorts);
+    if (activeAudience.mode === "filtered" && activeAudience.roles.includes("student")) {
+      updateFilter({
+        ...activeAudience,
+        cohort_ids: nextCohorts,
+      });
     }
-    return false;
+  };
+
+  const handleSelectAllActiveUsers = () => {
+    setStudentCohortFilter([]);
+    updateFilter({
+      ...activeAudience,
+      mode: "all_active",
+      roles: [],
+      cohort_ids: [],
+      exclude_roles: [],
+      user_ids: [],
+      exclude_user_ids: [],
+    });
+  };
+
+  const handleClearAllAudience = () => {
+    setStudentCohortFilter([]);
+    updateFilter({
+      ...activeAudience,
+      mode: "filtered",
+      roles: [],
+      cohort_ids: [],
+      exclude_roles: [],
+      user_ids: [],
+      exclude_user_ids: [],
+    });
   };
 
   const totalRecipients = recipientPreview?.total_count ?? 0;
@@ -817,59 +998,40 @@ function AnnouncementStudio({
           <div className="lg:col-span-6 space-y-5">
             {editorTab === "compose" ? (
               <div className="space-y-5">
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
-                  <div className="sm:col-span-8">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
-                      Internal Title
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.title}
-                      disabled={isLocked}
-                      onChange={(e) => updateDraft({ ...draft, title: e.target.value })}
-                      className={INPUT_CLASS}
-                    />
-                  </div>
-                  <div className="sm:col-span-4">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
-                      Email Theme
-                    </label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        disabled={isLocked}
-                        onClick={() => updateDraft({ ...draft, theme: "dark" })}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-[10px] py-2 text-xs font-semibold transition-colors ${
-                          draft.theme === "dark"
-                            ? "bg-primary text-primary-foreground"
-                            : "border border-border bg-card text-foreground"
-                        }`}
-                      >
-                        <Moon className="w-3.5 h-3.5" />
-                        <span>Dark</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isLocked}
-                        onClick={() => updateDraft({ ...draft, theme: "light" })}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-[10px] py-2 text-xs font-semibold transition-colors ${
-                          draft.theme === "light"
-                            ? "bg-primary text-primary-foreground"
-                            : "border border-border bg-card text-foreground"
-                        }`}
-                      >
-                        <Sun className="w-3.5 h-3.5" />
-                        <span>Light</span>
-                      </button>
-                    </div>
-                  </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
+                    Internal Title
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.title}
+                    disabled={isLocked}
+                    onChange={(e) => updateDraft({ ...draft, title: e.target.value })}
+                    className={INPUT_CLASS}
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
                   <div className="sm:col-span-7">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
-                      Email Subject Line
-                    </label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        Email Subject Line
+                      </label>
+                      {!isLocked && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDraft({
+                              ...draft,
+                              subject: draft.subject ? `${draft.subject} {first_name}` : "{first_name}",
+                            })
+                          }
+                          className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                        >
+                          + Insert {"{first_name}"}
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="text"
                       value={draft.subject}
@@ -880,10 +1042,11 @@ function AnnouncementStudio({
                   </div>
                   <div className="sm:col-span-5">
                     <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
-                      Eyebrow Tag
+                      Subtitle / Date (Optional)
                     </label>
                     <input
                       type="text"
+                      placeholder="e.g. December 2026"
                       value={draft.eyebrow}
                       disabled={isLocked}
                       onChange={(e) => updateDraft({ ...draft, eyebrow: e.target.value })}
@@ -917,9 +1080,25 @@ function AnnouncementStudio({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
-                    Intro Text
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Intro Text
+                    </label>
+                    {!isLocked && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateDraft({
+                            ...draft,
+                            intro_text: draft.intro_text ? `${draft.intro_text} {first_name}` : "{first_name}",
+                          })
+                        }
+                        className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                      >
+                        + Insert {"{first_name}"}
+                      </button>
+                    )}
+                  </div>
                   <textarea
                     rows={2}
                     value={draft.intro_text}
@@ -1094,9 +1273,21 @@ function AnnouncementStudio({
                                       text: `${block.text} [Portal Link](https://portal.spacepoint.ae)`,
                                     }))
                                   }
-                                  className="px-2 py-1 rounded-[10px] border border-border font-medium hover:bg-muted"
+                                  className="px-2 py-1 rounded-[10px] border border-border font-medium hover:bg-muted cursor-pointer"
                                 >
                                   + Link
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateBlock(block.id, () => ({
+                                      ...block,
+                                      text: block.text ? `${block.text} {first_name}` : "{first_name}",
+                                    }))
+                                  }
+                                  className="px-2 py-1 rounded-[10px] border border-border font-medium text-primary hover:bg-muted cursor-pointer"
+                                >
+                                  + Insert {"{first_name}"}
                                 </button>
                               </div>
                             )}
@@ -1105,32 +1296,14 @@ function AnnouncementStudio({
 
                         {block.type === "callout" && (
                           <div className="space-y-2.5">
-                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                              <div className="sm:col-span-7">
-                                <input
-                                  type="text"
-                                  placeholder="Callout heading"
-                                  value={block.title}
-                                  disabled={isLocked}
-                                  onChange={(e) => updateBlock(block.id, () => ({ ...block, title: e.target.value }))}
-                                  className={INPUT_CLASS}
-                                />
-                              </div>
-                              <div className="sm:col-span-5">
-                                <select
-                                  value={block.tone}
-                                  disabled={isLocked}
-                                  onChange={(e) =>
-                                    updateBlock(block.id, () => ({ ...block, tone: e.target.value as CalloutTone }))
-                                  }
-                                  className={INPUT_CLASS}
-                                >
-                                  <option value="purple">Purple Accent</option>
-                                  <option value="green">Green Success</option>
-                                  <option value="rose">Rose Critical</option>
-                                </select>
-                              </div>
-                            </div>
+                            <input
+                              type="text"
+                              placeholder="Callout heading"
+                              value={block.title}
+                              disabled={isLocked}
+                              onChange={(e) => updateBlock(block.id, () => ({ ...block, title: e.target.value }))}
+                              className={INPUT_CLASS}
+                            />
                             <textarea
                               rows={2}
                               value={block.body}
@@ -1138,6 +1311,22 @@ function AnnouncementStudio({
                               onChange={(e) => updateBlock(block.id, () => ({ ...block, body: e.target.value }))}
                               className={INPUT_CLASS}
                             />
+                            {!isLocked && (
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateBlock(block.id, () => ({
+                                      ...block,
+                                      body: block.body ? `${block.body} {first_name}` : "{first_name}",
+                                    }))
+                                  }
+                                  className="px-2 py-1 rounded-[10px] border border-border font-medium text-primary hover:bg-muted cursor-pointer"
+                                >
+                                  + Insert {"{first_name}"}
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
 
@@ -1241,204 +1430,326 @@ function AnnouncementStudio({
                 </div>
               </div>
             ) : (
-              /* Audience Tab — Redesigned per leak-proof Role + Cohort Scope + Single-Action User Override */
+              /* Audience Tab — Inline Two-Pane Role & Member Filter Picker */
               <div className="space-y-5">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-                    Audience Scope
-                  </label>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      disabled={isLocked}
-                      onClick={() => updateFilter({ ...activeAudience, mode: "filtered" })}
-                      className={`rounded-[10px] px-3.5 py-2.5 text-left text-sm font-semibold transition-colors ${
-                        activeAudience.mode === "filtered"
-                          ? "bg-primary text-primary-foreground"
-                          : "border border-border bg-card text-foreground"
-                      }`}
-                    >
-                      Pick Roles &amp; Cohorts
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isLocked}
-                      onClick={() => updateFilter({ ...activeAudience, mode: "all_active" })}
-                      className={`rounded-[10px] px-3.5 py-2.5 text-left text-sm font-semibold transition-colors ${
-                        activeAudience.mode === "all_active"
-                          ? "bg-primary text-primary-foreground"
-                          : "border border-border bg-card text-foreground"
-                      }`}
-                    >
-                      All Active Users
-                    </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Select Audience by Role
+                    </span>
+                    <span className="px-2 py-0.5 rounded-[10px] text-xs font-semibold bg-primary/15 text-primary border border-primary/30 tabular-nums">
+                      {totalRecipients} selected
+                    </span>
                   </div>
+                  {!isLocked && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSelectAllActiveUsers}
+                        className="h-7 px-2.5 rounded-[10px] border border-border bg-card hover:border-primary text-xs font-medium text-foreground transition-colors cursor-pointer"
+                      >
+                        Select everyone
+                      </button>
+                      {totalRecipients > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleClearAllAudience}
+                          className="h-7 px-2.5 rounded-[10px] border border-border bg-card hover:border-destructive hover:text-destructive text-xs font-medium text-muted-foreground transition-colors cursor-pointer"
+                        >
+                          Clear all
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                {activeAudience.mode === "filtered" ? (
-                  <>
-                    <div>
-                      <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-                        Target Roles ({activeAudience.roles.length})
-                      </label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {ALL_ROLES.map((role) => {
-                          const selected = activeAudience.roles.includes(role);
-                          return (
-                            <button
-                              key={role}
-                              type="button"
-                              disabled={isLocked}
-                              onClick={() => toggleRole(role)}
-                              className={`px-2.5 py-1 rounded-[10px] text-xs font-semibold transition-colors ${
-                                selected
-                                  ? "bg-primary text-primary-foreground"
-                                  : "border border-border bg-card text-foreground"
-                              }`}
-                            >
-                              {ROLE_LABEL[role]}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {activeAudience.roles.includes("student") && (
-                      <div className="pt-2 border-t border-border space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                            Student Cohort Scope ({activeAudience.cohort_ids.length})
-                          </label>
-                          <span className="text-xs font-medium text-primary">
-                            {activeAudience.cohort_ids.length === 0
-                              ? "All active students"
-                              : "Scoped to selected cohorts only"}
-                          </span>
-                        </div>
-                        <div className="max-h-48 overflow-y-auto space-y-1.5">
-                          {(targetingOptions?.cohorts ?? []).map((cohort) => {
-                            const selected = activeAudience.cohort_ids.includes(cohort.id);
-                            return (
-                              <button
-                                key={cohort.id}
-                                type="button"
-                                disabled={isLocked}
-                                onClick={() => toggleCohort(cohort.id)}
-                                className={`w-full flex items-center justify-between gap-3 rounded-[10px] px-3.5 py-2 text-left transition-colors ${
-                                  selected
-                                    ? "bg-primary text-primary-foreground"
-                                    : "border border-border bg-card text-foreground"
-                                }`}
-                              >
-                                <div>
-                                  <div className="text-sm font-semibold">{cohort.name}</div>
-                                  {cohort.program_name && (
-                                    <div className="text-xs text-muted-foreground">{cohort.program_name}</div>
-                                  )}
-                                </div>
-                                <span className="text-xs font-medium px-2 py-0.5 rounded-[10px] bg-muted text-muted-foreground">
-                                  {cohort.enrolled_count} enrolled
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-                      Exclude Roles ({activeAudience.exclude_roles.length})
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {ALL_ROLES.map((role) => {
-                        const excluded = activeAudience.exclude_roles.includes(role);
-                        return (
-                          <button
-                            key={role}
-                            type="button"
-                            disabled={isLocked}
-                            onClick={() => toggleExcludeRole(role)}
-                            className={`px-2.5 py-1 rounded-[10px] text-xs font-semibold transition-colors ${
-                              excluded
-                                ? "bg-destructive text-destructive-foreground"
-                                : "border border-border bg-card text-foreground"
-                            }`}
-                          >
-                            {ROLE_LABEL[role]}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Individual Users — Single Context-Aware Action per User */}
-                <div className="space-y-2.5 pt-2 border-t border-border">
-                  <span className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Individual Users
-                  </span>
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
-                    <input
-                      type="text"
-                      placeholder="Search active users by name or email"
-                      value={userSearch}
-                      onChange={(e) => setUserSearch(e.target.value)}
-                      className={`${INPUT_CLASS} pl-9`}
-                    />
-                  </div>
-                  <div className="max-h-56 overflow-y-auto space-y-1.5 border border-border rounded-[10px] p-2">
-                    {(targetingOptions?.users ?? []).map((u) => {
-                      const matchedByBase = doesUserMatchBaseRules(u);
-                      const isExcluded = activeAudience.exclude_user_ids.includes(u.id);
-                      const isIncluded = activeAudience.user_ids.includes(u.id);
+                {/* Inline Two-Pane Picker (Left: Roles, Right: Members + Cohort Extra Filter for Students) */}
+                <div className="rounded-[10px] border border-border bg-card overflow-hidden grid grid-cols-1 sm:grid-cols-12 min-h-[380px]">
+                  {/* Left Pane: Role Categories */}
+                  <div className="sm:col-span-4 border-b sm:border-b-0 sm:border-r border-border bg-card max-h-[420px] overflow-y-auto divide-y divide-border">
+                    {ALL_ROLES.map((role) => {
+                      const isActive = activeRole === role;
+                      const totalForRole = roleCounts[role] ?? 0;
+                      const selectedForRole = selectedCountByRole.get(role) ?? 0;
+                      const hasCohortScope =
+                        role === "student" &&
+                        activeAudience.mode === "filtered" &&
+                        activeAudience.roles.includes("student") &&
+                        activeAudience.cohort_ids.length > 0;
 
                       return (
-                        <div
-                          key={u.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 hover:bg-muted/60"
+                        <button
+                          key={role}
+                          type="button"
+                          onClick={() => {
+                            setActiveRole(role);
+                            setRoleUserSearch("");
+                            setSelectionViewFilter("all");
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-none text-left text-xs transition-colors cursor-pointer ${
+                            isActive
+                              ? "bg-primary/15 text-primary font-semibold"
+                              : "text-foreground hover:bg-muted/40 font-medium"
+                          }`}
                         >
-                          <div>
-                            <div className="text-sm font-semibold">{u.full_name}</div>
-                            <div className="text-xs text-muted-foreground">{u.email}</div>
-                          </div>
-                          <div>
-                            {matchedByBase ? (
-                              <button
-                                type="button"
-                                disabled={isLocked}
-                                onClick={() => toggleExcludeUser(u.id)}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[10px] text-xs font-semibold ${
-                                  isExcluded
-                                    ? "bg-destructive text-destructive-foreground"
-                                    : "border border-border bg-card text-foreground"
-                                }`}
-                              >
-                                <UserMinus className="w-3.5 h-3.5" />
-                                <span>{isExcluded ? "Excluded (Restore)" : "Exclude"}</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={isLocked}
-                                onClick={() => toggleIncludeUser(u.id)}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[10px] text-xs font-semibold ${
-                                  isIncluded
-                                    ? "bg-emerald-600 text-white"
-                                    : "border border-border bg-card text-foreground"
-                                }`}
-                              >
-                                <UserCheck className="w-3.5 h-3.5" />
-                                <span>{isIncluded ? "Included (Remove)" : "Include"}</span>
-                              </button>
+                          <span className="min-w-0 flex flex-col">
+                            <span>{ROLE_LABEL[role]}</span>
+                            {hasCohortScope && (
+                              <span className="text-[11px] font-normal text-muted-foreground tabular-nums">
+                                {activeAudience.cohort_ids.length} cohort{activeAudience.cohort_ids.length === 1 ? "" : "s"}
+                              </span>
                             )}
-                          </div>
-                        </div>
+                          </span>
+                          <span
+                            className={`shrink-0 px-1.5 py-0.5 rounded-[10px] text-[11px] font-semibold tabular-nums ${
+                              selectedForRole > 0
+                                ? totalForRole > 0 && selectedForRole >= totalForRole
+                                  ? "bg-primary text-primary-foreground"
+                                  : "bg-primary/20 text-primary"
+                                : "text-muted-foreground"
+                            }`}
+                          >
+                            {selectedForRole > 0 ? `${selectedForRole}/${totalForRole}` : totalForRole}
+                          </span>
+                        </button>
                       );
                     })}
                   </div>
+
+                  {/* Right Pane: Role Members, Cohort Extra Filter (Students), Search, Select All / Clear */}
+                  <div className="sm:col-span-8 flex flex-col min-w-0">
+                    {/* Role Pane Header */}
+                    <div className="px-3 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-foreground">
+                          {ROLE_LABEL[activeRole]}
+                        </span>
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {selectedCountByRole.get(activeRole) ?? 0} of {roleCounts[activeRole] ?? 0} selected
+                        </span>
+                      </div>
+                      {!isLocked && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleSelectAllInActiveRole}
+                            disabled={displayedRoleUsers.length === 0 || allDisplayedSelected}
+                            className="text-xs font-semibold text-primary hover:underline disabled:opacity-40 cursor-pointer"
+                          >
+                            Select all
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleClearActiveRole}
+                            disabled={(selectedCountByRole.get(activeRole) ?? 0) === 0}
+                            className="text-xs font-semibold text-muted-foreground hover:text-destructive disabled:opacity-40 cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Extra Cohort Filter for Students */}
+                    {activeRole === "student" && (
+                      <div className="px-3 py-2.5 border-b border-border bg-muted/15 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            Cohort Filter (Students)
+                          </span>
+                          {studentCohortFilter.length > 0 && !isLocked && (
+                            <button
+                              type="button"
+                              onClick={() => handleStudentCohortFilterChange([])}
+                              className="text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              All cohorts
+                            </button>
+                          )}
+                        </div>
+                        <SearchableSelect
+                          value=""
+                          disabled={isLocked}
+                          onChange={(cohortId) => {
+                            if (!cohortId || studentCohortFilter.includes(cohortId)) return;
+                            handleStudentCohortFilterChange([...studentCohortFilter, cohortId]);
+                          }}
+                          placeholder="Filter students by cohort..."
+                          searchPlaceholder="Search cohort..."
+                          className="w-full bg-card"
+                          options={allCohorts
+                            .filter((c) => !studentCohortFilter.includes(c.id))
+                            .map((c) => ({
+                              value: c.id,
+                              label: c.program_name ? `${c.name} (${c.program_name})` : c.name,
+                            }))}
+                        />
+                        {studentCohortFilter.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {studentCohortFilter.map((cid) => {
+                              const c = cohortNameById.get(cid);
+                              return (
+                                <span
+                                  key={cid}
+                                  className="inline-flex items-center gap-1.5 rounded-[10px] border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-foreground"
+                                >
+                                  <span>{c ? c.name : cid}</span>
+                                  {!isLocked && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleStudentCohortFilterChange(
+                                          studentCohortFilter.filter((id) => id !== cid),
+                                        )
+                                      }
+                                      aria-label={`Remove ${c?.name ?? "cohort"}`}
+                                      className="text-muted-foreground hover:text-foreground cursor-pointer"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Search + Selection Status Filter */}
+                    <div className="px-3 py-2 border-b border-border flex flex-wrap items-center gap-2">
+                      <div className="flex items-center gap-1.5 flex-1 min-w-[160px] rounded-[10px] border border-border bg-transparent px-2.5">
+                        <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                        <input
+                          type="text"
+                          value={roleUserSearch}
+                          onChange={(e) => setRoleUserSearch(e.target.value)}
+                          placeholder={`Search ${ROLE_LABEL[activeRole].toLowerCase()}...`}
+                          className="sp-bare-input w-full h-8 bg-transparent border-0 ring-0 shadow-none text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-0"
+                        />
+                        {roleUserSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setRoleUserSearch("")}
+                            aria-label="Clear search"
+                            className="text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="inline-flex items-center rounded-[10px] border border-border bg-transparent p-0.5 text-[11px]">
+                        {(["all", "selected", "unselected"] as const).map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => setSelectionViewFilter(st)}
+                            className={`px-2 py-1 rounded-[8px] font-medium transition-colors cursor-pointer ${
+                              selectionViewFilter === st
+                                ? "bg-primary text-primary-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {st === "all" ? "All" : st === "selected" ? "Selected" : "Unselected"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Member Checkbox List */}
+                    <div className="flex-1 max-h-72 overflow-y-auto divide-y divide-border">
+                      {loadingRoleUsers && roleUsers.length === 0 ? (
+                        <div className="py-10 text-center text-xs text-muted-foreground">
+                          Loading members...
+                        </div>
+                      ) : displayedRoleUsers.length === 0 ? (
+                        <div className="py-10 text-center text-xs text-muted-foreground">
+                          No matching {ROLE_LABEL[activeRole].toLowerCase()} found.
+                        </div>
+                      ) : (
+                        displayedRoleUsers.map((u) => {
+                          const selected = isUserSelectedInAudience(u, activeAudience);
+                          return (
+                            <button
+                              key={u.id}
+                              type="button"
+                              disabled={isLocked}
+                              onClick={() => toggleUserSelection(u)}
+                              className={`w-full flex items-start gap-2.5 rounded-none px-3 py-2.5 text-left transition-colors ${
+                                selected ? "bg-primary/10" : "hover:bg-muted/40"
+                              } ${isLocked ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
+                            >
+                              <span
+                                className={`mt-0.5 w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${
+                                  selected
+                                    ? "bg-primary border-primary text-primary-foreground"
+                                    : "border-border bg-transparent"
+                                }`}
+                              >
+                                {selected && <Check className="w-3 h-3" strokeWidth={3} />}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-medium text-foreground break-words">
+                                  {u.full_name}
+                                </span>
+                                <span className="block text-xs text-muted-foreground break-all">
+                                  {u.email}
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Optional Team Member CC */}
+                <div className="pt-2 border-t border-border space-y-2.5">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                    CC Team Members (Optional)
+                  </span>
+                  <CcRecipientsPicker
+                    recipientsQueryKey={["announcement-cc-recipients"]}
+                    fetchRecipients={() => listAnnouncementCcRecipientsApi()}
+                    selectedIds={activeAudience.cc_user_ids ?? []}
+                    onChangeIds={(nextIds) =>
+                      updateFilter({ ...activeAudience, cc_user_ids: nextIds })
+                    }
+                    ccMode={activeAudience.cc_mode ?? "each"}
+                    onChangeMode={(nextMode) =>
+                      updateFilter({ ...activeAudience, cc_mode: nextMode })
+                    }
+                    allowPerEmail
+                    disabled={isLocked}
+                  />
+                  {(activeAudience.cc_user_ids?.length ?? 0) > 0 &&
+                    (activeAudience.cc_mode ?? "each") === "each" &&
+                    totalRecipients > 50 && (
+                      <div className="rounded-[10px] border border-yellow-500/50 bg-yellow-500/10 p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs text-yellow-800 dark:text-yellow-300">
+                        <div className="flex items-start gap-2 min-w-0 flex-1">
+                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span className="leading-snug">
+                            Sending to <strong className="tabular-nums">{totalRecipients}</strong> recipients with{" "}
+                            <strong>Each email</strong> selected will deliver{" "}
+                            <strong className="tabular-nums">{totalRecipients}</strong> separate CC emails to each
+                            copied team member. Use <strong>Single summary</strong> instead, or ignore to continue.
+                          </span>
+                        </div>
+                        {!isLocked && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateFilter({ ...activeAudience, cc_mode: "summary" })
+                            }
+                            className="shrink-0 h-8 px-3 rounded-[10px] border border-yellow-600/40 bg-yellow-500/20 hover:bg-yellow-500/30 font-semibold text-yellow-900 dark:text-yellow-200 transition-colors cursor-pointer"
+                          >
+                            Switch to Single summary
+                          </button>
+                        )}
+                      </div>
+                    )}
                 </div>
 
                 {/* Live Resolved Recipients + Role Breakdown */}
@@ -1662,6 +1973,38 @@ function AnnouncementStudio({
                       </span>
                     ))}
                   </div>
+                </div>
+              )}
+              {(activeAudience.cc_user_ids?.length ?? 0) > 0 && (
+                <div className="space-y-2 pt-2 border-t border-border">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      CC Team Members
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-[10px] text-xs font-semibold bg-secondary border border-border text-foreground tabular-nums">
+                      {activeAudience.cc_user_ids!.length} selected —{" "}
+                      {(activeAudience.cc_mode ?? "each") === "summary" ? "Single summary" : "Each email"}
+                    </span>
+                  </div>
+                  {(activeAudience.cc_mode ?? "each") === "each" && totalRecipients > 50 && (
+                    <div className="rounded-[10px] border border-yellow-500/50 bg-yellow-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-yellow-800 dark:text-yellow-300">
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span className="leading-snug">
+                          Each CC&apos;d team member will receive{" "}
+                          <strong className="tabular-nums">{totalRecipients}</strong> separate emails. Switch to{" "}
+                          <strong>Single summary</strong> to send 1 summary email, or ignore and send anyway.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => updateFilter({ ...activeAudience, cc_mode: "summary" })}
+                        className="shrink-0 h-8 px-3 rounded-[10px] border border-yellow-600/40 bg-yellow-500/20 hover:bg-yellow-500/30 font-semibold text-yellow-900 dark:text-yellow-200 transition-colors cursor-pointer"
+                      >
+                        Switch to Single summary
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

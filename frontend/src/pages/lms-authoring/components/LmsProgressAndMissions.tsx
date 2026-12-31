@@ -7,6 +7,7 @@ import {
 } from "lucide-react"
 import { EmptyState, Spinner } from "@/components/ui/primitives"
 import { PaginationBar } from "@/components/ui/PaginationBar"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { Button } from "@/components/ui/button"
@@ -869,17 +870,19 @@ export function ProgressPanel({
             />
           </div>
           <div className="flex items-center gap-2 flex-nowrap w-full sm:w-auto">
-            <select
+            <SearchableSelect
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
-              className="h-8 min-w-0 flex-1 sm:flex-none !w-auto px-2.5 border border-border bg-background text-foreground rounded-[10px] text-xs font-medium cursor-pointer focus:outline-none focus:border-primary"
-              aria-label="Sort individual progress"
-            >
-              <option value="progress_desc">Sort: Highest progress</option>
-              <option value="progress_asc">Sort: Lowest progress</option>
-              <option value="name_asc">Sort: Name (A-Z)</option>
-              <option value="name_desc">Sort: Name (Z-A)</option>
-            </select>
+              onChange={(val) => setSortBy(val as any)}
+              ariaLabel="Sort individual progress"
+              size="xs"
+              className="flex-1 sm:flex-none bg-background font-medium"
+              options={[
+                { value: "progress_desc", label: "Sort: Highest progress" },
+                { value: "progress_asc", label: "Sort: Lowest progress" },
+                { value: "name_asc", label: "Sort: Name (A-Z)" },
+                { value: "name_desc", label: "Sort: Name (Z-A)" },
+              ]}
+            />
             <ExportSubmissionsMenu
               cohortId={cohortId}
               lmsProgramId={lmsProgramId}
@@ -1844,13 +1847,14 @@ export function ReviewScopePanel({ cohortId }: { cohortId: string }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <select
+      <SearchableSelect
         value={effectiveMissionId ?? ""}
-        onChange={(e) => setMissionId(e.target.value)}
-        className="h-9 px-3 border border-border bg-card text-foreground rounded-xl text-sm w-fit focus:outline-none focus:border-primary"
-      >
-        {missions.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
-      </select>
+        onChange={setMissionId}
+        searchPlaceholder="Search design mission..."
+        size="sm"
+        className="w-fit min-w-[200px]"
+        options={missions.map((m) => ({ value: m.id, label: m.title }))}
+      />
       {effectiveMissionId && <ReviewTab cohortId={cohortId} missionId={effectiveMissionId} />}
     </div>
   )

@@ -234,7 +234,12 @@ async def register(
     return registration
 
 
-async def issue_ticket(db: AsyncSession, registration_id: UUID, force: bool = False) -> bool:
+async def issue_ticket(
+    db: AsyncSession,
+    registration_id: UUID,
+    force: bool = False,
+    cc_emails: list[str] | None = None,
+) -> bool:
     """Render the QR and email the ticket. Returns False (logged, not raised —
     a failed send must never break registration) if there's no email to send
     to, or if SMTP itself fails. Sets ticket_sent_at only on success.
@@ -293,6 +298,7 @@ async def issue_ticket(db: AsyncSession, registration_id: UUID, force: bool = Fa
         ),
         html=True,
         inline_images={"ticket": (ticket_png, "image", "png")},
+        cc=cc_emails,
     )
     if sent:
         registration.ticket_sent_at = datetime.now(timezone.utc)

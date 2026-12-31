@@ -18,6 +18,7 @@ import {
   Search,
 } from "lucide-react"
 import { getCohortTeamAnalyticsApi } from "@/api/competitions"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { downloadCohortQuizAnswersApi, getCohortQuizAnalysisApi, type CohortQuizAnalysisOut } from "@/api/lms_admin"
 import { AnalysisFunnelWidget } from "@/components/ui/AnalysisFunnelWidget"
 import { EmptyState, Spinner } from "@/components/ui/primitives"
@@ -221,21 +222,24 @@ export function CohortQuizAnalysisPanel({ cohortId }: { cohortId: string }) {
               <div className="h-5 w-px bg-border hidden sm:block" />
               <div className="flex items-center gap-2">
                 <Layers size={15} className="text-muted-foreground" />
-                <select
+                <SearchableSelect
                   value={selectedQuizId}
-                  onChange={(e) => {
-                    setSelectedQuizId(e.target.value)
+                  onChange={(val) => {
+                    setSelectedQuizId(val)
                     setQuestionTopicFilter("all")
                   }}
-                  className="bg-background border border-border text-foreground text-xs rounded-lg px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-primary font-medium"
-                >
-                  <option value="all">All Quizzes ({analysis.total_attempts} submissions)</option>
-                  {analysis.quizzes.map((q) => (
-                    <option key={q.quiz_id} value={q.quiz_id}>
-                      {q.quiz_title} ({q.total_attempts} submissions)
-                    </option>
-                  ))}
-                </select>
+                  searchPlaceholder="Search quiz..."
+                  size="xs"
+                  className="bg-background font-medium min-w-[180px]"
+                  options={[
+                    { value: "all", label: `All Quizzes (${analysis.total_attempts} submissions)` },
+                    ...analysis.quizzes.map((q) => ({
+                      value: q.quiz_id,
+                      label: q.quiz_title,
+                      sublabel: `${q.total_attempts} submissions`,
+                    })),
+                  ]}
+                />
               </div>
             </>
           )}
@@ -381,18 +385,17 @@ export function CohortQuizAnalysisPanel({ cohortId }: { cohortId: string }) {
             <label className="text-[10px] font-semibold uppercase text-muted-foreground tracking-wider flex items-center gap-1">
               <Filter size={11} /> Topic
             </label>
-            <select
+            <SearchableSelect
               value={questionTopicFilter}
-              onChange={(e) => setQuestionTopicFilter(e.target.value)}
-              className="h-8 bg-background border border-border text-foreground text-xs rounded-lg px-2.5 focus:outline-none focus:ring-1 focus:ring-primary truncate"
-            >
-              <option value="all">All Topics ({availableTopics.length})</option>
-              {availableTopics.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
+              onChange={setQuestionTopicFilter}
+              searchPlaceholder="Search topic..."
+              size="xs"
+              className="w-full bg-background"
+              options={[
+                { value: "all", label: `All Topics (${availableTopics.length})` },
+                ...availableTopics.map((t) => ({ value: t, label: t })),
+              ]}
+            />
           </div>
 
           {/* Sort By */}
@@ -400,17 +403,19 @@ export function CohortQuizAnalysisPanel({ cohortId }: { cohortId: string }) {
             <label className="text-[10px] font-semibold uppercase text-muted-foreground tracking-wider flex items-center gap-1">
               <ArrowUpDown size={11} /> Sort Questions By
             </label>
-            <select
+            <SearchableSelect
               value={questionSortBy}
-              onChange={(e) => setQuestionSortBy(e.target.value as any)}
-              className="h-8 bg-background border border-border text-foreground text-xs rounded-lg px-2.5 focus:outline-none focus:ring-1 focus:ring-primary font-medium"
-            >
-              <option value="most_wrong">Most Wrong Answers First</option>
-              <option value="most_right">Most Right Answers First</option>
-              <option value="lowest_accuracy">Hardest Questions First (Lowest % Correct)</option>
-              <option value="highest_accuracy">Easiest Questions First (Highest % Correct)</option>
-              <option value="total_answers">Most Total Responses</option>
-            </select>
+              onChange={(val) => setQuestionSortBy(val as any)}
+              size="xs"
+              className="w-full bg-background font-medium"
+              options={[
+                { value: "most_wrong", label: "Most Wrong Answers First" },
+                { value: "most_right", label: "Most Right Answers First" },
+                { value: "lowest_accuracy", label: "Hardest Questions First (Lowest % Correct)" },
+                { value: "highest_accuracy", label: "Easiest Questions First (Highest % Correct)" },
+                { value: "total_answers", label: "Most Total Responses" },
+              ]}
+            />
           </div>
 
           {/* Search Prompt */}

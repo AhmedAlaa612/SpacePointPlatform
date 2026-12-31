@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CheckCircle2 } from "lucide-react"
 import { Spinner } from "@/components/ui/primitives"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import {
   clearCohortAssessmentAssignmentApi,
   getCohortAssessmentAssignmentApi,
@@ -54,21 +55,20 @@ export function AssessmentAssignmentPanel({ cohortId }: { cohortId: string }) {
             Manage question bank &amp; presets →
           </Link>
         </div>
-        <select
+        <SearchableSelect
           value={currentValue}
-          onChange={(e) => {
-            const value = e.target.value
+          onChange={(value) => {
             setPendingConfigId(value)
             if (value === NONE) clearMutation.mutate()
             else setMutation.mutate(value)
           }}
-          className="w-full max-w-md h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary"
-        >
-          <option value={NONE}>None — no assessment required</option>
-          {configs.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
+          searchPlaceholder="Search assessment preset..."
+          className="w-full max-w-md"
+          options={[
+            { value: NONE, label: "None — no assessment required" },
+            ...configs.map((c) => ({ value: c.id, label: c.name })),
+          ]}
+        />
       </div>
 
       {assignment && (

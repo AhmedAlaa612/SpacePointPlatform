@@ -25,7 +25,10 @@ from sqlalchemy import select
 from app.db.session import AsyncSessionLocal
 from app.models.sessions.cohort import Cohort
 from app.models.sessions.import_batch import ImportBatch
+from app.models.sessions.program import Program
 from app.models.sessions.registration import Registration
+from app.models.spine.contact import Contact
+from app.services.email_cc import CcRecipientSummaryRow, send_invitation_cc_summary_email
 from app.services.lms.ops_integration import sync_registration_lms
 
 
@@ -73,5 +76,32 @@ async def sync_import_batch_lms_accounts(ctx, batch_id: str, send_welcome_email:
             )
             await db.commit()
             synced += int(user is not None)
+
+        options = batch.counts.get("options", {})
+        cc_emails = list(options.get("cc_emails") or [])
+        if send_welcome_email and cc_emails and not options.get("send_emails") and registrations:
+            program = await db.get(Program, cohort.program_id) if cohort.program_id else None
+            reg_contact_ids = [r.contact_id for r in registrations if r.contact_id is not None]
+            contacts = (
+                await db.execute(select(Contact).where(Contact.id.in_(reg_contact_ids)))
+            ).scalars().all() if reg_contact_ids else []
+            contact_by_id = {c.id: c for c in contacts}
+            summary_rows = [
+                CcRecipientSummaryRow(
+                    name=contact_by_id[r.contact_id].full_name,
+                    email=contact_by_id[r.contact_id].email,
+                )
+                for r in registrations
+                if r.contact_id in contact_by_id
+            ]
+            await send_invitation_cc_summary_email(
+                cc_emails=cc_emails,
+                cohort_name=cohort.name,
+                program_name=program.name if program else None,
+                action_label="Cohort Roster Import",
+                recipients=summary_rows,
+                sent_items=["LMS onboarding email"],
+                actor_name=options.get("actor_name"),
+            )
 
     return {"synced": synced}

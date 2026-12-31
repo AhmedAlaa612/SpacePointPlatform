@@ -16,7 +16,8 @@ Finalists.
 from __future__ import annotations
 
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+from typing import Any, Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
@@ -47,11 +48,14 @@ class TeamAdvanceResult:
     # "only ever new-registration rows get a ticket job" rule the bulk
     # import confirm endpoint already follows.
     new_registration_ids: list[uuid.UUID]
+    # Summary rows for optional single-summary CC dispatch (stripped from API output).
+    advanced_members: list[dict] = field(default_factory=list)
 
 
 async def _congrats_email(
     user: User, *, team_name: str, to_cohort_name: str,
     attachments: list[tuple[str, bytes, str]] | None = None,
+    cc_emails: list[str] | None = None,
 ) -> None:
     body = (
         f"<p>Hi {user.full_name},</p>"
@@ -66,6 +70,7 @@ async def _congrats_email(
         body,
         html=True,
         attachments=attachments,
+        cc=cc_emails,
     )
 
 
@@ -259,6 +264,8 @@ async def advance_teams(
     excuse_letter_overrides: dict[str, Any] | None = None,
     save_letter_config_as_default: bool = False,
     copy_mission_summary: bool = False,
+    cc_emails: list[str] | None = None,
+    cc_mode: Literal["each", "summary"] = "each",
 ) -> list[TeamAdvanceResult]:
     """Idempotent per team: re-running with a team that's already advanced
     just re-resolves its existing target-cohort Team/Registrations rather
@@ -311,6 +318,8 @@ async def advance_teams(
         member_ids = await team_member_ids(db, team_id=team.id)
         advanced = 0
         new_registration_ids: list[uuid.UUID] = []
+        advanced_members: list[dict] = []
+        per_email_cc = list(cc_emails) if (cc_emails and cc_mode == "each") else None
 
         clean_tname = "".join(c for c in team.name if c.isalnum() or c in (" ", "-", "_")).strip()
         team_letter_bytes = None
@@ -374,7 +383,13 @@ async def advance_teams(
             await _congrats_email(
                 user, team_name=team.name, to_cohort_name=to_cohort.name,
                 attachments=user_attachments if user_attachments else None,
+                cc_emails=per_email_cc,
             )
+            advanced_members.append({
+                "name": user.full_name,
+                "email": user.email,
+                "team_name": team.name,
+            })
             advanced += 1
 
         if to_team is None:
@@ -393,6 +408,7 @@ async def advance_teams(
         results.append(TeamAdvanceResult(
             team_id=team.id, team_name=team.name, to_team_id=to_team.id, members_advanced=advanced,
             new_registration_ids=new_registration_ids,
+            advanced_members=advanced_members,
         ))
 
     return results

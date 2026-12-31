@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, ChevronDown, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface SplitButtonAction {
@@ -146,7 +146,7 @@ export interface SplitSelectOption {
 }
 
 /**
- * Unified split select control: searchable-free option dropdown on the left,
+ * Unified split select control: searchable option dropdown on the left,
  * vertical divider, joined action button (e.g. "+ New") on the right — shares
  * one outer 10px border so CSS overrides never produce double borders.
  */
@@ -174,10 +174,16 @@ export function SplitSelectButton({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    const timer = window.setTimeout(() => searchRef.current?.focus(), 0);
     const onPointerDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
@@ -187,12 +193,22 @@ export function SplitSelectButton({
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
+      window.clearTimeout(timer);
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
 
   const selected = options.find((opt) => opt.value === value);
+  const filteredOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter(
+      (opt) =>
+        opt.label.toLowerCase().includes(q)
+        || (opt.meta !== undefined && String(opt.meta).toLowerCase().includes(q)),
+    );
+  }, [options, query]);
 
   return (
     <div ref={ref} className={cn("relative w-full", className)}>
@@ -246,44 +262,71 @@ export function SplitSelectButton({
         <div
           role="listbox"
           aria-label={ariaLabel}
-          className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-60 overflow-y-auto rounded-[10px] border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
+          className="absolute left-0 right-0 top-full z-50 mt-1.5 rounded-[10px] border border-border bg-card text-card-foreground shadow-xl overflow-hidden flex flex-col"
         >
-          {options.map((opt) => {
-            const active = opt.value === value;
-            return (
+          <div className="p-2 border-b border-border flex items-center gap-2">
+            <Search size={14} className="text-muted-foreground shrink-0" />
+            <input
+              ref={searchRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search..."
+              className="sp-bare-input w-full h-8 bg-transparent border-0 ring-0 shadow-none text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-0"
+            />
+            {query && (
               <button
-                key={opt.value || "__empty__"}
                 type="button"
-                role="option"
-                aria-selected={active}
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                }}
-                className={cn(
-                  "flex w-full items-center justify-between gap-3 rounded-[10px] px-3 py-2 text-left text-sm transition-colors",
-                  active
-                    ? "bg-affair text-white font-semibold"
-                    : "text-foreground hover:bg-muted",
-                )}
+                onClick={() => setQuery("")}
+                aria-label="Clear search"
+                className="text-muted-foreground hover:text-foreground cursor-pointer"
               >
-                <span className="flex min-w-0 items-center gap-2">
-                  {active && <Check size={14} className="shrink-0" />}
-                  <span className="break-words">{opt.label}</span>
-                </span>
-                {opt.meta !== undefined && (
-                  <span
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <div className="max-h-60 overflow-y-auto p-1.5 flex flex-col gap-0.5">
+            {filteredOptions.length === 0 ? (
+              <p className="px-3 py-2 text-xs text-muted-foreground">No matching options</p>
+            ) : (
+              filteredOptions.map((opt) => {
+                const active = opt.value === value;
+                return (
+                  <button
+                    key={opt.value || "__empty__"}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    onClick={() => {
+                      onChange(opt.value);
+                      setOpen(false);
+                    }}
                     className={cn(
-                      "shrink-0 text-xs tabular-nums",
-                      active ? "text-white/85" : "text-muted-foreground",
+                      "flex w-full items-center justify-between gap-3 rounded-[10px] px-3 py-2 text-left text-sm transition-colors cursor-pointer",
+                      active
+                        ? "bg-affair text-white font-semibold"
+                        : "text-foreground hover:bg-muted",
                     )}
                   >
-                    {opt.meta}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+                    <span className="flex min-w-0 items-center gap-2">
+                      {active && <Check size={14} className="shrink-0" />}
+                      <span className="break-words">{opt.label}</span>
+                    </span>
+                    {opt.meta !== undefined && (
+                      <span
+                        className={cn(
+                          "shrink-0 text-xs tabular-nums",
+                          active ? "text-white/85" : "text-muted-foreground",
+                        )}
+                      >
+                        {opt.meta}
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
       )}
     </div>

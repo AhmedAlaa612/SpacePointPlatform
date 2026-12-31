@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useToast } from "@/components/ui/toast"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { useAuth } from "@/context/AuthContext"
 import { getOrgProgramsOverviewApi } from "@/api/organizationPrograms"
 import { getProgramsApi, getProgramTemplateApi, type ProgramTemplate } from "@/api/sessions/programs"
@@ -349,18 +350,17 @@ export function ImportInstructorChecklistModal({
                 </span>
               )}
             </label>
-            <select
+            <SearchableSelect
               value={selectedProgramId}
-              onChange={(e) => handleProgramChange(e.target.value)}
+              onChange={handleProgramChange}
               disabled={loadingPrograms}
-              className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm font-medium focus:outline-none focus:border-primary transition-colors cursor-pointer"
-            >
-              {programs.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} {p.is_competition ? "(Competition)" : ""}
-                </option>
-              ))}
-            </select>
+              searchPlaceholder="Search program..."
+              className="w-full font-medium"
+              options={programs.map((p) => ({
+                value: p.id,
+                label: p.is_competition ? `${p.name} (Competition)` : p.name,
+              }))}
+            />
           </div>
 
           {/* ── 2. Select Source (Program Template or Cohort) ─────────────── */}
@@ -519,18 +519,17 @@ export function ImportInstructorChecklistModal({
             {source && roles.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="text-xs text-muted-foreground shrink-0">Source Role:</span>
-                <select
+                <SearchableSelect
                   value={sourceRoleId || ""}
-                  onChange={(e) => setSourceRoleId(e.target.value ? e.target.value : null)}
-                  className="h-8 px-2.5 max-w-full border border-border bg-card text-foreground rounded-lg text-xs focus:outline-none focus:border-primary transition-colors cursor-pointer"
-                >
-                  <option value="">General / All Roles</option>
-                  {roles.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setSourceRoleId(val ? val : null)}
+                  searchPlaceholder="Search role..."
+                  size="xs"
+                  className="min-w-[160px]"
+                  options={[
+                    { value: "", label: "General / All Roles" },
+                    ...roles.map((r) => ({ value: r.id, label: r.name })),
+                  ]}
+                />
               </div>
             )}
           </div>

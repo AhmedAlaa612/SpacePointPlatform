@@ -38,6 +38,9 @@ async def send_cohort_certificates_job(
     custom_email_body: str | None = None,
     save_email_to_template: bool = False,
     force_certificate_type: str | None = None,
+    cc_emails: list[str] | None = None,
+    cc_mode: str = "each",
+    actor_name: str | None = None,
 ) -> dict[str, Any]:
     """ARQ background job to issue and send certificates for a cohort."""
     logger.info(
@@ -93,6 +96,9 @@ async def send_cohort_certificates_job(
                 custom_email_body=custom_email_body,
                 save_email_to_template=save_email_to_template,
                 force_certificate_type=force_certificate_type,
+                cc_emails=cc_emails,
+                cc_mode="summary" if cc_mode == "summary" else "each",
+                actor_name=actor_name,
             )
             logger.info(
                 "Completed certificate dispatch for cohort %s: %d sent, %d skipped, %d errors",

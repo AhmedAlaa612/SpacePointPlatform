@@ -639,6 +639,16 @@ export interface ImportBatch extends ImportBatchListItem {
   rows: ImportRow[];
 }
 
+export type CcMode = "each" | "summary";
+
+export interface CcRecipient {
+  id: string;
+  full_name: string;
+  email: string;
+  roles: string[];
+  org_roles: string[];
+}
+
 export interface DeskRegistrationInput {
   student_name: string;
   email: string;
@@ -660,6 +670,8 @@ export interface DeskRegistrationInput {
   session_ids?: string[];
   send_ticket_email?: boolean;
   send_welcome_email?: boolean;
+  cc_user_ids?: string[];
+  cc_mode?: CcMode;
 }
 
 /** Public ticket page payload (/t/:token). Deliberately narrow — no contact

@@ -1,11 +1,13 @@
 import { useRef, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { X, Download, Upload, CheckCircle2 } from "lucide-react"
-import type { Cohort, ImportBatch, ImportBatchListItem, ImportRowDisposition } from "@/types/sessions"
+import type { CcMode, Cohort, ImportBatch, ImportBatchListItem, ImportRowDisposition } from "@/types/sessions"
 import {
   downloadImportTemplateApi, listImportBatchesApi, dryRunImportApi, commitImportBatchApi,
 } from "@/api/sessions/imports"
 import { Field } from "@/pages/admin/components/common"
+import { CcRecipientsPicker } from "@/components/ui/CcRecipientsPicker"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 
 const DISPOSITION_LABEL: Record<ImportRowDisposition, string> = {
   create: "New contact",
@@ -36,6 +38,8 @@ export function ImportListModal({ cohort, onClose, onImported }: {
   const [source, setSource] = useState<"b2b_sheet" | "backfill">("b2b_sheet")
   const [sendEmails, setSendEmails] = useState(true)
   const [sendWelcomeEmail, setSendWelcomeEmail] = useState(true)
+  const [ccUserIds, setCcUserIds] = useState<string[]>([])
+  const [ccMode, setCcMode] = useState<CcMode>("summary")
   const [error, setError] = useState("")
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -48,7 +52,15 @@ export function ImportListModal({ cohort, onClose, onImported }: {
     mutationFn: () => {
       const file = fileRef.current?.files?.[0]
       if (!file) throw new Error("Choose a file first")
-      return dryRunImportApi({ cohortId: cohort.id, file, source, sendEmails, sendWelcomeEmail })
+      return dryRunImportApi({
+        cohortId: cohort.id,
+        file,
+        source,
+        sendEmails,
+        sendWelcomeEmail,
+        ccUserIds: (sendEmails || sendWelcomeEmail) && ccUserIds.length > 0 ? ccUserIds : undefined,
+        ccMode: sendEmails ? ccMode : "summary",
+      })
     },
     onSuccess: (b) => { setBatch(b); setError("") },
     onError: (e: any) => setError(e?.response?.data?.detail ?? e?.message ?? "Failed to preview the file"),
@@ -73,6 +85,8 @@ export function ImportListModal({ cohort, onClose, onImported }: {
   const startOver = () => {
     setBatch(null)
     setCommitted(false)
+    setCcUserIds([])
+    setCcMode("summary")
     setError("")
     if (fileRef.current) fileRef.current.value = ""
   }
@@ -106,13 +120,15 @@ export function ImportListModal({ cohort, onClose, onImported }: {
             </Field>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Field label="Source">
-                <select
-                  value={source} onChange={(e) => setSource(e.target.value as "b2b_sheet" | "backfill")}
-                  className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-                >
-                  <option value="b2b_sheet">B2B / partner sheet</option>
-                  <option value="backfill">Historical backfill</option>
-                </select>
+                <SearchableSelect
+                  value={source}
+                  onChange={(val) => setSource(val as "b2b_sheet" | "backfill")}
+                  className="w-full"
+                  options={[
+                    { value: "b2b_sheet", label: "B2B / partner sheet" },
+                    { value: "backfill", label: "Historical backfill" },
+                  ]}
+                />
               </Field>
               <Field label="Ticket emails">
                 <label className="flex items-center gap-2 h-10 text-sm text-foreground cursor-pointer select-none">
@@ -130,6 +146,16 @@ export function ImportListModal({ cohort, onClose, onImported }: {
                 </label>
               </Field>
             </div>
+            {(sendEmails || sendWelcomeEmail) && (
+              <CcRecipientsPicker
+                cohortId={cohort.id}
+                selectedIds={ccUserIds}
+                onChangeIds={setCcUserIds}
+                ccMode={ccMode}
+                onChangeMode={setCcMode}
+                allowPerEmail={sendEmails}
+              />
+            )}
             {error && <p className="text-xs text-red-500">{error}</p>}
             <button
               onClick={() => dryRunMutation.mutate()}

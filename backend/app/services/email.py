@@ -26,6 +26,7 @@ async def send_email(
     html: bool = False,
     attachments: list[tuple[str, bytes, str]] | None = None,
     inline_images: dict[str, tuple[bytes, str, str]] | None = None,
+    cc: list[str] | None = None,
 ) -> None:
     """`attachments` is a list of (filename, data, mime_subtype) e.g.
     ("contract.pdf", pdf_bytes, "pdf").
@@ -33,16 +34,37 @@ async def send_email(
     `inline_images` is a dict mapping Content-ID -> (data, maintype, subtype)
     used for CID-embedded images in HTML email, e.g.
     {"ticket": (png_bytes, "image", "png")}.
+
+    `cc` is an optional list of CC email addresses. Duplicate entries and any
+    address matching `to` (case-insensitively) are dropped automatically.
     """
     is_local_test = settings.is_test_email(to)
 
     if not is_local_test and (not settings.SMTP_USER or not settings.SMTP_PASSWORD):
         raise RuntimeError("SMTP_USER and SMTP_PASSWORD must be set")
 
+    to_lower = to.strip().lower()
+    clean_cc: list[str] = []
+    seen_cc: set[str] = {to_lower}
+    for addr in cc or []:
+        cleaned = (addr or "").strip()
+        if not cleaned:
+            continue
+        key = cleaned.lower()
+        if key in seen_cc:
+            continue
+        # Never send @spacepoint.local addresses to external SMTP servers.
+        if not is_local_test and settings.is_test_email(cleaned):
+            continue
+        seen_cc.add(key)
+        clean_cc.append(cleaned)
+
     message = _build_message(to, subject, body, html, attachments, inline_images)
 
     message["From"] = settings.SMTP_FROM or settings.SMTP_USER or f"SpacePoint <noreply@{settings.TEST_EMAIL_DOMAIN}>"
     message["To"] = to
+    if clean_cc:
+        message["Cc"] = ", ".join(clean_cc)
     message["Subject"] = subject
 
     if is_local_test:

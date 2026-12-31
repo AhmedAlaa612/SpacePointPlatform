@@ -3,6 +3,7 @@ import { createPortal } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   AlertCircle,
+  AlertTriangle,
   Check,
   Circle,
   Download,
@@ -22,10 +23,13 @@ import {
   sendCohortCertificatesApi,
   sendTestCertificateEmailApi,
 } from "@/api/competitions"
+import { CcRecipientsPicker } from "@/components/ui/CcRecipientsPicker"
 import { MultiFilterPopover, type MultiFilterGroup } from "@/components/ui/MultiFilterPopover"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { SplitSelectButton } from "@/components/ui/SplitButton"
 import { useToast } from "@/components/ui/toast"
 import { getErrorMessage } from "@/lib/utils"
+import type { CcMode } from "@/types/sessions"
 import { CertificateEmailTemplatesModal } from "@/pages/admin/components/CertificateEmailTemplatesModal"
 import {
   ProgramCertificateStudioModal,
@@ -114,6 +118,8 @@ export function CompetitionCertificatesModal({
   const willSendEmail = deliveryMode === "email" || notifyByEmail
 
   const [skipAlreadyIssued, setSkipAlreadyIssued] = useState(true)
+  const [ccUserIds, setCcUserIds] = useState<string[]>([])
+  const [ccMode, setCcMode] = useState<CcMode>("each")
   const [emailModalOpen, setEmailModalOpen] = useState(false)
   const [studioModalOpen, setStudioModalOpen] = useState(false)
   const [exportingExcel, setExportingExcel] = useState(false)
@@ -671,6 +677,9 @@ export function CompetitionCertificatesModal({
         delivery_mode: deliveryMode,
         notify_by_email: deliveryMode === "publish" ? notifyByEmail : true,
         skip_already_issued: skipAlreadyIssued,
+        ...(willSendEmail && ccUserIds.length > 0
+          ? { cc_user_ids: ccUserIds, cc_mode: ccMode }
+          : {}),
       })
     },
     onSuccess: (res) => {
@@ -883,17 +892,13 @@ export function CompetitionCertificatesModal({
                   ariaLabel="Certificate template"
                 />
               ) : (
-                <select
+                <SearchableSelect
                   value={primaryTemplateId}
-                  onChange={(e) => setPrimaryTemplateId(e.target.value)}
-                  className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                >
-                  {allTemplates.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setPrimaryTemplateId}
+                  searchPlaceholder="Search certificate template..."
+                  className="w-full bg-background"
+                  options={allTemplates.map((t) => ({ value: t.id, label: t.name }))}
+                />
               )}
             </div>
 
@@ -1348,8 +1353,8 @@ export function CompetitionCertificatesModal({
 
       {!readOnly && (
         <div className="bg-card border border-border rounded-[10px] p-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-6">
-            <label className="inline-flex items-center gap-2.5 text-sm font-medium text-foreground cursor-pointer">
+          <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+            <label className="inline-flex items-center gap-2.5 min-h-9 text-sm font-medium text-foreground cursor-pointer">
               <input
                 type="checkbox"
                 checked={alsoSendOther}
@@ -1363,7 +1368,7 @@ export function CompetitionCertificatesModal({
               </span>
             </label>
 
-            <label className="inline-flex items-center gap-2.5 text-sm font-medium text-foreground cursor-pointer">
+            <label className="inline-flex items-center gap-2.5 min-h-9 text-sm font-medium text-foreground cursor-pointer">
               <input
                 type="checkbox"
                 checked={skipAlreadyIssued}
@@ -1372,7 +1377,46 @@ export function CompetitionCertificatesModal({
               />
               <span>Skip already issued</span>
             </label>
+
+            {willSendEmail && (
+              <CcRecipientsPicker
+                cohortId={cohortId}
+                selectedIds={ccUserIds}
+                onChangeIds={setCcUserIds}
+                ccMode={ccMode}
+                onChangeMode={setCcMode}
+                allowPerEmail
+                compact
+                dropdownPlacement="up"
+                disabled={sendMutation.isPending}
+              />
+            )}
           </div>
+
+          {willSendEmail &&
+            ccUserIds.length > 0 &&
+            ccMode === "each" &&
+            (view === "teams" ? selectedTeamMemberCount : selectedIds.size) > 50 && (
+              <div className="rounded-[10px] border border-yellow-500/50 bg-yellow-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-yellow-800 dark:text-yellow-300">
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="leading-snug">
+                    Each CC&apos;d team member will receive{" "}
+                    <strong className="tabular-nums">
+                      {view === "teams" ? selectedTeamMemberCount : selectedIds.size}
+                    </strong>{" "}
+                    separate emails. Switch to <strong>Single summary</strong> to send 1 summary email, or ignore and send anyway.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCcMode("summary")}
+                  className="shrink-0 h-8 px-3 rounded-[10px] border border-yellow-600/40 bg-yellow-500/20 hover:bg-yellow-500/30 font-semibold text-yellow-900 dark:text-yellow-200 transition-colors cursor-pointer"
+                >
+                  Switch to Single summary
+                </button>
+              </div>
+            )}
 
           {alsoSendOther && (
             <div className="pt-2 border-t border-border">
@@ -1396,17 +1440,13 @@ export function CompetitionCertificatesModal({
                     ariaLabel="Secondary certificate template"
                   />
                 ) : (
-                  <select
+                  <SearchableSelect
                     value={secondaryTemplateId}
-                    onChange={(e) => setSecondaryTemplateId(e.target.value)}
-                    className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                  >
-                    {allTemplates.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setSecondaryTemplateId}
+                    searchPlaceholder="Search certificate template..."
+                    className="w-full bg-background"
+                    options={allTemplates.map((t) => ({ value: t.id, label: t.name }))}
+                  />
                 )}
               </div>
             </div>

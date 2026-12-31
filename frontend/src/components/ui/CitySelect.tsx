@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { fetchPublicCities } from "@/api/lms";
 import { resolveCountryCode } from "./CountrySelect";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 
 export const CITY_OTHER = "__other__";
 
@@ -101,28 +102,25 @@ export function CitySelect({
   }
 
   return (
-    <select
+    <SearchableSelect
       value={value}
-      onChange={(e) => {
-        if (e.target.value === CITY_OTHER) {
+      onChange={(val) => {
+        if (val === CITY_OTHER) {
           onChange("");
           setOtherMode(true);
         } else {
-          onChange(e.target.value);
+          onChange(val);
           onOtherChange?.("");
         }
       }}
-      required={required}
+      options={[
+        ...options.map((c) => ({ value: c.id, label: c.name })),
+        ...(otherField ? [{ value: CITY_OTHER, label: "Other (type it)" }] : []),
+      ]}
+      placeholder={placeholder}
+      searchPlaceholder="Search city..."
       className={className}
-    >
-      <option value="" disabled>{placeholder}</option>
-      {options.map((c) => (
-        <option key={c.id} value={c.id}>{c.name}</option>
-      ))}
-      {otherField && (
-        <option value={CITY_OTHER}>Other (type it)</option>
-      )}
-    </select>
+    />
   );
 }
 
@@ -185,24 +183,23 @@ export function CityNameSelect({
   }
 
   return (
-    <select
+    <SearchableSelect
       value={options.some((c) => c.name === value) ? value : ""}
-      onChange={(e) => {
-        if (e.target.value === CITY_OTHER) {
+      onChange={(val) => {
+        if (val === CITY_OTHER) {
           onChange("");
           setOtherMode(true);
         } else {
-          onChange(e.target.value);
+          onChange(val);
         }
       }}
-      required={required}
+      options={[
+        ...options.map((c) => ({ value: c.name, label: c.name })),
+        { value: CITY_OTHER, label: "Other (type it)" },
+      ]}
+      placeholder={placeholder}
+      searchPlaceholder="Search city..."
       className={className}
-    >
-      <option value="" disabled>{placeholder}</option>
-      {options.map((c) => (
-        <option key={c.id} value={c.name}>{c.name}</option>
-      ))}
-      <option value={CITY_OTHER}>Other (type it)</option>
-    </select>
+    />
   );
 }

@@ -1,6 +1,7 @@
 /** Ops Edit Match Modal — built strictly with SpacePoint Tailwind tokens. */
 import { useEffect, useState } from "react"
 import { Plus, Trash2, X } from "lucide-react"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import type {
   MatchStatus,
   OpsEditMatchPayload,
@@ -208,16 +209,17 @@ export function EditMatchModal({
               <label className="block text-xs font-semibold text-muted-foreground mb-1">
                 Status
               </label>
-              <select
+              <SearchableSelect
                 value={status}
-                onChange={(e) => setStatus(e.target.value as MatchStatus)}
-                className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-medium"
-              >
-                <option value="scheduled">Scheduled</option>
-                <option value="live">Live</option>
-                <option value="paused">Paused</option>
-                <option value="completed">Completed</option>
-              </select>
+                onChange={(val) => setStatus(val as MatchStatus)}
+                className="w-full bg-background font-medium"
+                options={[
+                  { value: "scheduled", label: "Scheduled" },
+                  { value: "live", label: "Live" },
+                  { value: "paused", label: "Paused" },
+                  { value: "completed", label: "Completed" },
+                ]}
+              />
             </div>
           </div>
 
@@ -226,35 +228,39 @@ export function EditMatchModal({
               <label className="block text-xs font-semibold text-muted-foreground mb-1">
                 Team 1
               </label>
-              <select
+              <SearchableSelect
                 value={teamAId}
-                onChange={(e) => setTeamAId(e.target.value)}
-                className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-medium"
-              >
-                <option value="">TBD</option>
-                {teams.map((t) => (
-                  <option key={t.id} value={t.id} disabled={t.id === teamBId}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setTeamAId}
+                searchPlaceholder="Search team..."
+                className="w-full bg-background font-medium"
+                options={[
+                  { value: "", label: "TBD" },
+                  ...teams.map((t) => ({
+                    value: t.id,
+                    label: t.name,
+                    disabled: t.id === teamBId,
+                  })),
+                ]}
+              />
             </div>
             <div>
               <label className="block text-xs font-semibold text-muted-foreground mb-1">
                 Team 2
               </label>
-              <select
+              <SearchableSelect
                 value={teamBId}
-                onChange={(e) => setTeamBId(e.target.value)}
-                className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-medium"
-              >
-                <option value="">TBD</option>
-                {teams.map((t) => (
-                  <option key={t.id} value={t.id} disabled={t.id === teamAId}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setTeamBId}
+                searchPlaceholder="Search team..."
+                className="w-full bg-background font-medium"
+                options={[
+                  { value: "", label: "TBD" },
+                  ...teams.map((t) => ({
+                    value: t.id,
+                    label: t.name,
+                    disabled: t.id === teamAId,
+                  })),
+                ]}
+              />
             </div>
           </div>
 
@@ -327,20 +333,22 @@ export function EditMatchModal({
                         <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
                           Tie-Breaker Winner
                         </label>
-                        <select
+                        <SearchableSelect
                           value={s.winner_side ?? ""}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             updateSetWinnerSide(
                               idx,
-                              (e.target.value || null) as "a" | "b" | null,
+                              (val || null) as "a" | "b" | null,
                             )
                           }
-                          className="w-full h-9 px-3 rounded-[10px] border border-border bg-background text-xs font-medium"
-                        >
-                          <option value="">Not decided</option>
-                          <option value="a">{teamAName}</option>
-                          <option value="b">{teamBName}</option>
-                        </select>
+                          size="sm"
+                          className="w-full bg-background text-xs font-medium"
+                          options={[
+                            { value: "", label: "Not decided" },
+                            { value: "a", label: teamAName },
+                            { value: "b", label: teamBName },
+                          ]}
+                        />
                       </div>
                     )}
                   </div>
@@ -402,15 +410,16 @@ export function EditMatchModal({
               <label className="block text-xs font-semibold text-muted-foreground mb-1">
                 Advancing Winner
               </label>
-              <select
+              <SearchableSelect
                 value={winnerTeamId}
-                onChange={(e) => setWinnerTeamId(e.target.value)}
-                className="w-full h-10 px-3 rounded-[10px] border border-border bg-background text-sm font-medium"
-              >
-                <option value="">Auto from score</option>
-                <option value={teamAId}>{teamAName}</option>
-                <option value={teamBId}>{teamBName}</option>
-              </select>
+                onChange={setWinnerTeamId}
+                className="w-full bg-background font-medium"
+                options={[
+                  { value: "", label: "Auto from score" },
+                  { value: teamAId, label: teamAName },
+                  { value: teamBId, label: teamBName },
+                ]}
+              />
             </div>
           )}
 

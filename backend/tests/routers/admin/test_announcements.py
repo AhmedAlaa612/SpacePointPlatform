@@ -125,15 +125,15 @@ def _sample_payload(**overrides):
 
 
 @pytest.mark.asyncio
-async def test_announcements_require_admin_rbac(db, client):
+async def test_announcements_require_operations_rbac(db, client):
     await _ensure_tables(db)
     instructor = await _make_user(db, roles=["instructor"])
     ops = await _make_user(db, roles=["operations"])
     student = await _make_user(db, roles=["student"])
 
     assert (await client.get("/admin/announcements")).status_code in (401, 403)
-    for non_admin in (instructor, ops, student):
-        h = _headers(non_admin)
+    for unauthorized in (instructor, student):
+        h = _headers(unauthorized)
         assert (await client.get("/admin/announcements", headers=h)).status_code == 403
         assert (await client.post("/admin/announcements", json=_sample_payload(), headers=h)).status_code == 403
         assert (
@@ -143,6 +143,11 @@ async def test_announcements_require_admin_rbac(db, client):
                 headers=h,
             )
         ).status_code == 403
+
+    # Operations role is allowed to list, preview, and access CC recipients
+    ops_h = _headers(ops)
+    assert (await client.get("/admin/announcements", headers=ops_h)).status_code == 200
+    assert (await client.get("/admin/announcements/cc-recipients", headers=ops_h)).status_code == 200
 
 
 @pytest.mark.asyncio
@@ -420,4 +425,173 @@ async def test_case_insensitive_email_dedup_and_worker_entrypoint(db, monkeypatc
     # Worker invalid UUID guard
     invalid_res = await send_announcement_job(None, "not-a-uuid")
     assert invalid_res["status"] == "invalid_id"
+
+
+@pytest.mark.asyncio
+async def test_announcement_cc_each_summary_and_student_rejection(db, client, monkeypatch):
+    await _ensure_tables(db)
+    ops = await _make_user(db, full_name="Rayan Ops", roles=["operations"])
+    teammate = await _make_user(db, full_name="Ops Lead", roles=["operations"])
+    instructor = await _make_user(db, full_name="Invited Instructor", roles=["instructor"])
+    pure_student = await _make_user(db, full_name="Pure Student", roles=["student"])
+    h = _headers(ops)
+
+    # CC recipients list includes team members and excludes pure students
+    cc_resp = await client.get("/admin/announcements/cc-recipients", headers=h)
+    assert cc_resp.status_code == 200, cc_resp.text
+    cc_ids = {r["id"] for r in cc_resp.json()}
+    assert str(teammate.id) in cc_ids
+    assert str(pure_student.id) not in cc_ids
+
+    # Trying to publish with a pure student in cc_user_ids is rejected (422)
+    bad_create = await client.post(
+        "/admin/announcements",
+        json=_sample_payload(
+            audience_filter={
+                "mode": "filtered",
+                "roles": [],
+                "cohort_ids": [],
+                "exclude_roles": [],
+                "user_ids": [str(instructor.id)],
+                "exclude_user_ids": [],
+                "cc_user_ids": [str(pure_student.id)],
+                "cc_mode": "each",
+            }
+        ),
+        headers=h,
+    )
+    assert bad_create.status_code == 201
+    bad_pub = await client.post(f"/admin/announcements/{bad_create.json()['id']}/publish", headers=h)
+    assert bad_pub.status_code == 422
+
+    # Mock enqueue and SMTP send to inspect exact CC dispatch
+    async def fake_enqueue(*args, **kwargs):
+        return "queued"
+
+    sent_log: list[dict] = []
+
+    async def fake_try_send_email(to: str, subject: str, body: str, **kwargs):
+        sent_log.append({"to": to, "subject": subject, "body": body, "kwargs": kwargs})
+        return True
+
+    from app.services import email_cc as email_cc_service
+
+    monkeypatch.setattr("app.routers.admin.announcements.safe_enqueue", fake_enqueue)
+    monkeypatch.setattr("app.services.announcements.email_service.try_send_email", fake_try_send_email)
+    monkeypatch.setattr(email_cc_service, "try_send_email", fake_try_send_email)
+
+    # 1. Per-email CC ("each")
+    each_draft = await client.post(
+        "/admin/announcements",
+        json=_sample_payload(
+            title="Hands-On Training Invite",
+            subject="Dubai / Abu Dhabi Training",
+            audience_filter={
+                "mode": "filtered",
+                "roles": [],
+                "cohort_ids": [],
+                "exclude_roles": [],
+                "user_ids": [str(instructor.id)],
+                "exclude_user_ids": [],
+                "cc_user_ids": [str(teammate.id)],
+                "cc_mode": "each",
+            },
+        ),
+        headers=h,
+    )
+    assert each_draft.status_code == 201
+    each_id = uuid.UUID(each_draft.json()["id"])
+    pub_each = await client.post(f"/admin/announcements/{each_id}/publish", headers=h)
+    assert pub_each.status_code == 200, pub_each.text
+
+    await process_announcement_dispatch(db, each_id, commit_per_batch=False)
+    assert len(sent_log) == 1
+    assert sent_log[0]["to"] == instructor.email
+    assert sent_log[0]["kwargs"].get("cc") == [teammate.email]
+
+    # 2. Single summary CC ("summary")
+    sent_log.clear()
+    sum_draft = await client.post(
+        "/admin/announcements",
+        json=_sample_payload(
+            title="Bulk Training Announcement",
+            subject="Confirm Dubai or Abu Dhabi",
+            audience_filter={
+                "mode": "filtered",
+                "roles": [],
+                "cohort_ids": [],
+                "exclude_roles": [],
+                "user_ids": [str(instructor.id)],
+                "exclude_user_ids": [],
+                "cc_user_ids": [str(teammate.id)],
+                "cc_mode": "summary",
+            },
+        ),
+        headers=h,
+    )
+    assert sum_draft.status_code == 201
+    sum_id = uuid.UUID(sum_draft.json()["id"])
+    pub_sum = await client.post(f"/admin/announcements/{sum_id}/publish", headers=h)
+    assert pub_sum.status_code == 200, pub_sum.text
+
+    await process_announcement_dispatch(db, sum_id, commit_per_batch=False)
+    assert len(sent_log) == 2
+    inst_msgs = [m for m in sent_log if m["to"] == instructor.email]
+    cc_msgs = [m for m in sent_log if m["to"] == teammate.email]
+    assert len(inst_msgs) == 1 and not inst_msgs[0]["kwargs"].get("cc")
+    assert len(cc_msgs) == 1 and instructor.full_name in cc_msgs[0]["body"]
+
+
+@pytest.mark.asyncio
+async def test_letterhead_renderer_logo_endpoint_and_role_targeting_options(db, client):
+    await _ensure_tables(db)
+    ops = await _make_user(db, full_name="Ops Lead", roles=["operations"])
+    inst = await _make_user(db, full_name="Inst Target", roles=["instructor"])
+    stu_a = await _make_user(db, full_name="Cohort A Student", roles=["student"])
+    stu_b = await _make_user(db, full_name="Cohort B Student", roles=["student"])
+    cohort_a = await _make_cohort_with_student(db, "Cohort Alpha Filter", stu_a)
+    await _make_cohort_with_student(db, "Cohort Beta Filter", stu_b)
+    await db.commit()
+
+    h = _headers(ops)
+
+    # 1. Public branding logo asset serves cleanly
+    logo_resp = await client.get("/files/branding/spacepoint-logo.png")
+    assert logo_resp.status_code == 200
+    assert logo_resp.headers.get("content-type", "").startswith("image/png")
+    assert len(logo_resp.content) > 100
+
+    # 2. Clean white letterhead render: centered SpacePoint logo + #653F84 accent bar, rounded CTA button
+    preview_resp = await client.post(
+        "/admin/announcements/render-preview",
+        json=_sample_payload(theme="light", eyebrow="December 2026"),
+        headers=h,
+    )
+    assert preview_resp.status_code == 200
+    rendered_html = preview_resp.json()["html"]
+    assert "/files/branding/spacepoint-logo.png" in rendered_html
+    assert "#653F84" in rendered_html
+    assert "December 2026" in rendered_html
+    # No outer rounded card frame (only the CTA button stays rounded)
+    assert "overflow: hidden;" not in rendered_html
+    assert "border-radius: 10px;" in rendered_html
+
+    # 3. Targeting options filter by role and optional student cohort_ids + return role_counts
+    inst_opts = await client.get("/admin/announcements/targeting-options?role=instructor", headers=h)
+    assert inst_opts.status_code == 200, inst_opts.text
+    inst_data = inst_opts.json()
+    assert inst_data["role_counts"].get("instructor", 0) >= 1
+    assert str(inst.id) in {u["id"] for u in inst_data["users"]}
+    assert str(stu_a.id) not in {u["id"] for u in inst_data["users"]}
+
+    stu_opts = await client.get(
+        f"/admin/announcements/targeting-options?role=student&cohort_ids={cohort_a.id}",
+        headers=h,
+    )
+    assert stu_opts.status_code == 200, stu_opts.text
+    stu_ids = {u["id"] for u in stu_opts.json()["users"]}
+    assert str(stu_a.id) in stu_ids
+    assert str(stu_b.id) not in stu_ids
+
+
 

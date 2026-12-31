@@ -91,6 +91,8 @@ class CompetitionTeamMemberIn(BaseModel):
     # bulk import) that sends both by default.
     send_ticket_email: bool = True
     send_welcome_email: bool = True
+    cc_user_ids: list[UUID] = []
+    cc_mode: Literal["each", "summary"] = "each"
 
 
 class CompetitionRubricSubCriterionIn(BaseModel):
@@ -542,6 +544,8 @@ class CompetitionImportConfirmIn(BaseModel):
     send_ticket_email: bool = True
     send_welcome_email: bool = True
     async_mode: bool = False
+    cc_user_ids: list[UUID] = []
+    cc_mode: Literal["each", "summary"] = "each"
 
 
 class CompetitionAssignableStudentOut(StudentSummaryOut):
@@ -596,6 +600,8 @@ class CompetitionRegisterUsersIn(BaseModel):
     user_ids: list[UUID] = []
     send_welcome_email: bool = True
     send_ticket_email: bool = True
+    cc_user_ids: list[UUID] = []
+    cc_mode: Literal["each", "summary"] = "each"
 
 
 class CompetitionAssignStudentRowIn(BaseModel):
@@ -623,6 +629,8 @@ class CompetitionAssignStudentsIn(BaseModel):
     # registered for X" notice sync_registration_lms sends either way.
     send_ticket_email: bool = True
     send_welcome_email: bool = True
+    cc_user_ids: list[UUID] = []
+    cc_mode: Literal["each", "summary"] = "each"
 
 
 class CompetitionAssignStudentRowOut(BaseModel):
@@ -708,6 +716,8 @@ class CompetitionAdvanceTeamsIn(BaseModel):
     # exists; the service re-checks and no-ops otherwise, so a stale client
     # can't invent data.
     copy_mission_summary: bool = False
+    cc_user_ids: list[UUID] = []
+    cc_mode: Literal["each", "summary"] = "each"
 
 
 class CompetitionAdvanceResultOut(BaseModel):
@@ -1039,6 +1049,8 @@ class CompetitionCertificateSendIn(BaseModel):
     custom_email_body: str | None = None
     save_email_to_template: bool = False
     force_certificate_type: Literal["completion", "participation"] | None = None
+    cc_user_ids: list[UUID] = Field(default_factory=list)
+    cc_mode: Literal["each", "summary"] = "each"
 
 
 class CompetitionCertificateDownloadIn(BaseModel):

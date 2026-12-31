@@ -598,7 +598,13 @@ export const previewCohortRegistrationImportApi = (cohortId: string, file: File)
 export const confirmCohortRegistrationImportApi = (
   cohortId: string,
   rows: Omit<CompetitionImportPreviewRow, "issues">[],
-  options?: { send_ticket_email?: boolean; send_welcome_email?: boolean; async_mode?: boolean },
+  options?: {
+    send_ticket_email?: boolean
+    send_welcome_email?: boolean
+    async_mode?: boolean
+    cc_user_ids?: string[]
+    cc_mode?: "each" | "summary"
+  },
 ) =>
   api.post<CompetitionImportResult>(
     `/competitions/admin/cohorts/${cohortId}/registration-import/confirm`, { rows, ...options },
@@ -644,7 +650,12 @@ export const searchAssignableStudentsApi = (
 export const assignExistingStudentsApi = (
   cohortId: string,
   rows: { user_id: string; team_id: string }[],
-  options?: { send_ticket_email?: boolean; send_welcome_email?: boolean },
+  options?: {
+    send_ticket_email?: boolean
+    send_welcome_email?: boolean
+    cc_user_ids?: string[]
+    cc_mode?: "each" | "summary"
+  },
 ) =>
   api.post<CompetitionAssignStudentsResult>(
     `/competitions/admin/cohorts/${cohortId}/assign-students`, { rows, ...options },
@@ -656,7 +667,12 @@ export const assignExistingStudentsApi = (
 export const registerUsersToCohortApi = (
   cohortId: string,
   userIds: string[],
-  options?: { send_welcome_email?: boolean; send_ticket_email?: boolean },
+  options?: {
+    send_welcome_email?: boolean
+    send_ticket_email?: boolean
+    cc_user_ids?: string[]
+    cc_mode?: "each" | "summary"
+  },
 ) =>
   api.post<CompetitionAssignStudentsResult>(
     `/competitions/admin/cohorts/${cohortId}/register-users`, { user_ids: userIds, ...options },
@@ -747,6 +763,8 @@ export const advanceCohortTeamsApi = (
      * target-cohort Team row (2026-12). Only offered when the source cohort
      * has a `mission_summary` checklist step. */
     copy_mission_summary?: boolean
+    cc_user_ids?: string[]
+    cc_mode?: "each" | "summary"
   },
 ) =>
   api.post<CompetitionAdvanceResult[]>(`/competitions/admin/cohorts/${cohortId}/advance-teams`, data).then((r) => r.data)
@@ -910,6 +928,7 @@ export const registerAndAddTeamMemberApi = (
   data: {
     full_name: string; email: string; phone?: string; school?: string
     send_welcome_email?: boolean; send_ticket_email?: boolean
+    cc_user_ids?: string[]; cc_mode?: "each" | "summary"
   },
 ) => api.post<CompetitionTeam>(`/competitions/admin/teams/${teamId}/members`, data).then((r) => r.data)
 
@@ -1278,6 +1297,8 @@ export interface CompetitionCertificateSendIn {
   custom_email_body?: string | null
   save_email_to_template?: boolean
   force_certificate_type?: "completion" | "participation" | null
+  cc_user_ids?: string[]
+  cc_mode?: "each" | "summary"
 }
 
 export interface CompetitionCertificateSendResult {

@@ -299,6 +299,8 @@ async def dry_run(
     db: AsyncSession, *, file_bytes: bytes, cohort_id: UUID, uploaded_by: UUID, source: Literal["b2b_sheet", "backfill"],
     payment_status: str | None = None, set_contact_organization: bool = False, send_emails: bool = False,
     create_lms_accounts: bool = True, send_welcome_email: bool = True,
+    cc_emails: list[str] | None = None, cc_mode: Literal["each", "summary"] = "each",
+    actor_name: str | None = None,
     filename: str = "upload.xlsx",
 ) -> ImportBatch:
     cohort = await db.get(Cohort, cohort_id)
@@ -320,13 +322,24 @@ async def dry_run(
     except _DryRunRollback:
         pass
 
+    options = {
+        "payment_status": effective_payment_status,
+        "set_contact_organization": set_contact_organization,
+        "send_emails": send_emails,
+        "create_lms_accounts": create_lms_accounts,
+        "send_welcome_email": send_welcome_email,
+    }
+    if cc_emails:
+        options["cc_emails"] = list(cc_emails)
+        options["cc_mode"] = cc_mode
+        if actor_name:
+            options["actor_name"] = actor_name
+
     batch = ImportBatch(
         id=uuid4(), uploaded_by=uploaded_by, source=source, organization_id=cohort.organization_id,
         cohort_id=cohort_id, filename=filename, status="dry_run",
         counts={"summary": _summarize(results), "rows": [asdict(r) for r in results],
-                "options": {"payment_status": effective_payment_status, "set_contact_organization": set_contact_organization,
-                            "send_emails": send_emails, "create_lms_accounts": create_lms_accounts,
-                            "send_welcome_email": send_welcome_email}},
+                "options": options},
     )
     db.add(batch)
     await db.flush()

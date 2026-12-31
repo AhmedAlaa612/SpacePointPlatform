@@ -56,6 +56,12 @@ invite on a cohort call — targeting alone used to imply it, and a 2026-09-13 f
 used to be one invite email **per session** in the cohort down to one per recipient for the whole
 call (it used to fire `len(succeeded)` emails at each targeted instructor).
 
+**2026-12 — optional team-member CC on cohort & competition invitations:**
+- `GET /sessions/cohorts/{cohort_id}/cc-recipients` (`routers/sessions/cohorts.py`, backed by `services/email_cc.py`) returns active team members eligible for CC — classified identically for SpacePoint and partner organizations as any active user with at least one role other than `student`, `applicant`, or `bd_applicant`. Partner organization callers are scoped strictly to members of their own organization; SpacePoint staff see all active team members.
+- `send_email()` / `try_send_email()` (`services/email.py`) now accepts optional `cc: list[str] | None = None` (deduplicated, excluding `to`, stripping `.local` addresses on external SMTP).
+- Desk registration (`POST /sessions/cohorts/{cohort_id}/registrations`) and cohort spreadsheet imports (`POST /sessions/imports/dry-run` -> `send_import_batch_emails` / `sync_import_batch_lms_accounts`) accept `cc_user_ids` (validated server-side, max 10) and `cc_mode` (`"each" | "summary"`). Per-email CC applies to ticket emails; password-setup onboarding emails (`send_set_password_email`) are never CC'd — when `cc_mode="summary"` or only LMS onboarding mail is enabled, CC recipients receive one HTML summary email via `send_invitation_cc_summary_email`.
+- Frontend uses the shared searchable `CcRecipientsPicker` (`frontend/src/components/ui/CcRecipientsPicker.tsx`) in `DeskRegisterModal.tsx` and `ImportList.tsx`.
+
 **2026-09 — several small but real additions to the registration desk:**
 - **`registered_via` gained a fourth value: `invite_code`** (2026-09-15,
   `services/lms/invite_grants.py::_register_into_cohort`). An invite code can now grant a whole

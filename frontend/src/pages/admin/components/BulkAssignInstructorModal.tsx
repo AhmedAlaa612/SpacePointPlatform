@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useQuery, useMutation } from "@tanstack/react-query"
 import { Modal, Field, ModalActions } from "@/pages/admin/components/common"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { useToast } from "@/components/ui/toast"
 import { getErrorMessage } from "@/lib/utils"
 import { listEligibleInstructorsApi } from "@/api/sessions/staffing"
@@ -45,21 +46,31 @@ export function BulkAssignInstructorModal({ cohort, sessionIds, onClose, onDone 
     <Modal title={`Assign instructor to ${sessionIds.length} session(s)`} onClose={onClose} maxWidth="max-w-md">
       <div className="flex flex-col gap-3">
         <Field label="Instructor">
-          <select
-            value={userId} onChange={(e) => setUserId(e.target.value)}
-            className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm cursor-pointer"
-          >
-            <option value="">— Select an instructor —</option>
-            {eligible.map((u) => <option key={u.user_id} value={u.user_id}>{u.full_name || u.email}</option>)}
-          </select>
+          <SearchableSelect
+            value={userId}
+            onChange={setUserId}
+            placeholder="Select an instructor..."
+            searchPlaceholder="Search instructor..."
+            className="w-full"
+            options={[
+              { value: "", label: "Select an instructor..." },
+              ...eligible.map((u) => ({
+                value: u.user_id,
+                label: u.full_name || u.email,
+                sublabel: u.full_name ? u.email : undefined,
+              })),
+            ]}
+          />
         </Field>
         <Field label="Role">
-          <select
-            value={roleId} onChange={(e) => setRoleId(e.target.value)}
-            className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm cursor-pointer"
-          >
-            {deliveryRoles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-          </select>
+          <SearchableSelect
+            value={roleId}
+            onChange={setRoleId}
+            placeholder="Select role..."
+            searchPlaceholder="Search role..."
+            className="w-full"
+            options={deliveryRoles.map((r) => ({ value: r.id, label: r.name }))}
+          />
         </Field>
         {error && <p className="text-xs text-red-500">{error}</p>}
         {result && result.failed.length > 0 && (

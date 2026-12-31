@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import {
   AlertTriangle,
   BookOpen,
@@ -274,18 +275,17 @@ export function ImportChecklistModal({
                 </span>
               )}
             </label>
-            <select
+            <SearchableSelect
               value={selectedProgramId}
-              onChange={(e) => handleProgramChange(e.target.value)}
+              onChange={handleProgramChange}
               disabled={loadingPrograms}
-              className="w-full h-10 px-3 border border-border bg-card text-foreground rounded-xl text-sm font-medium focus:outline-none focus:border-primary transition-colors cursor-pointer"
-            >
-              {programs.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} {p.is_competition ? "(Competition)" : ""}
-                </option>
-              ))}
-            </select>
+              searchPlaceholder="Search program..."
+              className="w-full font-medium"
+              options={programs.map((p) => ({
+                value: p.id,
+                label: p.is_competition ? `${p.name} (Competition)` : p.name,
+              }))}
+            />
           </div>
 
           {/* ── 2. Select Source (Default Template or Cohort) ─────────────── */}

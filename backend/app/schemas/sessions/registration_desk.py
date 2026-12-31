@@ -60,6 +60,18 @@ class DeskRegistrationRequest(BaseModel):
     # them in the program's curriculum. Ops can uncheck it per registration.
     create_lms_account: bool = True
 
+    # Optional team-member CC on invitation emails (validated server-side).
+    cc_user_ids: list[UUID] = []
+    cc_mode: Literal["each", "summary"] = "each"
+
+
+class CcRecipientOut(BaseModel):
+    id: UUID
+    full_name: str
+    email: str
+    roles: list[str] = []
+    org_roles: list[str] = []
+
 
 class RegistrationAttendanceOut(BaseModel):
     session_id: UUID

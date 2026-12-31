@@ -12,6 +12,7 @@ import CohortReadinessQuiz from "@/pages/instructors/CohortReadinessQuiz"
 import { SessionPreQuizModal } from "@/pages/instructors/components/SessionPreQuizModal"
 import { CreateOrgReadinessModal } from "@/pages/admin/components/OrgCohortHelpers"
 import { useToast } from "@/components/ui/toast"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { getErrorMessage } from "@/lib/utils"
 
 export function PreSessionQuizAssignmentBar({
@@ -97,22 +98,24 @@ export function PreSessionQuizAssignmentBar({
       </div>
 
       <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-        <select
+        <SearchableSelect
           disabled={readOnly || isLoading || saveMut.isPending}
           value={assignment?.preset_id ?? ""}
-          onChange={(e) => {
-            const val = e.target.value
+          onChange={(val) => {
             saveMut.mutate({ preset_id: val ? val : null, clear_override: false })
           }}
-          className="h-8 px-2.5 rounded-lg border border-border bg-background text-xs font-medium text-foreground focus:outline-none focus:border-primary w-full sm:w-auto max-w-full sm:max-w-[260px] disabled:opacity-60"
-        >
-          <option value="">None (No pre-session quiz)</option>
-          {presets.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} ({p.questions.length} Qs)
-            </option>
-          ))}
-        </select>
+          searchPlaceholder="Search quiz preset..."
+          size="sm"
+          className="bg-background text-xs font-medium w-full sm:w-auto sm:min-w-[220px]"
+          options={[
+            { value: "", label: "None (No pre-session quiz)" },
+            ...presets.map((p) => ({
+              value: p.id,
+              label: p.name,
+              sublabel: `${p.questions.length} Qs`,
+            })),
+          ]}
+        />
 
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
           {selectedPreset && (

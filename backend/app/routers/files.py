@@ -15,6 +15,7 @@ URLs never point here.
 import base64
 import mimetypes
 import os
+from pathlib import Path
 from urllib.parse import quote
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -25,6 +26,11 @@ from app.services import storage_local
 
 router = APIRouter(prefix="/files", tags=["files"])
 
+_STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+_PUBLIC_BRANDING_ASSETS: dict[str, tuple[Path, str]] = {
+    "spacepoint-logo.png": (_STATIC_DIR / "spacepoint_logo.png", "image/png"),
+}
+
 
 PUBLIC_BUCKETS: set[str] = {"website-assets", "lms-quiz-images", "datasheets", "item-datasheets"}
 
@@ -34,6 +40,25 @@ PUBLIC_BUCKETS: set[str] = {"website-assets", "lms-quiz-images", "datasheets", "
 # in a per-request AES-256-GCM envelope so download managers (IDM, etc.) only
 # ever capture unreadable ciphertext.
 ENCRYPTED_PDF_BUCKETS: set[str] = {"lms-attachments", "library-resources", "datasheets", "item-datasheets"}
+
+
+@router.get("/branding/{asset_name}")
+async def serve_branding_asset(asset_name: str):
+    """Serve static SpacePoint branding assets (e.g. email letterhead logo)."""
+    entry = _PUBLIC_BRANDING_ASSETS.get(asset_name)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Branding asset not found")
+    asset_path, media_type = entry
+    if not asset_path.is_file():
+        raise HTTPException(status_code=404, detail="Branding asset not found")
+    return Response(
+        content=asset_path.read_bytes(),
+        media_type=media_type,
+        headers={
+            "Cache-Control": "public, max-age=86400",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
 
 
 @router.options("/{bucket}/{path:path}")

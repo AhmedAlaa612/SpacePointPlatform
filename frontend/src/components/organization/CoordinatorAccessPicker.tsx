@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { UserCog, Users, X } from "lucide-react"
 import { getOrgCoordinatorsApi } from "@/api/organizationPrograms"
 import { Button } from "@/components/ui/button"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { useToast } from "@/components/ui/toast"
 import { useAuth } from "@/context/AuthContext"
 import { getErrorMessage } from "@/lib/utils"
@@ -89,15 +90,17 @@ export function CoordinatorAccessPicker({
             Control which organization coordinators can see and manage this cohort.
           </span>
         </div>
-        <select
+        <SearchableSelect
           value={mode}
           disabled={disabled}
-          onChange={(e) => onModeChange(e.target.value as "general" | "assigned")}
-          className="h-8 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground cursor-pointer disabled:opacity-60"
-        >
-          <option value="general">All Coordinators (General)</option>
-          <option value="assigned">Assigned Coordinators Only</option>
-        </select>
+          onChange={(val) => onModeChange(val as "general" | "assigned")}
+          size="sm"
+          className="bg-background text-xs font-medium"
+          options={[
+            { value: "general", label: "All Coordinators (General)" },
+            { value: "assigned", label: "Assigned Coordinators Only" },
+          ]}
+        />
       </div>
 
       {mode === "assigned" && (

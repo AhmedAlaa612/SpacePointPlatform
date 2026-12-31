@@ -13,6 +13,7 @@ import {
   type DroneMatchStandingsOut,
 } from "@/api/droneMatches";
 import { HANDLING, HANDLING_ORDER, SENS_MAX, SENS_MIN, handlingLabel } from "@/features/drone-bench/engine/handling.js";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 
 const WS_BASE_DELAY_MS = 1000;
 const WS_MAX_DELAY_MS = 30000;
@@ -247,47 +248,52 @@ export function CohortDroneMatchPanel({
               aria-label="Match title"
               className="h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs text-foreground focus:outline-none focus:border-primary"
             />
-            <select
+            <SearchableSelect
               value={mode}
-              onChange={(e) => setMode(e.target.value as DroneMatchMode)}
-              aria-label="Match mode"
-              className="h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs text-foreground"
-            >
-              <option value="individual_pickup">Pickup</option>
-              <option value="team_vs_team">Team vs Team</option>
-            </select>
-            <select
-              value={maxPerSide}
-              onChange={(e) => setMaxPerSide(Number(e.target.value))}
-              aria-label="Players per side"
-              className="h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs text-foreground tabular-nums"
-            >
-              <option value={1}>1v1</option>
-              <option value={2}>2v2</option>
-              <option value={3}>3v3</option>
-            </select>
-            <select
-              value={durationS}
-              onChange={(e) => setDurationS(Number(e.target.value))}
-              aria-label="Match duration"
-              className="h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs font-mono tabular-nums text-foreground"
-            >
-              <option value={60}>1 min</option>
-              <option value={120}>2 min</option>
-              <option value={180}>3 min</option>
-            </select>
-            <select
+              onChange={(val) => setMode(val as DroneMatchMode)}
+              ariaLabel="Match mode"
+              size="xs"
+              className="bg-background"
+              options={[
+                { value: "individual_pickup", label: "Pickup" },
+                { value: "team_vs_team", label: "Team vs Team" },
+              ]}
+            />
+            <SearchableSelect
+              value={String(maxPerSide)}
+              onChange={(val) => setMaxPerSide(Number(val))}
+              ariaLabel="Players per side"
+              size="xs"
+              className="bg-background tabular-nums"
+              options={[
+                { value: "1", label: "1v1" },
+                { value: "2", label: "2v2" },
+                { value: "3", label: "3v3" },
+              ]}
+            />
+            <SearchableSelect
+              value={String(durationS)}
+              onChange={(val) => setDurationS(Number(val))}
+              ariaLabel="Match duration"
+              size="xs"
+              className="bg-background font-mono tabular-nums"
+              options={[
+                { value: "60", label: "1 min" },
+                { value: "120", label: "2 min" },
+                { value: "180", label: "3 min" },
+              ]}
+            />
+            <SearchableSelect
               value={matchHandling}
-              onChange={(e) => setMatchHandling(e.target.value as DroneMatchHandling)}
-              aria-label="Match handling level"
-              className="h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs text-foreground"
-            >
-              {HANDLING_ORDER.map((k) => (
-                <option key={k} value={k}>
-                  {HANDLING[k]?.name || k}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setMatchHandling(val as DroneMatchHandling)}
+              ariaLabel="Match handling level"
+              size="xs"
+              className="bg-background"
+              options={HANDLING_ORDER.map((k) => ({
+                value: k,
+                label: HANDLING[k]?.name || k,
+              }))}
+            />
             {matchHandling !== "easy" && (
               <label className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[10px] border border-border bg-background text-xs text-foreground tabular-nums">
                 <span className="text-muted-foreground">Sens</span>

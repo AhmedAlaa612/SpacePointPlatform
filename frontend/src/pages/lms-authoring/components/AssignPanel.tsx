@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Search, UserPlus, Users, X } from "lucide-react"
 import { ROLE_LABEL, type Role } from "@/types/shared"
 import { searchStaffApi, type StaffOption } from "@/api/lms_admin"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 
 const ALL_ROLES = Object.keys(ROLE_LABEL) as Role[]
 const STAFF_ROLES = ALL_ROLES.filter((r) => r !== "student")
@@ -149,16 +150,18 @@ export function AssignPanel({
 
       {/* bulk-assign by role */}
       <div className="flex items-center gap-2 pt-1 border-t border-border">
-        <select
+        <SearchableSelect
           value={bulkRole}
-          onChange={(e) => setBulkRole(e.target.value as Role | "")}
-          className="flex-1 h-9 px-3 border border-border bg-background text-foreground rounded-[10px] text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-        >
-          <option value="">Assign to everyone with role...</option>
-          {assignableRoles.map((r) => (
-            <option key={r} value={r}>{ROLE_LABEL[r]}</option>
-          ))}
-        </select>
+          onChange={(val) => setBulkRole(val as Role | "")}
+          placeholder="Assign to everyone with role..."
+          searchPlaceholder="Search role..."
+          size="sm"
+          className="flex-1 bg-background"
+          options={[
+            { value: "", label: "Assign to everyone with role..." },
+            ...assignableRoles.map((r) => ({ value: r, label: ROLE_LABEL[r] })),
+          ]}
+        />
         <button
           type="button"
           onClick={() => bulkRole && onBulkGrant(bulkRole)}

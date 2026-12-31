@@ -48,6 +48,11 @@ from app.services.documents.certificate import (
     generate_completion_certificate_pdf, merge_certificate_pdfs,
 )
 from app.services.email import try_send_email
+from app.services.email_cc import (
+    CcMode,
+    CcRecipientSummaryRow,
+    send_invitation_cc_summary_email,
+)
 from app.services.lms.program import effective_cohort_program_items
 from app.services.sessions.registration import ACTIVE_REGISTRATION_STATUSES, format_cohort_dates
 from app.services.sessions.staffing import resolve_session_location_display
@@ -784,6 +789,9 @@ async def send_cohort_certificates(
     custom_email_body: str | None = None,
     save_email_to_template: bool = False,
     force_certificate_type: str | None = None,
+    cc_emails: list[str] | None = None,
+    cc_mode: CcMode = "each",
+    actor_name: str | None = None,
 ) -> dict:
     """Issues and emails (or publishes to profile) individual and/or team certificates."""
     if force_certificate_type not in (None, "completion", "participation"):
@@ -907,6 +915,9 @@ async def send_cohort_certificates(
     skipped_count = 0
     recipient_names = []
     errors = []
+    per_email_cc = list(cc_emails) if (cc_emails and cc_mode == "each") else None
+    emailed_rows: list[CcRecipientSummaryRow] = []
+    emailed_kinds: set[str] = set()
 
     def _build_pdf(rec_name: str, layout: dict, rec_info: dict, cert_type_str: str) -> bytes:
         type_title = "Participation" if cert_type_str == "participation" else "Completion"
@@ -1049,6 +1060,7 @@ async def send_cohort_certificates(
                 await db.flush()
 
                 if contact.email and generated_pdfs and (delivery_mode != "publish" or notify_by_email):
+                    sent_any_email = False
                     if combine_email and len(generated_pdfs) == 2:
                         email_tpl = ind_email_tpl
                         subj_tpl = custom_email_subject or (email_tpl.subject if email_tpl else None)
@@ -1070,7 +1082,16 @@ async def send_cohort_certificates(
                             [(fname, b, "pdf") for _, b, fname in generated_pdfs]
                             if delivery_mode != "publish" else None
                         )
-                        await try_send_email(contact.email, email_subj, email_body, html=True, attachments=attachments)
+                        if await try_send_email(
+                            contact.email,
+                            email_subj,
+                            email_body,
+                            html=True,
+                            attachments=attachments,
+                            cc=per_email_cc,
+                        ):
+                            sent_any_email = True
+                            emailed_kinds.update(kind_key for kind_key, _, _ in generated_pdfs)
                     else:
                         for kind_key, pdf_bytes, fname in generated_pdfs:
                             email_tpl = team_email_tpl if kind_key == "team" else ind_email_tpl
@@ -1091,7 +1112,25 @@ async def send_cohort_certificates(
                                 profile_link=profile_link,
                             )
                             attachments = [(fname, pdf_bytes, "pdf")] if delivery_mode != "publish" else None
-                            await try_send_email(contact.email, email_subj, email_body, html=True, attachments=attachments)
+                            if await try_send_email(
+                                contact.email,
+                                email_subj,
+                                email_body,
+                                html=True,
+                                attachments=attachments,
+                                cc=per_email_cc,
+                            ):
+                                sent_any_email = True
+                                emailed_kinds.add(kind_key)
+
+                    if sent_any_email:
+                        emailed_rows.append(
+                            CcRecipientSummaryRow(
+                                name=contact.full_name,
+                                email=contact.email,
+                                team_name=rec_info.get("team_name"),
+                            )
+                        )
 
                 sent_count += 1
                 recipient_names.append(contact.full_name)
@@ -1101,6 +1140,30 @@ async def send_cohort_certificates(
             errors.append(f"{contact.full_name}: {exc}")
 
     await db.commit()
+
+    if cc_emails and cc_mode == "summary" and emailed_rows:
+        sent_items: list[str] = []
+        if "individual" in emailed_kinds:
+            sent_items.append(
+                "Student certificate notification" if delivery_mode == "publish" else "Student certificate email"
+            )
+        if "team" in emailed_kinds:
+            sent_items.append(
+                "Team certificate notification" if delivery_mode == "publish" else "Team certificate email"
+            )
+        try:
+            await send_invitation_cc_summary_email(
+                cc_emails=cc_emails,
+                cohort_name=cohort_title or program.name,
+                action_label="Certificates sent",
+                recipients=emailed_rows,
+                sent_items=sent_items or ["Certificate email"],
+                actor_name=actor_name,
+                program_name=program.name,
+            )
+        except Exception as exc:
+            logger.warning("Failed to send certificate CC summary email for cohort %s: %s", cohort.id, exc)
+
     return {
         "sent_count": sent_count,
         "skipped_count": skipped_count,

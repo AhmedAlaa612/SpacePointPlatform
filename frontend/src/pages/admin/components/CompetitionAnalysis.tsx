@@ -18,6 +18,7 @@ import {
   type CompetitionAnalyticsTeamMember,
 } from "@/api/competitions"
 import { getAssignmentItemsApi, type LmsAssignmentItemDetail } from "@/api/lms_admin"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { AnalysisFunnelWidget } from "@/components/ui/AnalysisFunnelWidget"
 import { Spinner, EmptyState } from "@/components/ui/primitives"
 import { PaginationBar } from "@/components/ui/PaginationBar"
@@ -1650,15 +1651,18 @@ function TeamTable({
             className="w-full h-9 pl-8 pr-3 border border-border bg-background text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors"
           />
         </div>
-        <select
-          value={sort} onChange={(e) => setSort(e.target.value as SortKey)}
-          className="h-9 px-2.5 border border-border bg-background rounded-xl text-xs font-medium text-foreground w-auto max-w-fit cursor-pointer focus:outline-none"
-        >
-          <option value="pct">Sort: completion</option>
-          <option value="name">Sort: name</option>
-          <option value="members">Sort: members</option>
-          <option value="activity">Sort: last activity</option>
-        </select>
+        <SearchableSelect
+          value={sort}
+          onChange={(val) => setSort(val as SortKey)}
+          size="sm"
+          className="bg-background text-xs font-medium"
+          options={[
+            { value: "pct", label: "Sort: completion" },
+            { value: "name", label: "Sort: name" },
+            { value: "members", label: "Sort: members" },
+            { value: "activity", label: "Sort: last activity" },
+          ]}
+        />
       </div>
 
       {rows.length === 0 ? (

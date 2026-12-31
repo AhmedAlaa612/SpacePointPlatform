@@ -12,6 +12,7 @@ import {
   updateNebulaAttachmentApi,
 } from "@/api/nebula";
 import { Card, CardContent } from "@/components/ui/card";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { useToast } from "@/components/ui/toast";
 import type { InstructorAccess } from "@/types/nebula";
 import type { Session } from "@/types/sessions";
@@ -226,57 +227,64 @@ export function CohortPresentationsPanel({
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <label className="block space-y-1 text-xs">
-                <span className="text-muted-foreground">Presentation</span>
-                <select
+              <div className="space-y-1 text-xs">
+                <span className="text-muted-foreground block">Presentation</span>
+                <SearchableSelect
                   value={selectedDeckId}
-                  onChange={(e) => setSelectedDeckId(e.target.value)}
-                  className="w-full h-9 px-3 rounded-[10px] border border-border bg-background"
-                >
-                  <option value="">Select presentation</option>
-                  {(decksQuery.data?.items ?? []).map((d) => (
-                    <option key={d.id} value={d.id}>{d.title}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block space-y-1 text-xs">
-                <span className="text-muted-foreground">Applies to</span>
-                <select
+                  onChange={setSelectedDeckId}
+                  placeholder="Select presentation"
+                  searchPlaceholder="Search presentation..."
+                  size="sm"
+                  className="w-full bg-background"
+                  options={[
+                    { value: "", label: "Select presentation" },
+                    ...(decksQuery.data?.items ?? []).map((d) => ({ value: d.id, label: d.title })),
+                  ]}
+                />
+              </div>
+              <div className="space-y-1 text-xs">
+                <span className="text-muted-foreground block">Applies to</span>
+                <SearchableSelect
                   value={scopeType}
-                  onChange={(e) => setScopeType(e.target.value as "cohort" | "session")}
-                  className="w-full h-9 px-3 rounded-[10px] border border-border bg-background"
-                >
-                  <option value="cohort">Whole cohort (All sessions)</option>
-                  <option value="session">Specific session</option>
-                </select>
-              </label>
+                  onChange={(val) => setScopeType(val as "cohort" | "session")}
+                  size="sm"
+                  className="w-full bg-background"
+                  options={[
+                    { value: "cohort", label: "Whole cohort (All sessions)" },
+                    { value: "session", label: "Specific session" },
+                  ]}
+                />
+              </div>
               {scopeType === "session" && (
-                <label className="block space-y-1 text-xs">
-                  <span className="text-muted-foreground">Session</span>
-                  <select
+                <div className="space-y-1 text-xs">
+                  <span className="text-muted-foreground block">Session</span>
+                  <SearchableSelect
                     value={targetSessionId}
-                    onChange={(e) => setTargetSessionId(e.target.value)}
-                    className="w-full h-9 px-3 rounded-[10px] border border-border bg-background"
-                  >
-                    {sessions.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.title || "Session"} ({s.meeting_date})
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={setTargetSessionId}
+                    searchPlaceholder="Search session..."
+                    size="sm"
+                    className="w-full bg-background"
+                    options={sessions.map((s) => ({
+                      value: s.id,
+                      label: s.title || "Session",
+                      sublabel: s.meeting_date,
+                    }))}
+                  />
+                </div>
               )}
-              <label className="block space-y-1 text-xs">
-                <span className="text-muted-foreground">Instructor access</span>
-                <select
+              <div className="space-y-1 text-xs">
+                <span className="text-muted-foreground block">Instructor access</span>
+                <SearchableSelect
                   value={instructorAccess}
-                  onChange={(e) => setInstructorAccess(e.target.value as InstructorAccess)}
-                  className="w-full h-9 px-3 rounded-[10px] border border-border bg-background"
-                >
-                  <option value="fixed">Fixed (present only, can duplicate)</option>
-                  <option value="editable">Editable (direct edits allowed)</option>
-                </select>
-              </label>
+                  onChange={(val) => setInstructorAccess(val as InstructorAccess)}
+                  size="sm"
+                  className="w-full bg-background"
+                  options={[
+                    { value: "fixed", label: "Fixed (present only, can duplicate)" },
+                    { value: "editable", label: "Editable (direct edits allowed)" },
+                  ]}
+                />
+              </div>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"

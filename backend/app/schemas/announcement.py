@@ -41,13 +41,15 @@ class AudienceFilterIn(BaseModel):
     exclude_roles: list[str] = Field(default_factory=list)
     user_ids: list[str] = Field(default_factory=list)
     exclude_user_ids: list[str] = Field(default_factory=list)
+    cc_user_ids: list[str] = Field(default_factory=list)
+    cc_mode: Literal["each", "summary"] = "each"
 
 
 class AnnouncementDesignBase(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
     subject: str = Field(..., min_length=1, max_length=500)
-    theme: Literal["dark", "light"] = "dark"
-    eyebrow: str = Field(default="SPACEPOINT ANNOUNCEMENT", max_length=160)
+    theme: Literal["dark", "light"] = "light"
+    eyebrow: str = Field(default="", max_length=160)
     headline: str = Field(..., min_length=1, max_length=500)
     intro_text: str = Field(default="", max_length=5000)
     banner_url: str | None = Field(default=None, max_length=2048)
@@ -140,8 +142,8 @@ class AnnouncementOut(BaseModel):
 
 class RenderPreviewIn(BaseModel):
     subject: str = Field(default="Announcement", max_length=500)
-    theme: Literal["dark", "light"] = "dark"
-    eyebrow: str = Field(default="SPACEPOINT ANNOUNCEMENT", max_length=160)
+    theme: Literal["dark", "light"] = "light"
+    eyebrow: str = Field(default="", max_length=160)
     headline: str = Field(default="", max_length=500)
     intro_text: str = Field(default="", max_length=5000)
     banner_url: str | None = Field(default=None, max_length=2048)
@@ -241,3 +243,5 @@ class TargetingUserOption(BaseModel):
 class TargetingOptionsOut(BaseModel):
     cohorts: list[TargetingCohortOption] = Field(default_factory=list)
     users: list[TargetingUserOption] = Field(default_factory=list)
+    role_counts: dict[str, int] = Field(default_factory=dict)
+    total_matching_users: int = 0

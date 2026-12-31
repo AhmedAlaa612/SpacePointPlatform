@@ -15,6 +15,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from app.db.session import AsyncSessionLocal
 from app.models.sessions.cohort import Cohort
 from app.models.sessions.import_batch import ImportBatch
+from app.models.sessions.program import Program
 from app.models.sessions.registration import Registration
 from app.models.spine.contact import Contact
 from app.services.competitions.registration_import import (
@@ -22,6 +23,7 @@ from app.services.competitions.registration_import import (
     results_as_dicts,
     summarize,
 )
+from app.services.email_cc import CcRecipientSummaryRow, send_invitation_cc_summary_email
 from app.services.lms.ops_integration import (
     resolve_user_for_contact,
     send_registration_onboarding_email,
@@ -49,6 +51,11 @@ async def send_import_batch_emails(ctx, batch_id: str) -> dict:
         if not contact_ids:
             return {"sent": 0, "failed": 0}
 
+        options = batch.counts.get("options", {})
+        cc_emails = list(options.get("cc_emails") or [])
+        cc_mode = options.get("cc_mode") or "each"
+        per_email_cc = cc_emails if (cc_emails and cc_mode == "each") else None
+
         result = await db.execute(
             select(Registration).where(
                 Registration.cohort_id == batch.cohort_id,
@@ -58,12 +65,41 @@ async def send_import_batch_emails(ctx, batch_id: str) -> dict:
         registrations = result.scalars().all()
 
         for i, registration in enumerate(registrations):
-            ok = await issue_ticket(db, registration.id)
+            ok = await issue_ticket(db, registration.id, cc_emails=per_email_cc)
             await db.commit()
             sent += int(ok)
             failed += int(not ok)
             if i < len(registrations) - 1:
                 await asyncio.sleep(_THROTTLE_SECONDS)
+
+        if cc_emails and cc_mode == "summary" and registrations:
+            cohort = await db.get(Cohort, batch.cohort_id)
+            program = await db.get(Program, cohort.program_id) if cohort else None
+            reg_contact_ids = [r.contact_id for r in registrations if r.contact_id is not None]
+            contacts = (
+                await db.execute(select(Contact).where(Contact.id.in_(reg_contact_ids)))
+            ).scalars().all() if reg_contact_ids else []
+            contact_by_id = {c.id: c for c in contacts}
+            summary_rows = [
+                CcRecipientSummaryRow(
+                    name=contact_by_id[r.contact_id].full_name,
+                    email=contact_by_id[r.contact_id].email,
+                )
+                for r in registrations
+                if r.contact_id in contact_by_id
+            ]
+            sent_items = ["Ticket email"]
+            if options.get("create_lms_accounts", True) and options.get("send_welcome_email", True):
+                sent_items.append("LMS onboarding email")
+            await send_invitation_cc_summary_email(
+                cc_emails=cc_emails,
+                cohort_name=cohort.name if cohort else "Cohort",
+                program_name=program.name if program else None,
+                action_label="Cohort Roster Import",
+                recipients=summary_rows,
+                sent_items=sent_items,
+                actor_name=options.get("actor_name"),
+            )
 
     return {"sent": sent, "failed": failed}
 
@@ -95,6 +131,9 @@ async def run_competition_registration_import_job(ctx, batch_id: str) -> dict:
             options = (batch.counts or {}).get("options", {})
             send_welcome_email = bool(options.get("send_welcome_email", True))
             send_ticket_email = bool(options.get("send_ticket_email", True))
+            cc_emails = list(options.get("cc_emails") or [])
+            cc_mode = options.get("cc_mode") or "each"
+            per_email_cc = cc_emails if (cc_emails and cc_mode == "each" and send_ticket_email) else None
 
             batch.status = "running"
             batch.counts = {
@@ -162,11 +201,40 @@ async def run_competition_registration_import_job(ctx, batch_id: str) -> dict:
                             )
                             welcome_sent += int(bool(ok_welcome))
                     if send_ticket_email:
-                        ok_ticket = await issue_ticket(db, reg_id)
+                        ok_ticket = await issue_ticket(db, reg_id, cc_emails=per_email_cc)
                         tickets_sent += int(bool(ok_ticket))
                     await db.commit()
                     if i < len(created_reg_ids) - 1:
                         await asyncio.sleep(_THROTTLE_SECONDS)
+
+                needs_summary = bool(cc_emails) and (
+                    cc_mode == "summary" or (not send_ticket_email and send_welcome_email)
+                )
+                if needs_summary:
+                    program = await db.get(Program, cohort.program_id) if cohort.program_id else None
+                    summary_rows = [
+                        CcRecipientSummaryRow(
+                            name=str(entry["raw"].get("member_name") or entry["raw"].get("email") or "Participant"),
+                            email=r.email,
+                            team_name=r.team_name or r.team_id,
+                        )
+                        for r, entry in zip(results, rows_in)
+                        if r.disposition == "created" and r.registration_id is not None
+                    ]
+                    sent_items = []
+                    if send_ticket_email:
+                        sent_items.append("Ticket email")
+                    if send_welcome_email:
+                        sent_items.append("LMS onboarding email")
+                    await send_invitation_cc_summary_email(
+                        cc_emails=cc_emails,
+                        cohort_name=cohort.name,
+                        program_name=program.name if program else None,
+                        action_label="Roster Import Invitations",
+                        recipients=summary_rows,
+                        sent_items=sent_items,
+                        actor_name=options.get("actor_name"),
+                    )
 
             batch.status = "committed"
             batch.counts = {

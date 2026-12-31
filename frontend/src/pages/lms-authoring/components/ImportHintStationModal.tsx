@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { getProgramsApi } from "@/api/sessions/programs";
 import { getCohortsApi } from "@/api/sessions/cohorts";
 import {
@@ -194,22 +195,22 @@ export function ImportHintStationModal({
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block mb-1.5">
                 1. Filter by Program
               </label>
-              <select
+              <SearchableSelect
                 value={selectedProgramId}
-                onChange={(e) => {
-                  setSelectedProgramId(e.target.value);
+                onChange={(val) => {
+                  setSelectedProgramId(val);
                   setSource(null);
                   setSelectedChallengeIds(new Set());
                 }}
-                className="w-full h-9 px-3 border border-border bg-card text-foreground rounded-xl text-xs font-medium focus:outline-none focus:border-primary"
-              >
-                <option value="">Select a program…</option>
-                {programs.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+                placeholder="Select a program..."
+                searchPlaceholder="Search program..."
+                size="sm"
+                className="w-full text-xs font-medium"
+                options={[
+                  { value: "", label: "Select a program..." },
+                  ...programs.map((p) => ({ value: p.id, label: p.name })),
+                ]}
+              />
             </div>
 
             <div>

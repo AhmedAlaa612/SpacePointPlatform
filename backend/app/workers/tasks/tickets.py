@@ -13,9 +13,16 @@ from app.services.sessions.registration import issue_ticket
 logger = logging.getLogger("workers.tickets")
 
 
-async def send_ticket_email(ctx, registration_id: str, force: bool = False) -> bool:
+async def send_ticket_email(
+    ctx,
+    registration_id: str,
+    force: bool = False,
+    cc_emails: list[str] | None = None,
+) -> bool:
     async with AsyncSessionLocal() as db:
-        sent = await issue_ticket(db, uuid.UUID(registration_id), force=force)
+        sent = await issue_ticket(
+            db, uuid.UUID(registration_id), force=force, cc_emails=cc_emails,
+        )
         await db.commit()
         if not sent:
             logger.warning("Ticket email did not send for registration %s", registration_id)

@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Modal, Field, ModalActions } from "@/pages/admin/components/common"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { useToast } from "@/components/ui/toast"
 import { getErrorMessage } from "@/lib/utils"
 import {
@@ -75,16 +76,19 @@ export function BulkOpenCallModal({ cohort, sessionIds, onClose, onDone }: {
           </div>
         )}
         <Field label="Email invite">
-          <select
+          <SearchableSelect
             value={emailMode}
-            onChange={(e) => setEmailMode(e.target.value as CohortCallEmailMode)}
-            className="w-full h-9 px-3 border border-border bg-background text-foreground rounded-lg text-sm"
-          >
-            <option value="none">Don't send emails (default — in-app notification only)</option>
-            <option value="same_city">Email instructors from the same city as the event</option>
-            <option value="open_to_work_city">Email instructors open to work in that city</option>
-            <option value="all">Email everyone in this call's audience</option>
-          </select>
+            onChange={(val) => setEmailMode(val as CohortCallEmailMode)}
+            searchPlaceholder="Search email option..."
+            size="sm"
+            className="w-full bg-background"
+            options={[
+              { value: "none", label: "Don't send emails (default — in-app notification only)" },
+              { value: "same_city", label: "Email instructors from the same city as the event" },
+              { value: "open_to_work_city", label: "Email instructors open to work in that city" },
+              { value: "all", label: "Email everyone in this call's audience" },
+            ]}
+          />
           <p className="text-[11px] text-muted-foreground mt-1">
             Applies whether the call is public or restricted above — the in-app notification always goes
             out either way; this only controls who additionally gets an email.

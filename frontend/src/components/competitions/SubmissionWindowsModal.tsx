@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useToast } from "@/components/ui/toast"
 import { useAuth } from "@/context/AuthContext"
 import { Spinner } from "@/components/ui/primitives"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { cn } from "@/lib/utils"
 
 interface SubmissionWindowsModalProps {
@@ -279,15 +280,17 @@ export function SubmissionWindowsModal({
                   <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
                     Color Accent
                   </label>
-                  <select
+                  <SearchableSelect
                     value={color}
-                    onChange={(e) => setColor(e.target.value)}
-                    className="w-full h-9 px-2 rounded-lg border border-border bg-card text-foreground text-xs focus:outline-none focus:border-primary cursor-pointer"
-                  >
-                    <option value="green">Green</option>
-                    <option value="rose">Rose</option>
-                    <option value="white">White</option>
-                  </select>
+                    onChange={setColor}
+                    size="sm"
+                    className="w-full text-xs"
+                    options={[
+                      { value: "green", label: "Green" },
+                      { value: "rose", label: "Rose" },
+                      { value: "white", label: "White" },
+                    ]}
+                  />
                 </div>
               </div>
 

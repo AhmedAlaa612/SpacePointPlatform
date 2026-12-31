@@ -1,4 +1,5 @@
 import { getCountries } from "@/lib/countries";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 
 const LEGACY_CODE_MAP: Record<string, string> = {
   uae: "AE",
@@ -32,21 +33,16 @@ export function resolveCountryCode(raw: string | null | undefined): string {
   return match ? match.code : trimmed.toUpperCase();
 }
 
-/** Shared country `<select>` (2026-08-08) — same options everywhere a
- * country is picked, sourced from `lib/countries.ts` instead of each place
- * hand-typing its own list. This codebase has two pre-existing storage
- * conventions for "country" and this component serves both without
- * changing either: `valueType="name"` (default) returns the display name —
- * matches `User.country`/`ApplicantProfile.country`'s existing free-text
- * storage. `valueType="code"` returns the ISO-3166 alpha-2 code — matches
- * `Location.country`/`City.country`.
+/** Shared country select (2026-08-08, upgraded to SearchableSelect 2026-12) —
+ * same options everywhere a country is picked, sourced from `lib/countries.ts`.
+ * `valueType="name"` (default) returns the display name; `valueType="code"`
+ * returns the ISO-3166 alpha-2 code.
  */
 export function CountrySelect({
   value,
   onChange,
   className,
   placeholder = "Select country...",
-  required,
   disabled,
   ariaLabel,
   valueType = "name",
@@ -68,19 +64,20 @@ export function CountrySelect({
       : countries.find((c) => c.code === code)?.name ?? value;
 
   return (
-    <select
+    <SearchableSelect
       value={resolvedValue}
-      onChange={(e) => onChange(e.target.value)}
-      aria-label={ariaLabel}
-      required={required}
+      onChange={onChange}
+      options={countries.map((c) => ({
+        value: valueType === "code" ? c.code : c.name,
+        label: c.name,
+        keywords: c.code,
+      }))}
+      placeholder={placeholder}
+      searchPlaceholder="Search country..."
+      ariaLabel={ariaLabel}
       disabled={disabled}
       className={className}
-    >
-      <option value="" disabled>{placeholder}</option>
-      {countries.map((c) => (
-        <option key={c.code} value={valueType === "code" ? c.code : c.name}>{c.name}</option>
-      ))}
-    </select>
+    />
   );
 }
 

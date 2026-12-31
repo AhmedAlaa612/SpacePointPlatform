@@ -3,6 +3,7 @@
  * round is automatically excluded from all other cards. */
 import { useEffect, useMemo, useState } from "react"
 import { Plus, Shuffle, Trash2, X } from "lucide-react"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import type { TournamentTeamOption } from "@/api/tournaments"
 
 interface PairingCard {
@@ -246,35 +247,33 @@ export function RoundMatchesBuilderModal({
                   </div>
 
                   <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                    <select
+                    <SearchableSelect
                       value={card.teamA}
-                      onChange={(e) => updateSlot(card.id, "teamA", e.target.value)}
-                      className="h-10 px-2.5 rounded-[10px] border border-border bg-background text-sm font-medium text-foreground"
-                    >
-                      <option value="">Select Team 1</option>
-                      {optionsA.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => updateSlot(card.id, "teamA", val)}
+                      placeholder="Select Team 1"
+                      searchPlaceholder="Search team..."
+                      className="w-full bg-background font-medium"
+                      options={[
+                        { value: "", label: "Select Team 1" },
+                        ...optionsA.map((t) => ({ value: t.id, label: t.name })),
+                      ]}
+                    />
 
                     <span className="px-2 py-1 text-xs font-bold rounded-[10px] bg-primary/15 text-primary">
                       VS
                     </span>
 
-                    <select
+                    <SearchableSelect
                       value={card.teamB}
-                      onChange={(e) => updateSlot(card.id, "teamB", e.target.value)}
-                      className="h-10 px-2.5 rounded-[10px] border border-border bg-background text-sm font-medium text-foreground"
-                    >
-                      <option value="">Select Team 2</option>
-                      {optionsB.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => updateSlot(card.id, "teamB", val)}
+                      placeholder="Select Team 2"
+                      searchPlaceholder="Search team..."
+                      className="w-full bg-background font-medium"
+                      options={[
+                        { value: "", label: "Select Team 2" },
+                        ...optionsB.map((t) => ({ value: t.id, label: t.name })),
+                      ]}
+                    />
                   </div>
                 </div>
               )

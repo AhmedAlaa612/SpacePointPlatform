@@ -7,6 +7,7 @@ import {
   type PrerequisiteItemType, type PrerequisiteEdge,
 } from "@/api/lms_prerequisites"
 import { ItemPicker } from "@/pages/lms-authoring/components/ItemPicker"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 
 /**
  * Inline "what does this course/mission require first" panel — replaces the
@@ -71,14 +72,15 @@ export function _UnusedPrerequisitesSection({ itemType, itemId }: { itemType: Pr
       )}
 
       <div className="flex flex-wrap gap-2 items-center">
-        <select
+        <SearchableSelect
           value={requiresType}
-          onChange={(e) => { setRequiresType(e.target.value as PrerequisiteItemType); setRequiresId("") }}
-          className="h-10 px-3 border border-border bg-background text-foreground rounded-xl text-sm focus:outline-none focus:border-primary transition-colors cursor-pointer"
-        >
-          <option value="course">Course</option>
-          <option value="mission">Mission</option>
-        </select>
+          onChange={(val) => { setRequiresType(val as PrerequisiteItemType); setRequiresId("") }}
+          className="bg-background"
+          options={[
+            { value: "course", label: "Course" },
+            { value: "mission", label: "Mission" },
+          ]}
+        />
         <ItemPicker
           type={requiresType} value={requiresId} onChange={setRequiresId}
           exclude={requiresType === itemType ? itemId : undefined}

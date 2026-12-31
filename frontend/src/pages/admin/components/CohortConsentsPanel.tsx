@@ -8,6 +8,7 @@ import {
 import type { Registration, CohortMediaConsent } from "@/types/sessions"
 import { getCohortMediaConsentsApi, manualMatchMediaConsentApi } from "@/api/sessions/cohorts"
 import { Modal, ModalActions, Spinner, EmptyState } from "@/pages/admin/components/common"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { useToast } from "@/components/ui/toast"
 import { getErrorMessage } from "@/lib/utils"
 
@@ -174,25 +175,31 @@ export function CohortConsentsPanel({ cohortId, registrations }: CohortConsentsP
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <select
+          <SearchableSelect
             value={matchFilter}
-            onChange={(e) => setMatchFilter(e.target.value as any)}
-            className="h-9 px-2.5 bg-background border border-border rounded-xl text-xs cursor-pointer focus:outline-none focus:border-primary"
-          >
-            <option value="all">All match states</option>
-            <option value="matched">Matched only</option>
-            <option value="unmatched">Unmatched only</option>
-          </select>
+            onChange={(val) => setMatchFilter(val as any)}
+            searchPlaceholder="Search match state..."
+            size="sm"
+            className="bg-background text-xs"
+            options={[
+              { value: "all", label: "All match states" },
+              { value: "matched", label: "Matched only" },
+              { value: "unmatched", label: "Unmatched only" },
+            ]}
+          />
 
-          <select
+          <SearchableSelect
             value={choiceFilter}
-            onChange={(e) => setChoiceFilter(e.target.value as any)}
-            className="h-9 px-2.5 bg-background border border-border rounded-xl text-xs cursor-pointer focus:outline-none focus:border-primary"
-          >
-            <option value="all">All consent choices</option>
-            <option value="consented">Granted (YES) only</option>
-            <option value="declined">Declined (NO) only</option>
-          </select>
+            onChange={(val) => setChoiceFilter(val as any)}
+            searchPlaceholder="Search consent choice..."
+            size="sm"
+            className="bg-background text-xs"
+            options={[
+              { value: "all", label: "All consent choices" },
+              { value: "consented", label: "Granted (YES) only" },
+              { value: "declined", label: "Declined (NO) only" },
+            ]}
+          />
 
           <button
             onClick={handleExportConsents}
@@ -303,18 +310,22 @@ export function CohortConsentsPanel({ cohortId, registrations }: CohortConsentsP
 
                   {/* Inline Student Selector and Match Button */}
                   <div className="flex items-center gap-2 w-full lg:w-auto shrink-0">
-                    <select
+                    <SearchableSelect
                       value={inlineMatches[c.id] || (isMatched && c.registration_id ? c.registration_id : "")}
-                      onChange={(e) => setInlineMatches((prev) => ({ ...prev, [c.id]: e.target.value }))}
-                      className="h-8 px-2.5 bg-background border border-border rounded-xl text-xs flex-1 lg:w-64 focus:outline-none focus:border-primary cursor-pointer truncate"
-                    >
-                      <option value="">{isMatched ? "Change matched student..." : "Select student to match..."}</option>
-                      {registrations.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.student_name} ({r.student_email || r.student_phone || "No contact"})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setInlineMatches((prev) => ({ ...prev, [c.id]: val }))}
+                      placeholder={isMatched ? "Change matched student..." : "Select student to match..."}
+                      searchPlaceholder="Search student..."
+                      size="sm"
+                      className="bg-background text-xs flex-1 lg:w-64"
+                      options={[
+                        { value: "", label: isMatched ? "Change matched student..." : "Select student to match..." },
+                        ...registrations.map((r) => ({
+                          value: r.id,
+                          label: r.student_name,
+                          sublabel: r.student_email || r.student_phone || "No contact",
+                        })),
+                      ]}
+                    />
 
                     <button
                       onClick={() => handleInlineMatch(c.id)}
@@ -353,18 +364,22 @@ export function CohortConsentsPanel({ cohortId, registrations }: CohortConsentsP
               <label className="block text-xs font-medium text-foreground mb-1">
                 Select Registered Student in Cohort:
               </label>
-              <select
+              <SearchableSelect
                 value={selectedRegId}
-                onChange={(e) => setSelectedRegId(e.target.value)}
-                className="w-full h-9 px-2.5 bg-background border border-border rounded-xl text-xs focus:outline-none focus:border-primary cursor-pointer"
-              >
-                <option value="">-- Choose student from cohort --</option>
-                {registrations.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.student_name} ({r.student_email ?? r.student_phone ?? "No contact"})
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedRegId}
+                placeholder="Choose student from cohort..."
+                searchPlaceholder="Search student..."
+                size="sm"
+                className="w-full bg-background text-xs"
+                options={[
+                  { value: "", label: "Choose student from cohort..." },
+                  ...registrations.map((r) => ({
+                    value: r.id,
+                    label: r.student_name,
+                    sublabel: r.student_email ?? r.student_phone ?? "No contact",
+                  })),
+                ]}
+              />
             </div>
 
             <ModalActions

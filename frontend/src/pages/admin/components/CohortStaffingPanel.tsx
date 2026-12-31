@@ -12,6 +12,7 @@ import {
 } from "@/api/sessions/staffing"
 import type { Cohort, CohortCallApplicant } from "@/types/sessions"
 import { Button } from "@/components/ui/button"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { ConfirmDialog, IconBadge as Badge, Modal, Spinner } from "@/pages/admin/components/common"
 import { UserProfileModal } from "@/components/UserProfileModal"
 import { AssessmentReviewModal } from "@/components/AssessmentReview"
@@ -126,17 +127,17 @@ function ApplicantDetailModal({
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border">
         {!applicant.already_assigned ? (
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              className="input h-9 text-xs w-auto bg-background"
+            <SearchableSelect
               value={modalRoleId}
-              onChange={(e) => setModalRoleId(e.target.value)}
-            >
-              {deliveryRoles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  Assign as {r.name} {r.id === applicant.role_id ? "(Asked)" : ""}
-                </option>
-              ))}
-            </select>
+              onChange={setModalRoleId}
+              searchPlaceholder="Search role..."
+              size="sm"
+              className="bg-background text-xs min-w-[180px]"
+              options={deliveryRoles.map((r) => ({
+                value: r.id,
+                label: `Assign as ${r.name}${r.id === applicant.role_id ? " (Asked)" : ""}`,
+              }))}
+            />
             <Button
               size="sm"
               disabled={assignSinglePending}
@@ -262,17 +263,18 @@ export default function CohortStaffingPanel({ cohort }: { cohort: Cohort }) {
             <h3 className="font-semibold text-sm">Applicants</h3>
           </div>
           {(calls.data ?? []).length > 1 && (
-            <select
-              className="input h-8 text-xs w-auto"
+            <SearchableSelect
               value={activeCallId ?? ""}
-              onChange={(e) => { setCallId(e.target.value); setSelected([]) }}
-            >
-              {calls.data!.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label || "Call"} · {c.status} · {c.sessions.length} sessions
-                </option>
-              ))}
-            </select>
+              onChange={(val) => { setCallId(val); setSelected([]) }}
+              searchPlaceholder="Search call..."
+              size="sm"
+              className="text-xs min-w-[200px]"
+              options={calls.data!.map((c) => ({
+                value: c.id,
+                label: c.label || "Call",
+                sublabel: `${c.status} (${c.sessions.length} sessions)`,
+              }))}
+            />
           )}
         </div>
 
@@ -366,18 +368,20 @@ export default function CohortStaffingPanel({ cohort }: { cohort: Cohort }) {
 
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span>Role:</span>
-                <select
-                  className="input h-8 text-xs py-0 px-2 w-auto bg-background"
+                <SearchableSelect
                   value={overrideRoleId ?? ""}
-                  onChange={(e) => setOverrideRoleId(e.target.value || null)}
-                >
-                  <option value="">Role applied for (default)</option>
-                  {deliveryRoles.data?.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      Assign as {r.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setOverrideRoleId(val || null)}
+                  searchPlaceholder="Search role..."
+                  size="sm"
+                  className="bg-background text-xs min-w-[180px]"
+                  options={[
+                    { value: "", label: "Role applied for (default)" },
+                    ...(deliveryRoles.data ?? []).map((r) => ({
+                      value: r.id,
+                      label: `Assign as ${r.name}`,
+                    })),
+                  ]}
+                />
               </div>
 
               {pickable.length > 0 && (

@@ -1,6 +1,7 @@
 import { api } from "@/api/client"
 import type { PaginatedResponse } from "@/types/pagination"
 import type {
+  CcRecipient,
   Cohort,
   CohortStatus,
   CohortVisibility,
@@ -170,6 +171,11 @@ export const getRegistrationsPagedApi = (
       params,
     })
     .then((r) => r.data)
+
+export const listCohortCcRecipientsApi = (cohortId: string, q?: string) =>
+  api.get<CcRecipient[]>(`/sessions/cohorts/${cohortId}/cc-recipients`, {
+    params: q?.trim() ? { q: q.trim() } : undefined,
+  }).then((r) => r.data)
 
 export const deskRegisterApi = (cohortId: string, data: DeskRegistrationInput) =>
   api.post(`/sessions/cohorts/${cohortId}/registrations`, data).then((r) => r.data)

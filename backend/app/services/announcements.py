@@ -15,6 +15,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.config import settings
 from app.models.announcement import Announcement, AnnouncementRecipient
@@ -29,6 +30,7 @@ from app.schemas.announcement import (
     RoleBreakdownItem,
 )
 from app.services import email as email_service
+from app.services.email_cc import CcRecipientSummaryRow, send_invitation_cc_summary_email
 
 logger = logging.getLogger("announcements")
 
@@ -100,8 +102,8 @@ def personalize_rendered_email(
 def render_announcement_email(
     *,
     subject: str,
-    theme: str = "dark",
-    eyebrow: str = "SPACEPOINT ANNOUNCEMENT",
+    theme: str = "light",
+    eyebrow: str = "",
     headline: str = "",
     intro_text: str = "",
     banner_url: str | None = None,
@@ -112,73 +114,33 @@ def render_announcement_email(
     footer_note: str = "",
     recipient_name: str | None = "SpacePoint Member",
 ) -> tuple[str, str, str]:
-    """Deterministic, email-client-safe table + inline-CSS renderer.
+    """Deterministic, email-client-safe clean white letterhead renderer.
 
-    When `recipient_name` is `None`, `{full_name}` tokens are preserved verbatim
-    for publish-time snapshotting and substituted per recipient during dispatch.
+    Layout: centered SpacePoint logo over a heavy full-width `#231134` divider
+    bar, followed by clean centered title/subtitle and crisp left-aligned body
+    copy with zero rounded boxes or flashy colors.
+
+    When `recipient_name` is `None`, `{full_name}` / `{first_name}` tokens are
+    preserved verbatim for publish-time snapshotting and substituted per
+    recipient during dispatch.
     """
-    is_dark = theme != "light"
-    palette = (
-        {
-            "outer_bg": "#0b0f19",
-            "card_bg": "#0c071e",
-            "card_border": "#3b2363",
-            "header_bg": "#231134",
-            "header_border": "#3b2363",
-            "eyebrow": "#A77DFF",
-            "headline": "#FFFFFF",
-            "intro": "#D8CCE8",
-            "body_text": "#E2E8F0",
-            "muted_text": "#A196B8",
-            "link_color": "#A77DFF",
-            "cta_bg": "#653F84",
-            "cta_text": "#FFFFFF",
-            "footer_bg": "#080516",
-            "footer_border": "#24163D",
-        }
-        if is_dark
-        else {
-            "outer_bg": "#F4F4F5",
-            "card_bg": "#FFFFFF",
-            "card_border": "#E4E4E7",
-            "header_bg": "#231134",
-            "header_border": "#653F84",
-            "eyebrow": "#A77DFF",
-            "headline": "#FFFFFF",
-            "intro": "#E9D5FF",
-            "body_text": "#18181B",
-            "muted_text": "#52525B",
-            "link_color": "#6D28D9",
-            "cta_bg": "#653F84",
-            "cta_text": "#FFFFFF",
-            "footer_bg": "#FAFAFA",
-            "footer_border": "#E4E4E7",
-        }
-    )
-
-    callout_colors = (
-        {
-            "purple": {"bg": "#1A0F33", "border": "#7C3AED", "title": "#DDD6FE", "body": "#E2E8F0"},
-            "green": {"bg": "#092216", "border": "#16A34A", "title": "#BBF7D0", "body": "#DCFCE7"},
-            "rose": {"bg": "#290D16", "border": "#E11D48", "title": "#FECDD3", "body": "#FFE4E6"},
-        }
-        if is_dark
-        else {
-            "purple": {"bg": "#F5F3FF", "border": "#6D28D9", "title": "#4C1D95", "body": "#27272A"},
-            "green": {"bg": "#DCFCE7", "border": "#16A34A", "title": "#15803D", "body": "#18181B"},
-            "rose": {"bg": "#FFE4E6", "border": "#E11D48", "title": "#BE123C", "body": "#18181B"},
-        }
-    )
+    _ = theme  # Clean white letterhead is the single canonical announcement layout.
+    brand_purple = "#653F84"
+    body_text = "#18181B"
+    muted_text = "#52525B"
+    link_color = "#653F84"
+    divider_light = "#E4E4E7"
+    logo_url = f"{settings.BASE_URL.rstrip('/')}/files/branding/spacepoint-logo.png"
 
     resolved_banner = _resolve_public_url(banner_url)
     banner_html = ""
     if resolved_banner:
         alt_text = html.escape((banner_alt or headline or "Announcement Banner").strip())
         banner_html = (
-            f'<tr><td style="padding: 0; border-bottom: 1px solid {palette["header_border"]};">'
+            '<tr><td style="padding: 0 0 22px 0;">'
             f'<img src="{html.escape(resolved_banner)}" alt="{alt_text}" width="600" '
-            f'style="display: block; width: 100%; max-width: 600px; height: auto; border: 0;" />'
-            f"</td></tr>"
+            'style="display: block; width: 100%; max-width: 600px; height: auto; border: 0;" />'
+            "</td></tr>"
         )
 
     blocks_html_parts: list[str] = []
@@ -188,27 +150,30 @@ def render_announcement_email(
         if btype == "paragraph":
             raw_text = str(block.get("text") or "")
             blocks_html_parts.append(
-                f'<tr><td style="padding: 0 32px 18px 32px; font-size: 15px; line-height: 1.65; '
-                f'color: {palette["body_text"]};">'
-                f'{_format_inline_markdown(raw_text, palette["link_color"])}'
+                f'<tr><td style="padding: 0 0 16px 0; font-size: 15px; line-height: 1.65; '
+                f'color: {body_text};">'
+                f"{_format_inline_markdown(raw_text, link_color)}"
                 f"</td></tr>"
             )
             if raw_text.strip():
                 text_block_parts.append(raw_text.strip())
         elif btype == "callout":
-            tone = str(block.get("tone") or "purple")
-            c = callout_colors.get(tone, callout_colors["purple"])
             title_val = str(block.get("title") or "")
             body_val = str(block.get("body") or "")
-            blocks_html_parts.append(
-                '<tr><td style="padding: 4px 32px 20px 32px;">'
-                f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
-                f'style="background-color: {c["bg"]}; border-left: 4px solid {c["border"]}; border-radius: 10px;">'
-                '<tr><td style="padding: 16px 18px;">'
-                f'<div style="font-size: 14px; font-weight: 700; color: {c["title"]}; margin: 0 0 6px 0;">'
+            title_html = (
+                f'<div style="font-size: 14px; font-weight: 700; color: {brand_purple}; margin: 0 0 6px 0;">'
                 f"{html.escape(title_val)}</div>"
-                f'<div style="font-size: 14px; line-height: 1.55; color: {c["body"]}; margin: 0;">'
-                f'{_format_inline_markdown(body_val, palette["link_color"])}</div>'
+                if title_val.strip()
+                else ""
+            )
+            blocks_html_parts.append(
+                '<tr><td style="padding: 4px 0 18px 0;">'
+                '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
+                f'style="background-color: #FAFAFA; border-left: 3px solid {brand_purple};">'
+                '<tr><td style="padding: 14px 16px;">'
+                f"{title_html}"
+                f'<div style="font-size: 14.5px; line-height: 1.6; color: {body_text}; margin: 0;">'
+                f"{_format_inline_markdown(body_val, link_color)}</div>"
                 "</td></tr></table></td></tr>"
             )
             text_block_parts.append(f"[{title_val}]\n{body_val}".strip())
@@ -216,20 +181,20 @@ def render_announcement_email(
             heading_val = str(block.get("heading") or "")
             items = [str(it).strip() for it in (block.get("items") or []) if str(it).strip()]
             heading_html = (
-                f'<div style="font-size: 14px; font-weight: 700; color: {palette["body_text"]}; '
-                f'margin: 0 0 10px 0;">{html.escape(heading_val)}</div>'
+                f'<div style="font-size: 15px; font-weight: 700; color: {body_text}; '
+                f'margin: 0 0 8px 0;">{html.escape(heading_val)}</div>'
                 if heading_val.strip()
                 else ""
             )
             rows_html = "".join(
-                '<tr><td valign="top" width="18" style="padding: 0 0 8px 0; font-size: 15px; '
-                'line-height: 1.55; color: #A77DFF; font-weight: 700;">&#8226;</td>'
-                f'<td valign="top" style="padding: 0 0 8px 0; font-size: 14.5px; line-height: 1.55; '
-                f'color: {palette["body_text"]};">{_format_inline_markdown(it, palette["link_color"])}</td></tr>'
+                '<tr><td valign="top" width="16" style="padding: 0 0 7px 0; font-size: 15px; '
+                f'line-height: 1.6; color: {brand_purple}; font-weight: 700;">&#8226;</td>'
+                f'<td valign="top" style="padding: 0 0 7px 0; font-size: 15px; line-height: 1.6; '
+                f'color: {body_text};">{_format_inline_markdown(it, link_color)}</td></tr>'
                 for it in items
             )
             blocks_html_parts.append(
-                '<tr><td style="padding: 4px 32px 20px 32px;">'
+                '<tr><td style="padding: 4px 0 18px 0;">'
                 f"{heading_html}"
                 f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0">{rows_html}</table>'
                 "</td></tr>"
@@ -241,26 +206,40 @@ def render_announcement_email(
     cta_html = ""
     if (cta_label or "").strip() and resolved_cta_url:
         cta_html = (
-            '<tr><td align="left" style="padding: 8px 32px 28px 32px;">'
+            '<tr><td align="left" style="padding: 8px 0 24px 0;">'
             '<table role="presentation" cellspacing="0" cellpadding="0"><tr>'
-            f'<td align="center" bgcolor="{palette["cta_bg"]}" style="border-radius: 10px;">'
+            f'<td align="center" bgcolor="{brand_purple}" style="border-radius: 10px;">'
             f'<a href="{html.escape(resolved_cta_url)}" target="_blank" '
-            f'style="display: inline-block; padding: 13px 24px; font-size: 14px; font-weight: 700; '
-            f'color: {palette["cta_text"]}; text-decoration: none; border-radius: 10px;">'
+            'style="display: inline-block; padding: 12px 24px; font-size: 14px; font-weight: 600; '
+            'color: #FFFFFF; text-decoration: none; border-radius: 10px;">'
             f"{html.escape(cta_label.strip())}</a></td></tr></table></td></tr>"
         )
 
-    eyebrow_html = (
-        f'<div style="font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; '
-        f'font-size: 11px; font-weight: 700; letter-spacing: 1.8px; color: {palette["eyebrow"]}; '
-        f'text-transform: uppercase; margin: 0 0 10px 0;">{html.escape(eyebrow.strip())}</div>'
-        if (eyebrow or "").strip()
+    headline_html = (
+        '<tr><td align="center" style="padding: 0 0 10px 0;">'
+        f'<h1 style="margin: 0; font-size: 26px; line-height: 1.25; font-weight: 700; color: {brand_purple};">'
+        f"{html.escape(headline.strip())}</h1></td></tr>"
+        if (headline or "").strip()
         else ""
     )
+    subtitle_html = (
+        '<tr><td align="center" style="padding: 0 0 24px 0;">'
+        f'<div style="font-size: 15px; line-height: 1.4; font-weight: 600; color: #3F3F46;">'
+        f"{html.escape(eyebrow.strip())}</div></td></tr>"
+        if (eyebrow or "").strip()
+        else '<tr><td style="height: 14px; line-height: 14px; font-size: 1px;">&nbsp;</td></tr>'
+    )
     intro_html = (
-        f'<p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: {palette["intro"]};">'
-        f"{html.escape(intro_text.strip())}</p>"
+        f'<tr><td style="padding: 0 0 16px 0; font-size: 15px; line-height: 1.65; color: {body_text};">'
+        f"{_format_inline_markdown(intro_text.strip(), link_color)}</td></tr>"
         if (intro_text or "").strip()
+        else ""
+    )
+    footer_html = (
+        f'<tr><td style="padding: 18px 0 0 0; border-top: 1px solid {divider_light};">'
+        f'<p style="margin: 0; font-size: 12px; line-height: 1.55; color: {muted_text};">'
+        f"{html.escape(footer_note.strip())}</p></td></tr>"
+        if (footer_note or "").strip()
         else ""
     )
 
@@ -271,33 +250,26 @@ def render_announcement_email(
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{html.escape(subject)}</title>
 </head>
-<body style="margin: 0; padding: 0; background-color: {palette['outer_bg']}; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: {palette['outer_bg']}; padding: 28px 12px;">
+<body style="margin: 0; padding: 0; background-color: #FFFFFF; color: {body_text}; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFFFFF;">
     <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: {palette['card_bg']}; border: 1px solid {palette['card_border']}; border-radius: 10px; overflow: hidden;">
-          <tr>
-            <td style="background-color: {palette['header_bg']}; padding: 28px 32px 24px 32px; border-bottom: 1px solid {palette['header_border']};">
-              {eyebrow_html}
-              <h1 style="margin: 0 0 10px 0; font-size: 22px; line-height: 1.3; font-weight: 800; color: {palette['headline']}; letter-spacing: -0.3px;">
-                {html.escape(headline)}
-              </h1>
-              {intro_html}
-            </td>
-          </tr>
+      <td align="center" style="padding: 26px 24px 20px 24px;">
+        <img src="{html.escape(logo_url)}" alt="SpacePoint" height="44" style="display: block; margin: 0 auto; height: 44px; width: auto; border: 0;" />
+      </td>
+    </tr>
+    <tr>
+      <td style="background-color: {brand_purple}; height: 10px; line-height: 10px; font-size: 1px;">&nbsp;</td>
+    </tr>
+    <tr>
+      <td align="center" style="padding: 34px 20px 40px 20px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #FFFFFF;">
+          {headline_html}
+          {subtitle_html}
           {banner_html}
-          <tr>
-            <td style="padding-top: 26px;"></td>
-          </tr>
+          {intro_html}
           {''.join(blocks_html_parts)}
           {cta_html}
-          <tr>
-            <td style="background-color: {palette['footer_bg']}; border-top: 1px solid {palette['footer_border']}; padding: 18px 32px;">
-              <p style="margin: 0; font-size: 12px; line-height: 1.55; color: {palette['muted_text']};">
-                {html.escape(footer_note or '')}
-              </p>
-            </td>
-          </tr>
+          {footer_html}
         </table>
       </td>
     </tr>
@@ -306,8 +278,8 @@ def render_announcement_email(
 </html>"""
 
     text_lines = [
-        f"[{eyebrow.strip()}]" if (eyebrow or "").strip() else "",
-        headline.strip(),
+        headline.strip() if (headline or "").strip() else "",
+        eyebrow.strip() if (eyebrow or "").strip() else "",
         "",
         intro_text.strip() if (intro_text or "").strip() else "",
         "",
@@ -533,6 +505,11 @@ async def process_announcement_dispatch(
         else:
             await db.flush()
 
+    af = dict(announcement.audience_filter or {})
+    cc_emails = [str(e).strip() for e in (af.get("cc_emails_snapshot") or []) if e and str(e).strip()]
+    cc_mode = af.get("cc_mode") or "each"
+    per_email_cc = cc_emails if (cc_emails and cc_mode == "each") else None
+
     sent_total = 0
     failed_total = 0
 
@@ -567,6 +544,7 @@ async def process_announcement_dispatch(
                     subject=subj,
                     body=html_body,
                     html=True,
+                    cc=per_email_cc,
                 )
                 if not ok:
                     error_msg = "SMTP delivery returned failure"
@@ -595,6 +573,33 @@ async def process_announcement_dispatch(
 
     counts_map = await get_recipient_counts_map(db, [announcement_id])
     counts = counts_map.get(announcement_id, AnnouncementRecipientCounts())
+
+    if cc_emails and cc_mode == "summary" and counts.sent > 0 and not af.get("cc_summary_sent"):
+        sent_recs = (
+            await db.execute(
+                select(AnnouncementRecipient)
+                .where(
+                    AnnouncementRecipient.announcement_id == announcement_id,
+                    AnnouncementRecipient.status == "sent",
+                )
+                .order_by(AnnouncementRecipient.full_name.asc())
+            )
+        ).scalars().all()
+        if sent_recs:
+            await send_invitation_cc_summary_email(
+                cc_emails=cc_emails,
+                cohort_name=announcement.subject,
+                action_label=f"Announcement: {announcement.title}",
+                recipients=[
+                    CcRecipientSummaryRow(name=r.full_name, email=r.email)
+                    for r in sent_recs
+                ],
+                sent_items=["Announcement email"],
+                actor_name=af.get("cc_actor_name"),
+            )
+            af["cc_summary_sent"] = True
+            announcement.audience_filter = af
+            flag_modified(announcement, "audience_filter")
 
     if counts.pending > 0:
         final_status = "sending"

@@ -20,6 +20,11 @@ per-judge scoring, a publish gate, a `judge` role) that reads that same shared c
 than duplicating it. Everything else — courses, guides, cohort-scoped access, certificates — is
 unchanged, reused as-is.
 
+**2026-12 — optional team-member CC on competition invitations:**
+- `POST /competitions/admin/teams/{team_id}/members`, `POST /competitions/admin/cohorts/{cohort_id}/registration-import/confirm` (both sync and async ARQ `run_competition_registration_import_job`), `POST /competitions/admin/cohorts/{cohort_id}/assign-students`, `POST /competitions/admin/cohorts/{cohort_id}/register-users`, and `POST /competitions/admin/cohorts/{cohort_id}/advance-teams` all accept optional `cc_user_ids` (validated via `services/email_cc.py::resolve_cc_emails`) and `cc_mode` (`"each" | "summary"`).
+- In `each` mode, ticket emails (`issue_ticket`) and advancement congrats/excuse-letter emails (`progression.py::_congrats_email`) include the `Cc:` header while password-setup onboarding emails never do. In `summary` mode (or when only onboarding mail is sent), CC recipients receive a single HTML summary email via `send_invitation_cc_summary_email`.
+- Wired in `frontend/src/pages/admin/CompetitionJudging.tsx` (`RosterTab`, `AssignTab`, `TeamCard`, `ResultsTab`) using `CcRecipientsPicker`.
+
 ---
 
 ## 1. Stage 1 — `program_type="competition"` + team-scoped checklist items (2026-08-24)
@@ -718,3 +723,9 @@ Adds cohort-scoped head-to-head tournament management (built for Drone Soccer co
   - `TournamentLiveArena.tsx` — ringside live scoring console reusing `CohortHeader`'s `#231134` hero + `/space-logo-white.png` watermark showing active set score, `Sets X - Y` pill, per-set chips, dynamic `Start/End Set N` & `Start/End Tie-Breaker`, Extra Time + Winner Picker when Tie-Breaker ends tied, 50/50 `+1 Goal` / `Undo Goal` pads, and live goal timestamp log with set badges.
   - `OpsTournamentTab.tsx` — Ops tournament tab mounted inside `CohortDetail.tsx` (`Judging → Tournament`) and `CompetitionJudging.tsx` (`Tournament` tab), with configurable `Sets / Match` (`2`), `Set Min` (`2`), `Tie-Break Min` (`1`), and persistent Participating Teams include/exclude selection (`excluded_team_ids`) for both Cup and League modes.
 - **Judge Surface:** `frontend/src/pages/judge/JudgeTournament.tsx` mounted at `/judge/tournament` and `/organization/judging/tournament`, linked from `Sidebar.tsx` (`Tournament`).
+
+### Certificate Email CC (December 2026)
+- `POST /competitions/admin/cohorts/{cohort_id}/certificates/send` (`CompetitionCertificateSendIn`) accepts optional `cc_user_ids: list[UUID]` and `cc_mode: "each" | "summary"`.
+- When emails will be sent (`delivery_mode != "publish"` or `notify_by_email=True`), `post_cohort_certificates_send` validates `cc_user_ids` synchronously via `email_cc.resolve_cc_emails` before enqueueing `send_cohort_certificates_job` (`workers/tasks/certificates.py` → `services/competitions/certificates.py::send_cohort_certificates`).
+- In `each` mode, every student/team certificate email includes `Cc:`; in `summary` mode, one consolidated summary email is sent after the dispatch loop via `send_invitation_cc_summary_email`.
+- In `CompetitionCertificatesModal.tsx`, `CcRecipientsPicker` (`dropdownPlacement="up"`) renders in the bottom send panel right next to `Also send team certificate` and `Skip already issued` whenever `willSendEmail` is true, with the non-blocking yellowish warning when `> 50` recipients are targeted in `each` mode.

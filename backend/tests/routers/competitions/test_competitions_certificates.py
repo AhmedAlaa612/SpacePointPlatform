@@ -574,3 +574,126 @@ async def test_optional_submissions_never_drive_eligibility(db, client):
     assert resp_part.status_code == 200
     assert {r["student_name"] for r in resp_part.json()["recipients"]} == {"Partial Pete"}
 
+
+@pytest.mark.asyncio
+async def test_certificate_send_cc_each_and_summary(db, client):
+    """Certificate emails support optional team-member CC in both `each` and
+    `summary` modes, validate CC recipients on the HTTP route, and skip CC when
+    publishing without email notification.
+    """
+    ops = await _ops(db)
+    teammate = await _ops(db)
+    program, cohort, lms_program, (item1, _item2) = await _setup_competition_cohort(db)
+
+    s1, r1 = await _student(db, "Cert CC Student", cohort=cohort)
+    team = await create_team(db, cohort_id=cohort.id, name="Team Orbit", created_by=s1.id)
+    db.add(LmsProgramTeamItemProgress(
+        id=uuid.uuid4(), item_id=item1.id, team_id=team.id, status="done",
+        submitted_url="https://example.com/orbit-proposal",
+    ))
+    await db.commit()
+
+    # 1. Service: cc_mode="each" passes cc=[teammate.email] to try_send_email
+    with (
+        patch("app.services.competitions.certificates.try_send_email", new_callable=AsyncMock) as mock_send,
+        patch("app.services.competitions.certificates.send_invitation_cc_summary_email", new_callable=AsyncMock) as mock_summary,
+    ):
+        mock_send.return_value = True
+        res = await send_cohort_certificates(
+            db,
+            cohort_id=cohort.id,
+            actor_user_id=ops.id,
+            filter_type="all",
+            registration_ids=[r1.id],
+            skip_already_issued=False,
+            cc_emails=[teammate.email],
+            cc_mode="each",
+            actor_name=ops.full_name,
+        )
+        assert res["sent_count"] == 1
+        assert mock_send.await_count == 1
+        assert mock_send.await_args.kwargs.get("cc") == [teammate.email]
+        mock_summary.assert_not_awaited()
+
+    # 2. Service: cc_mode="summary" omits per-email cc and sends 1 summary email
+    with (
+        patch("app.services.competitions.certificates.try_send_email", new_callable=AsyncMock) as mock_send,
+        patch("app.services.competitions.certificates.send_invitation_cc_summary_email", new_callable=AsyncMock) as mock_summary,
+    ):
+        mock_send.return_value = True
+        mock_summary.return_value = 1
+        res = await send_cohort_certificates(
+            db,
+            cohort_id=cohort.id,
+            actor_user_id=ops.id,
+            filter_type="all",
+            registration_ids=[r1.id],
+            skip_already_issued=False,
+            cc_emails=[teammate.email],
+            cc_mode="summary",
+            actor_name=ops.full_name,
+        )
+        assert res["sent_count"] == 1
+        assert mock_send.await_count == 1
+        assert mock_send.await_args.kwargs.get("cc") is None
+        mock_summary.assert_awaited_once()
+        summary_kwargs = mock_summary.await_args.kwargs
+        assert summary_kwargs["cc_emails"] == [teammate.email]
+        assert len(summary_kwargs["recipients"]) == 1
+        assert summary_kwargs["recipients"][0].name == "Cert CC Student"
+
+    # 3. Route rejects non-team-member (student) as CC when sending email
+    resp_bad = await client.post(
+        f"/competitions/admin/cohorts/{cohort.id}/certificates/send",
+        headers=_headers(ops),
+        json={
+            "filter": "custom",
+            "registration_ids": [str(r1.id)],
+            "delivery_mode": "email",
+            "skip_already_issued": False,
+            "cc_user_ids": [str(s1.id)],
+            "cc_mode": "each",
+        },
+    )
+    assert resp_bad.status_code == http_status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    # 4. Route forwards resolved cc_emails & cc_mode into safe_enqueue
+    with patch("app.routers.competitions.admin.safe_enqueue", new_callable=AsyncMock) as mock_enqueue:
+        mock_enqueue.return_value = "queued"
+        resp_ok = await client.post(
+            f"/competitions/admin/cohorts/{cohort.id}/certificates/send",
+            headers=_headers(ops),
+            json={
+                "filter": "custom",
+                "registration_ids": [str(r1.id)],
+                "delivery_mode": "email",
+                "skip_already_issued": False,
+                "cc_user_ids": [str(teammate.id)],
+                "cc_mode": "summary",
+            },
+        )
+        assert resp_ok.status_code == 200, resp_ok.text
+        mock_enqueue.assert_awaited_once()
+        enq_kwargs = mock_enqueue.await_args.kwargs
+        assert enq_kwargs["cc_emails"] == [teammate.email]
+        assert enq_kwargs["cc_mode"] == "summary"
+
+        # Publish-only without email ignores CC cleanly
+        mock_enqueue.reset_mock()
+        resp_pub = await client.post(
+            f"/competitions/admin/cohorts/{cohort.id}/certificates/send",
+            headers=_headers(ops),
+            json={
+                "filter": "custom",
+                "registration_ids": [str(r1.id)],
+                "delivery_mode": "publish",
+                "notify_by_email": False,
+                "skip_already_issued": False,
+                "cc_user_ids": [str(teammate.id)],
+                "cc_mode": "each",
+            },
+        )
+        assert resp_pub.status_code == 200, resp_pub.text
+        assert mock_enqueue.await_args.kwargs["cc_emails"] is None
+
+

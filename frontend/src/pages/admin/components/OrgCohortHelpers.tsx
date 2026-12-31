@@ -11,6 +11,7 @@ import { updateCohortApi } from "@/api/sessions/cohorts"
 import { getLocationsApi } from "@/api/inventory"
 import { getDeliveryRolesApi, type DeliveryRole } from "@/api/sessions/openings"
 import { QuickCreateLocationModal } from "@/pages/admin/components/QuickCreateLocationModal"
+import { SearchableSelect } from "@/components/ui/SearchableSelect"
 import { getOrganizationTeamApi, memberOrgRoles, type OrgTeamMember } from "@/api/websiteEvents"
 import {
   assignOrgInstructor,
@@ -172,32 +173,31 @@ export function OrgCohortStaffingSection({
         )}
         {canEditStaffing && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <select
+            <SearchableSelect
               value={instructorId}
-              onChange={(e) => setInstructorId(e.target.value)}
-              className="h-9 px-3 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:border-primary"
-            >
-              <option value="">Choose instructor…</option>
-              {candidates.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.full_name}
-                </option>
-              ))}
-            </select>
+              onChange={setInstructorId}
+              placeholder="Choose instructor..."
+              searchPlaceholder="Search instructor..."
+              size="sm"
+              className="bg-background text-xs min-w-[180px]"
+              options={[
+                { value: "", label: "Choose instructor..." },
+                ...candidates.map((m) => ({ value: m.id, label: m.full_name, sublabel: m.email })),
+              ]}
+            />
             {activeRoles.length > 0 && (
-              <select
+              <SearchableSelect
                 value={roleId}
-                onChange={(e) => setRoleId(e.target.value)}
-                aria-label="Instructor role"
-                className="h-9 px-3 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:border-primary"
-              >
-                <option value="">Default role</option>
-                {activeRoles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setRoleId}
+                ariaLabel="Instructor role"
+                searchPlaceholder="Search role..."
+                size="sm"
+                className="bg-background text-xs min-w-[140px]"
+                options={[
+                  { value: "", label: "Default role" },
+                  ...activeRoles.map((r) => ({ value: r.id, label: r.name })),
+                ]}
+              />
             )}
             <Button
               size="sm"
@@ -247,25 +247,24 @@ export function OrgCohortStaffingSection({
                   </td>
                   <td className="py-2 pr-3 whitespace-nowrap">
                     {canEditStaffing ? (
-                      <select
+                      <SearchableSelect
                         value={ins.role_id ?? ""}
                         disabled={roleMut.isPending}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           roleMut.mutate({
                             userId: ins.user_id,
-                            nextRoleId: e.target.value || null,
+                            nextRoleId: val || null,
                           })
                         }
-                        aria-label={`Role for ${ins.full_name}`}
-                        className="h-7 px-2 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none focus:border-primary"
-                      >
-                        <option value="">— Unspecified —</option>
-                        {activeRoles.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.name}
-                          </option>
-                        ))}
-                      </select>
+                        ariaLabel={`Role for ${ins.full_name}`}
+                        searchPlaceholder="Search role..."
+                        size="xs"
+                        className="bg-background min-w-[140px]"
+                        options={[
+                          { value: "", label: "Unspecified" },
+                          ...activeRoles.map((r) => ({ value: r.id, label: r.name })),
+                        ]}
+                      />
                     ) : (
                       <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-muted text-foreground">
                         {ins.role_name || "Instructor"}
@@ -360,18 +359,21 @@ export function OrgCohortReadinessSection({ cohortId }: { cohortId: string }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <select
+          <SearchableSelect
             value={presetId}
-            onChange={(e) => setPresetDraft(e.target.value)}
-            className="h-9 px-3 rounded-xl border border-border bg-background text-xs text-foreground min-w-[220px] focus:outline-none focus:border-primary"
-          >
-            <option value="">No readiness quiz</option>
-            {presets.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.question_count} questions){p.is_own ? " · Org" : ""}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setPresetDraft(val)}
+            searchPlaceholder="Search quiz..."
+            size="sm"
+            className="bg-background text-xs min-w-[220px]"
+            options={[
+              { value: "", label: "No readiness quiz" },
+              ...presets.map((p) => ({
+                value: p.id,
+                label: p.name,
+                sublabel: `${p.question_count} questions${p.is_own ? " (Org)" : ""}`,
+              })),
+            ]}
+          />
           {presetId && (
             <button
               type="button"
@@ -631,16 +633,17 @@ export function CreateOrgReadinessModal({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-muted-foreground">Question {qIdx + 1}</span>
                 <div className="flex items-center gap-2">
-                  <select
+                  <SearchableSelect
                     value={q.question_type}
-                    onChange={(e) =>
-                      updateQuestion(qIdx, { question_type: e.target.value as "mcq" | "written" })
+                    onChange={(val) =>
+                      updateQuestion(qIdx, { question_type: val as "mcq" | "written" })
                     }
-                    className="h-7 px-2 rounded-lg border border-border bg-card text-xs"
-                  >
-                    <option value="mcq">Multiple Choice</option>
-                    <option value="written">Written Answer</option>
-                  </select>
+                    size="xs"
+                    options={[
+                      { value: "mcq", label: "Multiple Choice" },
+                      { value: "written", label: "Written Answer" },
+                    ]}
+                  />
                   {questions.length > 1 && (
                     <button
                       type="button"
@@ -893,18 +896,22 @@ export function OrgObserversSection({ cohortId, readOnly = false }: { cohortId: 
               <div className="space-y-4">
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-foreground">Select Team Member</label>
-                  <select
+                  <SearchableSelect
                     value={selectedUserId}
-                    onChange={(e) => setSelectedUserId(e.target.value)}
-                    className="w-full h-9 px-3 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:border-primary"
-                  >
-                    <option value="">-- Choose a team member --</option>
-                    {eligibleTeam.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.full_name} ({m.email}) {m.is_owner ? "• Owner" : ""}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setSelectedUserId}
+                    placeholder="Choose a team member..."
+                    searchPlaceholder="Search team member..."
+                    size="sm"
+                    className="w-full bg-background text-xs"
+                    options={[
+                      { value: "", label: "Choose a team member..." },
+                      ...eligibleTeam.map((m) => ({
+                        value: m.id,
+                        label: m.is_owner ? `${m.full_name} (Owner)` : m.full_name,
+                        sublabel: m.email,
+                      })),
+                    ]}
+                  />
                 </div>
 
                 <div className="p-3 rounded-xl border border-primary/20 bg-primary/5 text-[11px] text-muted-foreground leading-relaxed">
@@ -1082,23 +1089,21 @@ export function OrgEditCohortModal({
                   + New location
                 </button>
               </div>
-              <select
+              <SearchableSelect
                 value={locationId}
-                onChange={(e) => setLocationId(e.target.value)}
-                className="h-9 px-3 rounded-xl border border-border bg-background text-sm focus:outline-none focus:border-primary"
-              >
-                <option value="">— Select location —</option>
-                {cohort.location_id && !locations.some((l) => l.id === cohort.location_id) && (
-                  <option value={cohort.location_id}>
-                    {cohort.location_name || cohort.location || "Assigned venue"}
-                  </option>
-                )}
-                {locations.map((loc) => (
-                  <option key={loc.id} value={loc.id}>
-                    {loc.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setLocationId}
+                placeholder="Select location..."
+                searchPlaceholder="Search location..."
+                size="sm"
+                className="w-full bg-background"
+                options={[
+                  { value: "", label: "No location" },
+                  ...(cohort.location_id && !locations.some((l) => l.id === cohort.location_id)
+                    ? [{ value: cohort.location_id, label: cohort.location_name || cohort.location || "Assigned venue" }]
+                    : []),
+                  ...locations.map((loc) => ({ value: loc.id, label: loc.name })),
+                ]}
+              />
             </div>
             <label className="flex flex-col gap-1">
               <span className="text-xs font-semibold text-muted-foreground">Capacity (Students)</span>
@@ -1122,19 +1127,18 @@ export function OrgEditCohortModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="flex flex-col gap-1">
                 <span className="text-xs font-semibold text-muted-foreground">Status</span>
-                <select
+                <SearchableSelect
                   value={status}
                   disabled={cohort.status === "completed"}
-                  onChange={(e) => setStatus(e.target.value as CohortStatus)}
-                  className="h-9 px-3 rounded-xl border border-border bg-background text-sm focus:outline-none focus:border-primary disabled:opacity-60"
-                >
-                  {cohort.status === "completed" && <option value="completed">Completed</option>}
-                  {ORG_EDITABLE_STATUSES.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setStatus(val as CohortStatus)}
+                  searchPlaceholder="Search status..."
+                  size="sm"
+                  className="w-full bg-background"
+                  options={[
+                    ...(cohort.status === "completed" ? [{ value: "completed", label: "Completed" }] : []),
+                    ...ORG_EDITABLE_STATUSES.map((opt) => ({ value: opt.value, label: opt.label })),
+                  ]}
+                />
               </label>
               <label className="flex flex-col gap-1">
                 <span className="text-xs font-semibold text-muted-foreground">Session Duration (hours)</span>
