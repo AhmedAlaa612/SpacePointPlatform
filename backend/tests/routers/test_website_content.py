@@ -10,6 +10,7 @@ import uuid
 
 import pytest
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.core.security import create_access_token, get_password_hash
 from app.models.user import User
@@ -242,3 +243,116 @@ async def test_operations_role_has_full_website_content_access(db, client):
 
     # Leads
     assert (await client.get("/admin/website/leads", headers=_headers(ops))).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_newsletter_display_order_unique_and_resequenced(db, client):
+    await _ensure_tables(db)
+    await _clear(db)
+    admin = await _make_user(db, ["admin"])
+    headers = _headers(admin)
+
+    async def _create(title: str, display_order: int | None = None):
+        payload = {"title": title, "issue_date": "2026-01", "file_url": f"/docs/{title}.pdf"}
+        if display_order is not None:
+            payload["display_order"] = display_order
+        resp = await client.post("/admin/website/newsletters", json=payload, headers=headers)
+        assert resp.status_code == 201, resp.text
+        return resp.json()
+
+    async def _list():
+        resp = await client.get("/admin/website/newsletters", headers=headers)
+        assert resp.status_code == 200, resp.text
+        return [(n["title"], n["display_order"]) for n in resp.json()]
+
+    # 1. Creating 3 newsletters without display_order assigns 1, 2, 3
+    a = await _create("Issue A")
+    await _create("Issue B")
+    c = await _create("Issue C")
+    assert await _list() == [("Issue A", 1), ("Issue B", 2), ("Issue C", 3)]
+
+    # 2. Creating a 4th newsletter with display_order=1 shifts existing to 2, 3, 4
+    d = await _create("Issue D", display_order=1)
+    assert d["display_order"] == 1
+    assert await _list() == [("Issue D", 1), ("Issue A", 2), ("Issue B", 3), ("Issue C", 4)]
+
+    # 3. Creating a 5th newsletter with display_order=3 shifts old 3, 4 to 4, 5
+    e = await _create("Issue E", display_order=3)
+    assert e["display_order"] == 3
+    assert await _list() == [
+        ("Issue D", 1),
+        ("Issue A", 2),
+        ("Issue E", 3),
+        ("Issue B", 4),
+        ("Issue C", 5),
+    ]
+
+    # 4. Updating newsletter at 5 -> 2 (moving up) lands at 2, shifting 2..4 -> 3..5
+    resp = await client.put(
+        f"/admin/website/newsletters/{c['id']}",
+        json={"display_order": 2},
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["display_order"] == 2
+    assert await _list() == [
+        ("Issue D", 1),
+        ("Issue C", 2),
+        ("Issue A", 3),
+        ("Issue E", 4),
+        ("Issue B", 5),
+    ]
+
+    # 5. Updating newsletter at 1 -> 4 (moving down) lands at exact order 4
+    resp = await client.put(
+        f"/admin/website/newsletters/{d['id']}",
+        json={"display_order": 4},
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["display_order"] == 4
+    assert await _list() == [
+        ("Issue C", 1),
+        ("Issue A", 2),
+        ("Issue E", 3),
+        ("Issue D", 4),
+        ("Issue B", 5),
+    ]
+
+    # 6. Updating is_active without display_order preserves all existing orders
+    resp = await client.put(
+        f"/admin/website/newsletters/{a['id']}",
+        json={"is_active": False},
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["is_active"] is False
+    assert await _list() == [
+        ("Issue C", 1),
+        ("Issue A", 2),
+        ("Issue E", 3),
+        ("Issue D", 4),
+        ("Issue B", 5),
+    ]
+
+    # 7. Deleting newsletter at order 2 closes the gap and resequences remaining rows to 1..4
+    resp = await client.delete(f"/admin/website/newsletters/{a['id']}", headers=headers)
+    assert resp.status_code == 204, resp.text
+    assert await _list() == [
+        ("Issue C", 1),
+        ("Issue E", 2),
+        ("Issue D", 3),
+        ("Issue B", 4),
+    ]
+
+    # 8. Direct ORM insert with duplicate display_order raises IntegrityError
+    with pytest.raises(IntegrityError):
+        async with db.begin_nested():
+            dup = Newsletter(
+                title="Duplicate Order",
+                issue_date="2026-02",
+                file_url="/docs/dup.pdf",
+                display_order=1,
+            )
+            db.add(dup)
+            await db.flush()

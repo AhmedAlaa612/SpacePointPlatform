@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.db.base import Base
@@ -11,13 +11,16 @@ class Newsletter(Base):
     """Past newsletter issue backing the marketing site's archive."""
 
     __tablename__ = "newsletters"
+    __table_args__ = (
+        UniqueConstraint("display_order", name="uq_newsletters_display_order"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     title = Column(String(255), nullable=False)
     issue_date = Column(String(64), nullable=False)
     cover_url = Column(String(512), nullable=True)
     file_url = Column(String(512), nullable=False)
-    display_order = Column(Integer, nullable=False, default=0)
+    display_order = Column(Integer, nullable=False, default=1)
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(
         DateTime(timezone=True),

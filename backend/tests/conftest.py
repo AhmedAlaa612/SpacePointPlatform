@@ -348,6 +348,28 @@ async def _engine():
         await conn.execute(text("ALTER TABLE orbit_question_attempts ADD COLUMN IF NOT EXISTS choice_index INTEGER;"))
         await conn.execute(text("ALTER TABLE orbit_question_attempts ADD COLUMN IF NOT EXISTS duration_sec INTEGER;"))
         await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS mascot_id VARCHAR(64);"))
+        await conn.execute(
+            text(
+                """
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_constraint WHERE conname = 'uq_newsletters_display_order'
+                    ) THEN
+                        WITH ranked AS (
+                            SELECT id, ROW_NUMBER() OVER (ORDER BY display_order ASC, created_at ASC, id ASC) AS rn
+                            FROM newsletters
+                        )
+                        UPDATE newsletters AS n
+                        SET display_order = ranked.rn
+                        FROM ranked
+                        WHERE n.id = ranked.id;
+                        ALTER TABLE newsletters ADD CONSTRAINT uq_newsletters_display_order UNIQUE (display_order);
+                    END IF;
+                END$$;
+                """
+            )
+        )
     yield engine
     await engine.dispose()
 

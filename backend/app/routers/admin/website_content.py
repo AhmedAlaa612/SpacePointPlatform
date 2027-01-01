@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import require_website_admin
@@ -140,6 +140,43 @@ async def delete_website_media(
 
 # ── Newsletters ───────────────────────────────────────────────────────────
 
+_NEWSLETTER_ORDER_LOCK_KEY = 834920174
+
+
+async def _lock_newsletter_order(db: AsyncSession) -> None:
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"),
+        {"key": _NEWSLETTER_ORDER_LOCK_KEY},
+    )
+
+
+async def _apply_newsletter_order(db: AsyncSession, ordered: list[Newsletter]) -> None:
+    """Assign strictly unique, contiguous 1-based display_order values without
+    triggering intermediate unique-constraint collisions."""
+    changing = [
+        (idx, row)
+        for idx, row in enumerate(ordered, start=1)
+        if row in db.new or row.display_order != idx
+    ]
+    if not changing:
+        return
+
+    min_existing = min(
+        (r.display_order for r in ordered if r not in db.new and r.display_order is not None),
+        default=0,
+    )
+    temp_base = min(0, min_existing) - 1
+
+    # Phase 1: move every changing row (and new row) to a guaranteed-unused negative slot
+    for idx, row in changing:
+        row.display_order = temp_base - idx
+    await db.flush()
+
+    # Phase 2: write final contiguous 1-based positions
+    for idx, row in changing:
+        row.display_order = idx
+    await db.flush()
+
 
 @router.get("/newsletters", response_model=list[NewsletterOut])
 async def list_website_newsletters(
@@ -154,8 +191,25 @@ async def create_website_newsletter(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_website_admin),
 ):
+    await _lock_newsletter_order(db)
+    existing = (
+        await db.execute(
+            select(Newsletter).order_by(
+                Newsletter.display_order, Newsletter.created_at, Newsletter.id
+            )
+        )
+    ).scalars().all()
+
+    if body.display_order <= 0 or body.display_order > len(existing) + 1:
+        insert_idx = len(existing)
+    else:
+        insert_idx = body.display_order - 1
+
     row = Newsletter(**body.model_dump())
     db.add(row)
+    ordered = list(existing)
+    ordered.insert(insert_idx, row)
+    await _apply_newsletter_order(db, ordered)
     await db.commit()
     await db.refresh(row)
     return row
@@ -168,12 +222,31 @@ async def update_website_newsletter(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_website_admin),
 ):
+    await _lock_newsletter_order(db)
     row = (await db.execute(select(Newsletter).where(Newsletter.id == newsletter_id))).scalars().first()
     if row is None:
         raise _not_found("Newsletter")
-    for field, value in body.model_dump(exclude_unset=True).items():
+
+    update_data = body.model_dump(exclude_unset=True)
+    new_order = update_data.pop("display_order", None)
+
+    for field, value in update_data.items():
         setattr(row, field, value)
     row.updated_at = datetime.now(timezone.utc)
+
+    if new_order is not None:
+        others = (
+            await db.execute(
+                select(Newsletter)
+                .where(Newsletter.id != newsletter_id)
+                .order_by(Newsletter.display_order, Newsletter.created_at, Newsletter.id)
+            )
+        ).scalars().all()
+        target = max(1, min(new_order, len(others) + 1))
+        ordered = list(others)
+        ordered.insert(target - 1, row)
+        await _apply_newsletter_order(db, ordered)
+
     await db.commit()
     await db.refresh(row)
     return row
@@ -185,10 +258,20 @@ async def delete_website_newsletter(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_website_admin),
 ):
+    await _lock_newsletter_order(db)
     row = (await db.execute(select(Newsletter).where(Newsletter.id == newsletter_id))).scalars().first()
     if row is None:
         raise _not_found("Newsletter")
     await db.delete(row)
+    await db.flush()
+    remaining = (
+        await db.execute(
+            select(Newsletter).order_by(
+                Newsletter.display_order, Newsletter.created_at, Newsletter.id
+            )
+        )
+    ).scalars().all()
+    await _apply_newsletter_order(db, list(remaining))
     await db.commit()
     return None
 

@@ -1715,6 +1715,15 @@ function NewslettersSection() {
     onError: (e) => toast.error(mutationError(e, "Could not update this issue")),
   })
 
+  const updateOrder = useMutation({
+    mutationFn: ({ id, order }: { id: string; order: number }) =>
+      updateWebsiteNewsletter(id, { display_order: order }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["website-newsletters"] })
+    },
+    onError: (e) => toast.error(mutationError(e, "Could not update order")),
+  })
+
   if (issuesLoading || leadsLoading) return <Spinner />
   if (issuesError || leadsError) {
     return (
@@ -1742,7 +1751,7 @@ function NewslettersSection() {
           </button>
         </div>
         <div className="flex flex-col gap-2">
-          {issues.map((n) => (
+          {issues.map((n, index) => (
             <NewsletterLeadRow
               key={n.id}
               coverUrl={n.cover_url}
@@ -1751,7 +1760,12 @@ function NewslettersSection() {
               href={resolveWebsiteAsset(n.file_url)}
               linkLabel="Open PDF"
               hidden={!n.is_active}
-              meta={`Order ${n.display_order}`}
+              meta={`Order #${n.display_order}`}
+              onMoveUp={() => updateOrder.mutate({ id: n.id, order: Math.max(1, n.display_order - 1) })}
+              onMoveDown={() => updateOrder.mutate({ id: n.id, order: n.display_order + 1 })}
+              canMoveUp={index > 0}
+              canMoveDown={index < issues.length - 1}
+              reorderDisabled={updateOrder.isPending}
               onToggle={() => toggleActive.mutate(n)}
               toggleDisabled={toggleActive.isPending}
               toggleLabel={n.is_active ? "Hide issue" : "Show issue"}
@@ -1829,6 +1843,7 @@ function NewslettersSection() {
         <NewsletterModal
           key={modal.issue?.id ?? "new"}
           issue={modal.issue}
+          allIssues={issues}
           onClose={() => setModal({ open: false, issue: null })}
         />
       )}
@@ -1844,6 +1859,11 @@ function NewsletterLeadRow({
   linkLabel,
   hidden,
   meta,
+  onMoveUp,
+  onMoveDown,
+  canMoveUp = false,
+  canMoveDown = false,
+  reorderDisabled = false,
   onToggle,
   toggleDisabled,
   toggleLabel,
@@ -1857,6 +1877,11 @@ function NewsletterLeadRow({
   linkLabel: string
   hidden: boolean
   meta: string
+  onMoveUp?: () => void
+  onMoveDown?: () => void
+  canMoveUp?: boolean
+  canMoveDown?: boolean
+  reorderDisabled?: boolean
   onToggle: () => void
   toggleDisabled?: boolean
   toggleLabel: string
@@ -1885,6 +1910,29 @@ function NewsletterLeadRow({
       </div>
       <div className="flex items-center gap-1 shrink-0">
         <ActiveToggle active={!hidden} label={toggleLabel} onToggle={onToggle} disabled={toggleDisabled} />
+        {onMoveUp && onMoveDown && (
+          <div className="flex items-center border border-border rounded-lg overflow-hidden bg-muted/40 ml-1 mr-1">
+            <button
+              type="button"
+              disabled={reorderDisabled || !canMoveUp}
+              onClick={onMoveUp}
+              className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-20 transition-colors cursor-pointer"
+              title="Move order up (#1 is first)"
+            >
+              <ChevronUp size={14} />
+            </button>
+            <div className="w-[1px] h-4 bg-border" />
+            <button
+              type="button"
+              disabled={reorderDisabled || !canMoveDown}
+              onClick={onMoveDown}
+              className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-20 transition-colors cursor-pointer"
+              title="Move order down"
+            >
+              <ChevronDown size={14} />
+            </button>
+          </div>
+        )}
         <button
           onClick={onEdit}
           className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
@@ -1906,18 +1954,22 @@ function NewsletterLeadRow({
 
 function NewsletterModal({
   issue,
+  allIssues,
   onClose,
 }: {
   issue: WebsiteNewsletter | null
+  allIssues: WebsiteNewsletter[]
   onClose: () => void
 }) {
   const qc = useQueryClient()
   const toast = useToast()
+  const nextOrder = allIssues.reduce((m, item) => Math.max(m, item.display_order), 0) + 1
+  const maxOrder = issue ? Math.max(allIssues.length, 1) : allIssues.length + 1
   const [title, setTitle] = useState(issue?.title ?? "")
   const [issueDate, setIssueDate] = useState(issue?.issue_date ?? "")
   const [coverUrl, setCoverUrl] = useState(issue?.cover_url ?? "")
   const [fileUrl, setFileUrl] = useState(issue?.file_url ?? "")
-  const [order, setOrder] = useState(String(issue?.display_order ?? 0))
+  const [order, setOrder] = useState(String(issue ? issue.display_order : nextOrder))
   const [active, setActive] = useState(issue?.is_active ?? true)
 
   const save = useMutation({
@@ -1925,21 +1977,25 @@ function NewsletterModal({
       if (!title.trim()) throw new Error("Title is required")
       if (!issueDate.trim()) throw new Error("Issue date is required")
       if (!fileUrl.trim()) throw new Error("File URL is required")
+      const parsedOrder = Math.floor(Number(order))
+      if (!Number.isFinite(parsedOrder) || parsedOrder < 1) {
+        throw new Error("Display order must be 1 or greater")
+      }
       const payload = {
         title: title.trim(),
         issue_date: issueDate.trim(),
         cover_url: coverUrl.trim() || null,
         file_url: fileUrl.trim(),
-        display_order: Number(order) || 0,
+        display_order: parsedOrder,
         is_active: active,
       }
       return issue
         ? updateWebsiteNewsletter(issue.id, payload)
         : createWebsiteNewsletter(payload)
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ["website-newsletters"] })
-      toast.success("Newsletter issue saved — the public site updates immediately")
+      toast.success(`“${saved.title}” saved — order #${saved.display_order}`)
       onClose()
     },
     onError: (e) => toast.error(mutationError(e, "Could not save this issue")),
@@ -1985,12 +2041,14 @@ function NewsletterModal({
             Display Order (Starts from 1)
           </span>
           <input
-            type="number" min={1} step={1} value={order}
+            type="number" min={1} max={maxOrder} step={1} value={order}
             onChange={(e) => setOrder(e.target.value)}
             placeholder="1, 2, 3..."
             className="h-10 px-3 bg-background border border-border rounded-xl text-sm focus:outline-none focus:border-primary text-foreground tabular-nums"
           />
-          <span className="text-[10px] text-muted-foreground">Auto-renumbers with no duplicates</span>
+          <span className="text-[10px] text-muted-foreground">
+            Unique position (1–{maxOrder}); other issues shift automatically
+          </span>
         </label>
         <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer self-end pb-2.5">
           <input
