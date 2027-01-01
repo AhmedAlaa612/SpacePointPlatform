@@ -547,3 +547,92 @@ async def test_users_filter_options_and_intern_multi_filters(db, client):
     assert data_row[header_map["Country"]] == "United Arab Emirates"
     assert data_row[header_map["Letter Status"]] == "Signed"
     assert data_row[header_map["Duration (Weeks)"]] == 8
+
+
+@pytest.mark.asyncio
+async def test_learner_role_request_cv_dossier_excel_links_and_bulk_zip(db, client, monkeypatch):
+    import zipfile
+    import openpyxl
+    from app.models.internship import RoleRequest
+    from app.services import storage
+
+    admin = await _make_user(db, roles=[UserRole.admin], full_name="Admin")
+    intern = await _make_user(db, roles=[UserRole.intern], full_name="Learner Intern")
+
+    cv_path = f"intern/{intern.id}.pdf"
+    letter_path = f"signed/{intern.id}.pdf"
+    db.add(RoleRequest(
+        requester_user_id=intern.id,
+        target_role="intern",
+        status="approved",
+        details={"cv_path": cv_path},
+    ))
+    db.add(InternProfile(
+        user_id=intern.id,
+        ref_number="99/2027",
+        letter_date=date(2027, 1, 1),
+        letter_path=f"unsigned/{intern.id}.pdf",
+        signed_letter_path=letter_path,
+        letter_signed_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
+    ))
+    await db.commit()
+
+    async def _fake_resolve_url(bucket, path, fallback_url=None, expires_in=3600, *, backend=None):
+        if path:
+            return f"https://storage.test/{bucket}/{path}?exp={expires_in}"
+        return fallback_url
+
+    async def _fake_download_file(bucket, path, *, backend=None):
+        return b"%PDF-1.4 fake-pdf-bytes"
+
+    monkeypatch.setattr(storage, "resolve_url", _fake_resolve_url)
+    monkeypatch.setattr(storage, "download_file", _fake_download_file)
+
+    # 1. Dossier surfaces RoleRequest CV and Internship Letters
+    dossier_resp = await client.get(f"/admin/users/{intern.id}/documents", headers=_headers(admin))
+    assert dossier_resp.status_code == 200, dossier_resp.text
+    labels = [it["label"] for it in dossier_resp.json()["items"]]
+    assert "CV / Resume" in labels
+    assert "Signed Internship Letter" in labels
+
+    # 2. Excel export includes clickable 7-day signed URL columns for selected docs
+    xlsx_resp = await client.get(
+        "/admin/users/export.xlsx",
+        params=[
+            ("view", "staff"),
+            ("role", "intern"),
+            ("q", intern.email),
+            ("include_docs", "cv"),
+            ("include_docs", "internship_letter"),
+        ],
+        headers=_headers(admin),
+    )
+    assert xlsx_resp.status_code == 200, xlsx_resp.text
+    wb = openpyxl.load_workbook(io.BytesIO(xlsx_resp.content))
+    ws = wb.active
+    headers_row = [c.value for c in ws[1]]
+    cv_col = headers_row.index("CV / Resume") + 1
+    letter_col = headers_row.index("Internship Letter") + 1
+    cv_cell = ws.cell(row=2, column=cv_col)
+    letter_cell = ws.cell(row=2, column=letter_col)
+    assert cv_cell.value == f"https://storage.test/cvs/{cv_path}?exp=604800"
+    assert cv_cell.hyperlink is not None and cv_cell.hyperlink.target == cv_cell.value
+    assert letter_cell.value == f"https://storage.test/internship-letters/{letter_path}?exp=604800"
+    assert letter_cell.hyperlink is not None
+
+    # 3. Bulk filtered Docs ZIP bundles the selected CV inside the intern's folder
+    zip_resp = await client.get(
+        "/admin/users/documents/export.zip",
+        params=[
+            ("view", "staff"),
+            ("role", "intern"),
+            ("q", intern.email),
+            ("include_docs", "cv"),
+        ],
+        headers=_headers(admin),
+    )
+    assert zip_resp.status_code == 200, zip_resp.text
+    assert zip_resp.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(zip_resp.content)) as zf:
+        names = zf.namelist()
+        assert any(name.startswith("Learner_Intern/CV_Resume") and name.endswith(".pdf") for name in names), names

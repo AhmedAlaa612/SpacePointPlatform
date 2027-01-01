@@ -26,11 +26,13 @@ from app.models.application import Application
 from app.models.certificate import Certificate
 from app.models.document import Document
 from app.models.enums import CertificateType
+from app.models.instructors.applicant_profile import ApplicantProfile
 from app.models.instructors.checklist import ChecklistModule
 from app.models.instructors.instructor_document import InstructorDocument
 from app.models.instructors.instructor_profile import InstructorProfile
 from app.models.instructors.module_submission import ModuleSubmission
 from app.models.instructors.payment import PaymentLetter
+from app.models.internship import InternProfile, RoleRequest
 from app.models.user import User
 from app.services import storage
 
@@ -104,6 +106,8 @@ def _normalize_category(doc_type: str) -> str:
         return "cv"
     if "contract" in dt:
         return "contract"
+    if "internship" in dt and "letter" in dt:
+        return "internship_letter"
     if "payment" in dt or "letter" in dt:
         return "payment_letters"
     if "module" in dt or "submission" in dt:
@@ -157,8 +161,9 @@ async def get_user_document_items(
             continue
         items_to_fetch.append((label, doc.bucket, doc.file_path, doc.file_url))
 
-    # 2. Application CV / Resume
+    # 2. CV / Resume (from Applications, ApplicantProfile, and Learners-Portal RoleRequests)
     if allowed_cats is None or "cv" in allowed_cats:
+        seen_cv_paths: set[str] = set()
         applications = (
             await db.execute(
                 select(Application)
@@ -168,7 +173,45 @@ async def get_user_document_items(
         ).scalars().all()
         for app_row in applications:
             if app_row.cv_path or app_row.cv_url:
-                items_to_fetch.append(("CV_Resume", "cvs", app_row.cv_path, app_row.cv_url))
+                key = app_row.cv_path or app_row.cv_url or ""
+                if key not in seen_cv_paths:
+                    seen_cv_paths.add(key)
+                    items_to_fetch.append(("CV_Resume", "cvs", app_row.cv_path, app_row.cv_url))
+
+        applicant_profile = (
+            await db.execute(select(ApplicantProfile).where(ApplicantProfile.user_id == user_id))
+        ).scalars().first()
+        if applicant_profile and applicant_profile.cv_path and applicant_profile.cv_path not in seen_cv_paths:
+            seen_cv_paths.add(applicant_profile.cv_path)
+            items_to_fetch.append(("CV_Resume", "cvs", applicant_profile.cv_path, None))
+
+        role_reqs = (
+            await db.execute(
+                select(RoleRequest)
+                .where(RoleRequest.requester_user_id == user_id)
+                .order_by(RoleRequest.created_at.desc())
+            )
+        ).scalars().all()
+        for rr in role_reqs:
+            details = rr.details or {}
+            rr_cv_path = details.get("cv_path")
+            rr_cv_url = details.get("cv_url")
+            if rr_cv_path or rr_cv_url:
+                key = rr_cv_path or rr_cv_url or ""
+                if key not in seen_cv_paths:
+                    seen_cv_paths.add(key)
+                    items_to_fetch.append(("CV_Resume", "cvs", rr_cv_path, rr_cv_url))
+
+    # 2b. Internship Letter (signed or generated)
+    if allowed_cats is None or "internship_letter" in allowed_cats:
+        ip = (
+            await db.execute(select(InternProfile).where(InternProfile.user_id == user_id))
+        ).scalars().first()
+        if ip:
+            if ip.signed_letter_path:
+                items_to_fetch.append(("Signed_Internship_Letter", "internship-letters", ip.signed_letter_path, None))
+            elif (include_generated or (allowed_cats is not None and "internship_letter" in allowed_cats)) and ip.letter_path:
+                items_to_fetch.append(("Internship_Letter", "internship-letters", ip.letter_path, None))
 
     # 3. Module Submissions (checklist onboarding modules) - excluded unless explicitly requested
     if include_module_submissions or (allowed_cats is not None and "module_submissions" in allowed_cats):
@@ -308,6 +351,7 @@ async def build_multi_users_documents_zip(
     include_generated: bool = False,
     include_module_submissions: bool = False,
     document_types: Sequence[str] | None = None,
+    filename_prefix: str = "instructors_documents",
 ) -> tuple[bytes, str]:
     """Compile uploaded documents for multiple users into a single ZIP archive,
     with a dedicated folder for each user named after them.
@@ -357,6 +401,6 @@ async def build_multi_users_documents_zip(
 
     zip_buffer.seek(0)
     zip_bytes = zip_buffer.getvalue()
-    zip_filename = f"instructors_documents_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.zip"
+    zip_filename = f"{filename_prefix}_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.zip"
 
     return zip_bytes, zip_filename

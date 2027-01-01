@@ -1,16 +1,17 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useSearch } from "@tanstack/react-router"
-import { Trash2, UserPlus, FileText, Pencil, UserX, UserCheck, FileSpreadsheet, X } from "lucide-react"
+import { Trash2, UserPlus, FileText, Pencil, UserX, UserCheck, FileSpreadsheet, FolderArchive, ChevronDown, X } from "lucide-react"
 import type { Role, User } from "@/types/shared"
 import { ROLE_LABEL } from "@/types/shared"
 import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { UserProfileModal } from "@/components/UserProfileModal"
 import { AVATAR_PRESETS } from "@/components/games/avatarPresets"
 import type { Team } from "@/types/interns"
-import { getUsersPagedApi, getUsersFilterOptionsApi, exportUsersExcelApi, createUserApi, updateUserApi, deleteUserApi, getUserPasswordResetLinkApi } from "@/api/admin/users"
+import { getUsersPagedApi, getUsersFilterOptionsApi, exportUsersExcelApi, exportUsersDocsZipApi, createUserApi, updateUserApi, deleteUserApi, getUserPasswordResetLinkApi } from "@/api/admin/users"
 import { listAdminAffiliationsApi } from "@/api/affiliations"
 import { MultiFilterPopover, type MultiFilterGroup } from "@/components/ui/MultiFilterPopover"
+import { useToast } from "@/components/ui/toast"
 import { getTeamsApi, addTeamMemberApi } from "@/api/interns/teams"
 import { listAdminTemplatesApi, adminGenerateDocumentApi } from "@/api/documents"
 import { getSettingsApi } from "@/api/admin/settings"
@@ -24,6 +25,18 @@ import { CityNameSelect } from "@/components/ui/CitySelect"
 import { OrgGrantsAndQuotasForm, type OrgGrantsAndQuotasData } from "@/components/organization/OrgGrantsAndQuotasForm"
 
 const ALL_ROLES: Role[] = ["admin", "intern", "leader", "applicant", "instructor", "facilitator", "ambassador", "teacher", "operations", "coo", "storekeeper", "student", "judge", "lms_author", "observer", "organization", "mentor", "bd_applicant", "bd_partner", "developer"]
+
+const EXPORT_DOC_OPTIONS: Array<{ key: string; label: string }> = [
+  { key: "cv", label: "CV / Resume" },
+  { key: "internship_letter", label: "Internship Letter" },
+  { key: "contract", label: "Instructor Contract" },
+  { key: "emirates_id", label: "Emirates ID" },
+  { key: "passport", label: "Passport" },
+  { key: "visa", label: "Visa" },
+  { key: "clearance", label: "Police Clearance" },
+  { key: "photo", label: "Photo" },
+  { key: "certificates", label: "Certificates" },
+]
 
 const roleBadgeColor: Record<Role, string> = {
   admin: "bg-foreground text-background",
@@ -61,6 +74,7 @@ export default function Users() {
     role?: Role | "all"
   }
   const queryClient = useQueryClient()
+  const toast = useToast()
   const [createOpen, setCreateOpen] = useState(false)
   const [changePasswordUser, setChangePasswordUser] = useState<User | null>(null)
   const [resetLinkData, setResetLinkData] = useState<{ user: User; url: string } | null>(null)
@@ -82,6 +96,10 @@ export default function Users() {
   const [letterStatusFilters, setLetterStatusFilters] = useState<string[]>([])
   const [durationFilters, setDurationFilters] = useState<string[]>([])
   const [exportingCsv, setExportingCsv] = useState(false)
+  const [exportingZip, setExportingZip] = useState(false)
+  const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const [exportDocs, setExportDocs] = useState<string[]>([])
+  const exportMenuRef = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<"staff" | "students" | "organizations">(
     searchView === "students" || searchView === "organizations"
       ? searchView
@@ -474,12 +492,51 @@ export default function Users() {
     }
   }
 
+  useEffect(() => {
+    if (!exportMenuOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false)
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExportMenuOpen(false)
+    }
+    document.addEventListener("mousedown", onDown)
+    document.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onDown)
+      document.removeEventListener("keydown", onKey)
+    }
+  }, [exportMenuOpen])
+
   const handleExportExcel = async () => {
     try {
       setExportingCsv(true)
-      await exportUsersExcelApi(activeFilters)
+      await exportUsersExcelApi({
+        ...activeFilters,
+        include_docs: exportDocs.length > 0 ? exportDocs : undefined,
+      })
+      setExportMenuOpen(false)
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to export Excel")
     } finally {
       setExportingCsv(false)
+    }
+  }
+
+  const handleExportDocsZip = async () => {
+    try {
+      setExportingZip(true)
+      await exportUsersDocsZipApi({
+        ...activeFilters,
+        include_docs: exportDocs.length > 0 ? exportDocs : undefined,
+      })
+      setExportMenuOpen(false)
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to download documents ZIP")
+    } finally {
+      setExportingZip(false)
     }
   }
 
@@ -547,24 +604,113 @@ export default function Users() {
               />
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {isInternFilter && (
-                <button
-                  type="button"
-                  onClick={() => void handleExportExcel()}
-                  disabled={exportingCsv || totalUsers === 0}
-                  className="flex items-center gap-1.5 h-9 px-3 sm:px-3.5 border border-border bg-card text-foreground text-xs sm:text-sm font-medium rounded-xl hover:bg-muted transition-colors shrink-0 disabled:opacity-50 whitespace-nowrap"
-                >
-                  <FileSpreadsheet size={14} />
-                  <span>
-                    {exportingCsv ? (
-                      "Exporting…"
-                    ) : (
-                      <>
-                        <span className="hidden sm:inline">Export </span>Excel
-                      </>
+              {!organizationsOnly && (
+                <div ref={exportMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setExportMenuOpen((v) => !v)}
+                    disabled={totalUsers === 0}
+                    className={cn(
+                      "flex items-center gap-1.5 h-9 px-3 sm:px-3.5 border bg-card text-xs sm:text-sm font-medium rounded-xl hover:bg-muted transition-colors shrink-0 disabled:opacity-50 whitespace-nowrap cursor-pointer",
+                      exportMenuOpen || exportDocs.length > 0
+                        ? "border-primary text-primary"
+                        : "border-border text-foreground",
                     )}
-                  </span>
-                </button>
+                  >
+                    <FileSpreadsheet size={14} />
+                    <span>
+                      Export{exportDocs.length > 0 ? ` (${exportDocs.length})` : ""}
+                    </span>
+                    <ChevronDown size={13} className={cn("transition-transform", exportMenuOpen && "rotate-180")} />
+                  </button>
+
+                  {exportMenuOpen && (
+                    <div className="absolute right-0 top-full z-50 mt-1.5 w-72 rounded-xl border border-border bg-card shadow-xl p-3 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-foreground">
+                          Include document links / files
+                        </span>
+                        <div className="flex items-center gap-2 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => setExportDocs(EXPORT_DOC_OPTIONS.map((o) => o.key))}
+                            className="font-semibold text-primary hover:underline cursor-pointer"
+                          >
+                            All
+                          </button>
+                          {exportDocs.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setExportDocs([])}
+                              className="font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-1 max-h-52 overflow-y-auto pr-1">
+                        {EXPORT_DOC_OPTIONS.map((doc) => {
+                          const checked = exportDocs.includes(doc.key)
+                          return (
+                            <label
+                              key={doc.key}
+                              className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs hover:bg-secondary cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setExportDocs((prev) =>
+                                    prev.includes(doc.key)
+                                      ? prev.filter((k) => k !== doc.key)
+                                      : [...prev, doc.key],
+                                  )
+                                }
+                                className="accent-primary shrink-0"
+                              />
+                              <span className={checked ? "font-semibold text-foreground" : "text-foreground"}>
+                                {doc.label}
+                              </span>
+                            </label>
+                          )
+                        })}
+                      </div>
+
+                      <p className="text-[11px] text-muted-foreground leading-snug">
+                        Excel links stay valid for 7 days. Leave unchecked for names &amp; details only (or all uploaded docs in ZIP).
+                      </p>
+
+                      <div className="flex flex-col gap-1.5 pt-1 border-t border-border">
+                        <button
+                          type="button"
+                          onClick={() => void handleExportExcel()}
+                          disabled={exportingCsv || exportingZip || totalUsers === 0}
+                          className="w-full h-8 px-3 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                        >
+                          <FileSpreadsheet size={13} />
+                          <span>{exportingCsv ? "Exporting Excel…" : "Export Excel (.xlsx)"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleExportDocsZip()}
+                          disabled={exportingZip || exportingCsv || totalUsers === 0}
+                          className="w-full h-8 px-3 rounded-[10px] border border-border bg-background text-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-muted disabled:opacity-50 cursor-pointer"
+                        >
+                          <FolderArchive size={13} />
+                          <span>
+                            {exportingZip
+                              ? "Building ZIP…"
+                              : exportDocs.length > 0
+                                ? `Download ${exportDocs.length} Doc Type${exportDocs.length === 1 ? "" : "s"} (ZIP)`
+                                : "Download All Docs (ZIP)"}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
               <button
                 data-tour="admin-new-user-btn"

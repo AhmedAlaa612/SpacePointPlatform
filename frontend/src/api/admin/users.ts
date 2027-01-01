@@ -22,6 +22,7 @@ export interface UsersFilterParams {
   start_to?: string
   letter_statuses?: string[]
   duration_weeks?: number[]
+  include_docs?: string[]
 }
 
 export interface UsersFilterOptions {
@@ -79,6 +80,38 @@ export const exportUsersExcelApi = async (params: UsersFilterParams) => {
   a.click()
   document.body.removeChild(a)
   URL.revokeObjectURL(url)
+}
+
+export const exportUsersDocsZipApi = async (params: UsersFilterParams) => {
+  try {
+    const res = await api.get("/admin/users/documents/export.zip", {
+      params: toSearchParams(params as Record<string, unknown>),
+      responseType: "blob",
+    })
+    const blob = res.data as Blob
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = params.role === "intern" ? "interns_documents.zip" : "users_documents.zip"
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  } catch (err: any) {
+    let msg = "Failed to download documents ZIP"
+    if (err?.response?.data instanceof Blob) {
+      try {
+        const text = await err.response.data.text()
+        const json = JSON.parse(text)
+        if (json.detail) msg = json.detail
+      } catch {
+        // fallback
+      }
+    } else if (err?.response?.data?.detail) {
+      msg = err.response.data.detail
+    }
+    throw new Error(msg)
+  }
 }
 
 export const exportUsersCsvApi = async (params: UsersFilterParams) => {

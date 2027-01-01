@@ -94,7 +94,7 @@ export function ApplyAsInternModal({
   const universityRequired = isFieldRequired(fields, "university", false)
   const studentIdEnabled = isFieldEnabled(fields, "university_id_number", true)
   const studentIdRequired = isFieldRequired(fields, "university_id_number", false)
-  const cvRequired = isFieldRequired(fields, "cv", false)
+  const cvRequired = isFieldRequired(fields, "cv", true)
   const cvEnabled = isFieldEnabled(fields, "cv", true)
 
   const handleSubmit = async (e: React.FormEvent) => {

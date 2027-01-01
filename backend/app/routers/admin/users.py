@@ -24,7 +24,7 @@ from app.models.certificate import Certificate
 from app.models.document import Document
 from app.models.enums import CertificateType, UserRole
 from app.models.id_card import IdCard
-from app.models.internship import InternProfile
+from app.models.internship import InternProfile, RoleRequest
 from app.models.lms.author_profile import LmsAuthorProfile
 from app.models.inventory.city import City
 from app.models.instructors.applicant_profile import ApplicantProfile
@@ -46,7 +46,11 @@ from app.services.documents.card_id import format_card_id
 from app.services import storage, user as user_service
 from app.services.countries import COUNTRY_NAMES
 from app.services.documents.id_card import ensure_card_id, render_card_back_png, render_card_png
-from app.services.documents.user_zip import build_user_documents_zip
+from app.services.documents.user_zip import (
+    _normalize_category,
+    build_multi_users_documents_zip,
+    build_user_documents_zip,
+)
 
 router = APIRouter(prefix="/users", tags=["admin"])
 
@@ -639,6 +643,166 @@ def _csv_cell(val: object) -> str:
     return s
 
 
+_EXPORT_DOC_URL_EXPIRES_IN = 60 * 60 * 24 * 7  # 7 days (max S3/R2/Supabase presign window)
+
+_EXPORT_DOC_SPECS: list[tuple[str, str]] = [
+    ("cv", "CV / Resume"),
+    ("internship_letter", "Internship Letter"),
+    ("contract", "Instructor Contract"),
+    ("emirates_id", "Emirates ID"),
+    ("passport", "Passport"),
+    ("visa", "Visa"),
+    ("clearance", "Police Clearance"),
+    ("photo", "Photo"),
+    ("certificates", "Certificates"),
+]
+_EXPORT_DOC_LABELS = dict(_EXPORT_DOC_SPECS)
+
+
+async def _resolve_user_doc_links(
+    db: AsyncSession,
+    users: list[User],
+    include_docs: list[str],
+    expires_in: int = _EXPORT_DOC_URL_EXPIRES_IN,
+) -> dict[UUID, dict[str, str]]:
+    """Batch-resolve direct signed document URLs for a list of users."""
+    if not users or not include_docs:
+        return {}
+
+    wanted = [k for k, _ in _EXPORT_DOC_SPECS if k in include_docs]
+    if not wanted:
+        return {}
+    wanted_set = set(wanted)
+    user_ids = [u.id for u in users]
+    links: dict[UUID, dict[str, str]] = {uid: {} for uid in user_ids}
+
+    vault_keys = wanted_set & {"cv", "emirates_id", "passport", "visa", "clearance", "photo"}
+    vault_by_user: dict[UUID, dict[str, InstructorDocument]] = {}
+    if vault_keys:
+        v_rows = (
+            await db.execute(
+                select(InstructorDocument)
+                .where(InstructorDocument.user_id.in_(user_ids))
+                .order_by(InstructorDocument.uploaded_at.desc())
+            )
+        ).scalars().all()
+        for doc in v_rows:
+            cat = _normalize_category(doc.document_type or "other")
+            if cat in ("clearance_1", "clearance_2"):
+                cat = "clearance"
+            if cat in vault_keys:
+                bucket_map = vault_by_user.setdefault(doc.user_id, {})
+                if cat not in bucket_map:
+                    bucket_map[cat] = doc
+
+    if "cv" in wanted_set:
+        ap_map = {
+            ap.user_id: ap
+            for ap in (
+                await db.execute(select(ApplicantProfile).where(ApplicantProfile.user_id.in_(user_ids)))
+            ).scalars().all()
+        }
+        rr_rows = (
+            await db.execute(
+                select(RoleRequest)
+                .where(RoleRequest.requester_user_id.in_(user_ids))
+                .order_by(RoleRequest.created_at.desc())
+            )
+        ).scalars().all()
+        rr_cv_by_user: dict[UUID, tuple[str | None, str | None]] = {}
+        for rr in rr_rows:
+            if rr.requester_user_id in rr_cv_by_user:
+                continue
+            details = rr.details or {}
+            if details.get("cv_path") or details.get("cv_url"):
+                rr_cv_by_user[rr.requester_user_id] = (details.get("cv_path"), details.get("cv_url"))
+
+        emails = {(u.email or "").strip().lower() for u in users if u.email}
+        app_cv_by_email: dict[str, tuple[str | None, str | None]] = {}
+        if emails:
+            app_rows = (
+                await db.execute(
+                    select(Application)
+                    .where(func.lower(Application.email).in_(emails))
+                    .order_by(Application.created_at.desc())
+                )
+            ).scalars().all()
+            for app_row in app_rows:
+                em = (app_row.email or "").strip().lower()
+                if em and em not in app_cv_by_email and (app_row.cv_path or app_row.cv_url):
+                    app_cv_by_email[em] = (app_row.cv_path, app_row.cv_url)
+
+        for u in users:
+            url = None
+            rr_cv = rr_cv_by_user.get(u.id)
+            if rr_cv:
+                url = await storage.resolve_url("cvs", rr_cv[0], rr_cv[1], expires_in=expires_in)
+            if not url:
+                ap = ap_map.get(u.id)
+                if ap and ap.cv_path:
+                    url = await storage.resolve_url("cvs", ap.cv_path, None, expires_in=expires_in)
+            if not url and u.email:
+                app_cv = app_cv_by_email.get(u.email.strip().lower())
+                if app_cv:
+                    url = await storage.resolve_url("cvs", app_cv[0], app_cv[1], expires_in=expires_in)
+            if not url:
+                v_cv = vault_by_user.get(u.id, {}).get("cv")
+                if v_cv:
+                    url = await storage.resolve_url(v_cv.bucket, v_cv.file_path, v_cv.file_url, expires_in=expires_in)
+            if url:
+                links[u.id]["cv"] = url
+
+    if "internship_letter" in wanted_set:
+        ip_rows = (
+            await db.execute(select(InternProfile).where(InternProfile.user_id.in_(user_ids)))
+        ).scalars().all()
+        for ip in ip_rows:
+            path = ip.signed_letter_path or ip.letter_path
+            if path:
+                url = await storage.resolve_url("internship-letters", path, None, expires_in=expires_in)
+                if url:
+                    links[ip.user_id]["internship_letter"] = url
+
+    if "contract" in wanted_set:
+        prof_rows = (
+            await db.execute(select(InstructorProfile).where(InstructorProfile.user_id.in_(user_ids)))
+        ).scalars().all()
+        for prof in prof_rows:
+            path = prof.signed_contract_path or prof.contract_path
+            fallback = prof.signed_contract_url or prof.contract_url
+            if path or fallback:
+                url = await storage.resolve_url("contracts", path, fallback, expires_in=expires_in)
+                if url:
+                    links[prof.user_id]["contract"] = url
+
+    for vkey in vault_keys - {"cv"}:
+        for u in users:
+            doc = vault_by_user.get(u.id, {}).get(vkey)
+            if doc:
+                url = await storage.resolve_url(doc.bucket, doc.file_path, doc.file_url, expires_in=expires_in)
+                if url:
+                    links[u.id][vkey] = url
+
+    if "certificates" in wanted_set:
+        cert_rows = (
+            await db.execute(
+                select(Certificate)
+                .where(Certificate.user_id.in_(user_ids))
+                .order_by(Certificate.generated_at.desc())
+            )
+        ).scalars().all()
+        seen_cert: set[UUID] = set()
+        for cert in cert_rows:
+            if cert.user_id in seen_cert:
+                continue
+            url = await storage.resolve_url(cert.bucket, cert.file_path, cert.file_url, expires_in=expires_in)
+            if url:
+                seen_cert.add(cert.user_id)
+                links[cert.user_id]["certificates"] = url
+
+    return links
+
+
 async def _collect_users_export_data(
     db: AsyncSession,
     *,
@@ -658,8 +822,9 @@ async def _collect_users_export_data(
     start_to: date | None,
     letter_statuses: list[str] | None,
     duration_weeks: list[int] | None,
-) -> tuple[str, list[str], list[list[object]], str]:
-    """Return `(sheet_name, headers, rows, base_filename)` for CSV and Excel exports."""
+    include_docs: list[str] | None = None,
+) -> tuple[str, list[str], list[list[object]], str, set[int]]:
+    """Return `(sheet_name, headers, rows, base_filename, hyperlink_col_indices)` for CSV and Excel exports."""
     _, list_stmt, bad_role = _build_filtered_user_queries(
         view=view,
         role=role,
@@ -681,6 +846,9 @@ async def _collect_users_export_data(
     users = [] if bad_role else list((await db.execute(list_stmt)).scalars().all())
     user_ids = [u.id for u in users]
     aff_map = await load_affiliations_map(db, {u.affiliation_id for u in users if u.affiliation_id})
+
+    selected_doc_keys = [k for k, _ in _EXPORT_DOC_SPECS if include_docs and k in include_docs]
+    doc_links = await _resolve_user_doc_links(db, users, selected_doc_keys) if selected_doc_keys else {}
 
     if role == "intern":
         ip_map = (
@@ -722,6 +890,9 @@ async def _collect_users_export_data(
             "Invite Code Used",
             "Card ID",
         ]
+        doc_start_idx = len(headers)
+        headers.extend(_EXPORT_DOC_LABELS[k] for k in selected_doc_keys)
+        link_cols = set(range(doc_start_idx, len(headers)))
         rows: list[list[object]] = []
         for u in users:
             aff = aff_map.get(u.affiliation_id) if u.affiliation_id else None
@@ -733,6 +904,7 @@ async def _collect_users_export_data(
             )
             ls = _intern_letter_status(ip)
             ls_label = {"signed": "Signed", "unsigned": "Awaiting signature", "no_letter": "No letter"}.get(ls or "", "")
+            u_links = doc_links.get(u.id, {})
             rows.append([
                 u.full_name,
                 u.email,
@@ -752,8 +924,9 @@ async def _collect_users_export_data(
                 u.status or "",
                 u.invitation_code_used or "",
                 format_card_id(u.card_number, u.roles) if u.card_number is not None else "",
+                *(u_links.get(k, "") for k in selected_doc_keys),
             ])
-        return "Interns", headers, rows, "interns_export"
+        return "Interns", headers, rows, "interns_export", link_cols
 
     headers = [
         "Full Name",
@@ -767,9 +940,13 @@ async def _collect_users_export_data(
         "Created At",
         "Card ID",
     ]
+    doc_start_idx = len(headers)
+    headers.extend(_EXPORT_DOC_LABELS[k] for k in selected_doc_keys)
+    link_cols = set(range(doc_start_idx, len(headers)))
     rows = []
     for u in users:
         aff = aff_map.get(u.affiliation_id) if u.affiliation_id else None
+        u_links = doc_links.get(u.id, {})
         rows.append([
             u.full_name,
             u.email,
@@ -781,8 +958,9 @@ async def _collect_users_export_data(
             u.invitation_code_used or "",
             u.created_at.date().isoformat() if u.created_at else "",
             format_card_id(u.card_number, u.roles) if u.card_number is not None else "",
+            *(u_links.get(k, "") for k in selected_doc_keys),
         ])
-    return "Users", headers, rows, "users_export"
+    return "Users", headers, rows, "users_export", link_cols
 
 
 @router.get("/export.xlsx")
@@ -803,6 +981,7 @@ async def export_users_xlsx(
     start_to: date | None = Query(default=None),
     letter_statuses: list[str] | None = Query(default=None),
     duration_weeks: list[int] | None = Query(default=None),
+    include_docs: list[str] | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
@@ -811,7 +990,7 @@ async def export_users_xlsx(
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
 
-    sheet_name, headers, rows, base_filename = await _collect_users_export_data(
+    sheet_name, headers, rows, base_filename, link_cols = await _collect_users_export_data(
         db,
         view=view,
         role=role,
@@ -829,6 +1008,7 @@ async def export_users_xlsx(
         start_to=start_to,
         letter_statuses=letter_statuses,
         duration_weeks=duration_weeks,
+        include_docs=include_docs,
     )
 
     wb = openpyxl.Workbook()
@@ -839,6 +1019,7 @@ async def export_users_xlsx(
     header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
     stripe_fill = PatternFill(start_color="F8F7FB", end_color="F8F7FB", fill_type="solid")
     body_font = Font(name="Calibri", size=11, color="111827")
+    link_font = Font(name="Calibri", size=11, color="2563EB", underline="single")
     thin_side = Side(style="thin", color="E2E8F0")
     row_border = Border(bottom=thin_side)
 
@@ -856,12 +1037,18 @@ async def export_users_xlsx(
         ]
         ws.append(safe_row)
         use_stripe = idx % 2 == 1
-        for cell in ws[idx]:
-            cell.font = body_font
+        for col_zero_idx, cell in enumerate(ws[idx]):
             cell.alignment = Alignment(vertical="center")
             cell.border = row_border
             if use_stripe:
                 cell.fill = stripe_fill
+            raw_val = row_vals[col_zero_idx]
+            if col_zero_idx in link_cols and isinstance(raw_val, str) and raw_val.startswith(("http://", "https://")):
+                cell.value = raw_val
+                cell.hyperlink = raw_val
+                cell.font = link_font
+            else:
+                cell.font = body_font
         ws.row_dimensions[idx].height = 20
 
     # Auto-size columns with sensible min/max bounds
@@ -886,6 +1073,66 @@ async def export_users_xlsx(
     )
 
 
+@router.get("/documents/export.zip")
+async def export_filtered_users_documents_zip(
+    view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),
+    role: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    affiliation_id: UUID | None = Query(default=None),
+    affiliation_ids: list[UUID] | None = Query(default=None),
+    affiliation: str | None = Query(default=None),
+    statuses: list[str] | None = Query(default=None),
+    countries: list[str] | None = Query(default=None),
+    invite_codes: list[str] | None = Query(default=None),
+    onboarded_from: date | None = Query(default=None),
+    onboarded_to: date | None = Query(default=None),
+    work_city_ids: list[UUID] | None = Query(default=None),
+    start_from: date | None = Query(default=None),
+    start_to: date | None = Query(default=None),
+    letter_statuses: list[str] | None = Query(default=None),
+    duration_weeks: list[int] | None = Query(default=None),
+    include_docs: list[str] | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Download selected documents for all currently filtered Users as a single ZIP archive."""
+    _, list_stmt, bad_role = _build_filtered_user_queries(
+        view=view,
+        role=role,
+        q=q,
+        affiliation_id=affiliation_id,
+        affiliation_ids=affiliation_ids,
+        affiliation=affiliation,
+        statuses=statuses,
+        countries=countries,
+        invite_codes=invite_codes,
+        onboarded_from=onboarded_from,
+        onboarded_to=onboarded_to,
+        work_city_ids=work_city_ids,
+        start_from=start_from,
+        start_to=start_to,
+        letter_statuses=letter_statuses,
+        duration_weeks=duration_weeks,
+    )
+    users = [] if bad_role else list((await db.execute(list_stmt)).scalars().all())
+    if not users:
+        raise HTTPException(status_code=404, detail="No matching users found for the current filters.")
+
+    selected_doc_keys = [k for k, _ in _EXPORT_DOC_SPECS if include_docs and k in include_docs]
+    zip_bytes, zip_filename = await build_multi_users_documents_zip(
+        user_ids=[u.id for u in users],
+        db=db,
+        include_generated=True,
+        document_types=selected_doc_keys or None,
+        filename_prefix="interns_documents" if role == "intern" else "users_documents",
+    )
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{zip_filename}"'},
+    )
+
+
 @router.get("/export.csv")
 async def export_users_csv(
     view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),
@@ -904,12 +1151,13 @@ async def export_users_csv(
     start_to: date | None = Query(default=None),
     letter_statuses: list[str] | None = Query(default=None),
     duration_weeks: list[int] | None = Query(default=None),
+    include_docs: list[str] | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
     """Export the currently filtered Users list as UTF-8 CSV (with BOM for Excel).
     When role='intern', includes internship-specific confirmation columns."""
-    _, headers, rows, base_filename = await _collect_users_export_data(
+    _, headers, rows, base_filename, _ = await _collect_users_export_data(
         db,
         view=view,
         role=role,
@@ -927,6 +1175,7 @@ async def export_users_csv(
         start_to=start_to,
         letter_statuses=letter_statuses,
         duration_weeks=duration_weeks,
+        include_docs=include_docs,
     )
 
     buf = io.StringIO()
@@ -1055,14 +1304,54 @@ async def get_user_dossier(id: UUID, db: AsyncSession = Depends(get_db), current
                  f"{COUNTRY_NAMES.get(applicant_profile.country, applicant_profile.country or '')}".strip() or None,
         ))
 
+    seen_cv_keys: set[str] = set()
     app_row = (await db.execute(
         select(Application).where(func.lower(Application.email) == (target.email or "").strip().lower()).order_by(Application.created_at.desc())
     )).scalars().first()
     if app_row and (app_row.cv_url or app_row.cv_path):
+        seen_cv_keys.add(app_row.cv_path or app_row.cv_url or "")
         items.append(DossierItem(
             category="Applicant Pipeline", label="CV / Resume", date=app_row.created_at,
             url=await storage.resolve_url("cvs", app_row.cv_path, app_row.cv_url),
         ))
+
+    if applicant_profile and applicant_profile.cv_path and applicant_profile.cv_path not in seen_cv_keys:
+        seen_cv_keys.add(applicant_profile.cv_path)
+        items.append(DossierItem(
+            category="Applicant Pipeline", label="CV / Resume", date=applicant_profile.created_at,
+            url=await storage.resolve_url("cvs", applicant_profile.cv_path, None),
+        ))
+
+    role_reqs = (await db.execute(
+        select(RoleRequest).where(RoleRequest.requester_user_id == id).order_by(RoleRequest.created_at.desc())
+    )).scalars().all()
+    for rr in role_reqs:
+        details = rr.details or {}
+        rr_cv_path = details.get("cv_path")
+        rr_cv_url = details.get("cv_url")
+        if rr_cv_path or rr_cv_url:
+            key = rr_cv_path or rr_cv_url or ""
+            if key not in seen_cv_keys:
+                seen_cv_keys.add(key)
+                items.append(DossierItem(
+                    category="Applicant Pipeline", label="CV / Resume", date=rr.created_at,
+                    url=await storage.resolve_url("cvs", rr_cv_path, rr_cv_url),
+                ))
+
+    intern_prof = (await db.execute(select(InternProfile).where(InternProfile.user_id == id))).scalars().first()
+    if intern_prof:
+        if intern_prof.letter_path:
+            items.append(DossierItem(
+                category="Internship", label="Internship Letter", date=intern_prof.created_at,
+                url=await storage.resolve_url("internship-letters", intern_prof.letter_path, None),
+                meta=intern_prof.ref_number,
+            ))
+        if intern_prof.signed_letter_path:
+            items.append(DossierItem(
+                category="Internship", label="Signed Internship Letter", date=intern_prof.letter_signed_at or intern_prof.updated_at,
+                url=await storage.resolve_url("internship-letters", intern_prof.signed_letter_path, None),
+                meta=intern_prof.ref_number,
+            ))
 
     profile = (await db.execute(select(InstructorProfile).where(InstructorProfile.user_id == id))).scalars().first()
     if profile:
