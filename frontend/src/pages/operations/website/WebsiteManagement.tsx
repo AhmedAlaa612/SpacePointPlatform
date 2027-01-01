@@ -1751,7 +1751,7 @@ function NewslettersSection() {
           </button>
         </div>
         <div className="flex flex-col gap-2">
-          {issues.map((n, index) => (
+          {issues.map((n) => (
             <NewsletterLeadRow
               key={n.id}
               coverUrl={n.cover_url}
@@ -1760,11 +1760,14 @@ function NewslettersSection() {
               href={resolveWebsiteAsset(n.file_url)}
               linkLabel="Open PDF"
               hidden={!n.is_active}
-              meta={`Order #${n.display_order}`}
-              onMoveUp={() => updateOrder.mutate({ id: n.id, order: Math.max(1, n.display_order - 1) })}
-              onMoveDown={() => updateOrder.mutate({ id: n.id, order: n.display_order + 1 })}
-              canMoveUp={index > 0}
-              canMoveDown={index < issues.length - 1}
+              orderValue={n.display_order}
+              totalCount={issues.length}
+              onMoveToOrder={(pos) =>
+                updateOrder.mutate({
+                  id: n.id,
+                  order: Math.max(1, Math.min(issues.length, pos)),
+                })
+              }
               reorderDisabled={updateOrder.isPending}
               onToggle={() => toggleActive.mutate(n)}
               toggleDisabled={toggleActive.isPending}
@@ -1851,6 +1854,61 @@ function NewslettersSection() {
   )
 }
 
+function NewsletterOrderInput({
+  value,
+  totalCount,
+  disabled,
+  onCommit,
+}: {
+  value: number
+  totalCount: number
+  disabled?: boolean
+  onCommit: (pos: number) => void
+}) {
+  const [text, setText] = useState(String(value))
+  useEffect(() => {
+    setText(String(value))
+  }, [value])
+
+  const commit = () => {
+    const parsed = Number.parseInt(text, 10)
+    if (!Number.isFinite(parsed)) {
+      setText(String(value))
+      return
+    }
+    const clamped = Math.max(1, Math.min(totalCount, parsed))
+    if (clamped === value) {
+      setText(String(value))
+      return
+    }
+    onCommit(clamped)
+    setText(String(clamped))
+  }
+
+  return (
+    <input
+      type="number"
+      aria-label="Issue display order"
+      title={`Display order (1–${totalCount}) — type a number and press Enter to move`}
+      value={text}
+      min={1}
+      max={totalCount}
+      inputMode="numeric"
+      disabled={disabled}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur()
+        if (e.key === "Escape") {
+          setText(String(value))
+          ;(e.target as HTMLInputElement).blur()
+        }
+      }}
+      className="w-11 h-7 px-1 border border-border bg-background text-foreground rounded-lg text-xs font-semibold text-center tabular-nums focus:outline-none focus:border-primary transition-colors disabled:opacity-50 shrink-0"
+    />
+  )
+}
+
 function NewsletterLeadRow({
   coverUrl,
   title,
@@ -1858,11 +1916,9 @@ function NewsletterLeadRow({
   href,
   linkLabel,
   hidden,
-  meta,
-  onMoveUp,
-  onMoveDown,
-  canMoveUp = false,
-  canMoveDown = false,
+  orderValue,
+  totalCount,
+  onMoveToOrder,
   reorderDisabled = false,
   onToggle,
   toggleDisabled,
@@ -1876,11 +1932,9 @@ function NewsletterLeadRow({
   href: string
   linkLabel: string
   hidden: boolean
-  meta: string
-  onMoveUp?: () => void
-  onMoveDown?: () => void
-  canMoveUp?: boolean
-  canMoveDown?: boolean
+  orderValue: number
+  totalCount: number
+  onMoveToOrder?: (pos: number) => void
   reorderDisabled?: boolean
   onToggle: () => void
   toggleDisabled?: boolean
@@ -1890,6 +1944,18 @@ function NewsletterLeadRow({
 }) {
   return (
     <div className="rounded-xl border border-border/60 px-3 py-2.5 flex items-center gap-3 flex-wrap">
+      {onMoveToOrder && totalCount > 1 ? (
+        <NewsletterOrderInput
+          value={orderValue}
+          totalCount={totalCount}
+          disabled={reorderDisabled}
+          onCommit={onMoveToOrder}
+        />
+      ) : (
+        <span className="text-xs font-semibold text-muted-foreground w-7 text-center tabular-nums shrink-0">
+          #{orderValue}
+        </span>
+      )}
       <PhotoThumb src={coverUrl ?? null} name={title} />
       <div className="flex-1 min-w-40">
         <div className="flex items-center gap-2 flex-wrap">
@@ -1905,34 +1971,10 @@ function NewsletterLeadRow({
           <a href={href} target="_blank" rel="noopener noreferrer" className="hover:text-foreground hover:underline">
             {linkLabel}
           </a>
-          <span className="tabular-nums">{meta}</span>
         </div>
       </div>
       <div className="flex items-center gap-1 shrink-0">
         <ActiveToggle active={!hidden} label={toggleLabel} onToggle={onToggle} disabled={toggleDisabled} />
-        {onMoveUp && onMoveDown && (
-          <div className="flex items-center border border-border rounded-lg overflow-hidden bg-muted/40 ml-1 mr-1">
-            <button
-              type="button"
-              disabled={reorderDisabled || !canMoveUp}
-              onClick={onMoveUp}
-              className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-20 transition-colors cursor-pointer"
-              title="Move order up (#1 is first)"
-            >
-              <ChevronUp size={14} />
-            </button>
-            <div className="w-[1px] h-4 bg-border" />
-            <button
-              type="button"
-              disabled={reorderDisabled || !canMoveDown}
-              onClick={onMoveDown}
-              className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-20 transition-colors cursor-pointer"
-              title="Move order down"
-            >
-              <ChevronDown size={14} />
-            </button>
-          </div>
-        )}
         <button
           onClick={onEdit}
           className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
