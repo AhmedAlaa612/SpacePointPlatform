@@ -91,6 +91,7 @@ from app.services.website_events import (
     serialize_website_events,
     unique_mega_event_slug,
     unique_website_event_slug,
+    validate_landing_page_form_connection,
 )
 from app.services.program_web_live import invalidate_program_web_cache
 
@@ -184,7 +185,7 @@ async def admin_list_website_events(
             )
         )
     ).scalars().all()
-    return await serialize_website_events(db, rows)
+    return await serialize_website_events(db, rows, include_draft_forms=True)
 
 
 @router.post("/events", response_model=WebsiteEventOut, status_code=status.HTTP_201_CREATED)
@@ -195,6 +196,12 @@ async def admin_create_website_event(
 ):
     slug = await unique_website_event_slug(db, body.slug or body.title)
     data = body.model_dump(exclude={"slug"})
+    await validate_landing_page_form_connection(
+        db,
+        current_user,
+        form_id=data.get("form_id"),
+        form_display_mode=data.get("form_display_mode"),
+    )
     data["country"] = (data.get("country") or "uae").strip().lower()
     if data.get("organization_id") and not data.get("host_org_name"):
         org = await db.get(Organization, data["organization_id"])
@@ -209,7 +216,7 @@ async def admin_create_website_event(
     db.add(row)
     await db.commit()
     await db.refresh(row)
-    return (await serialize_website_events(db, [row]))[0]
+    return (await serialize_website_events(db, [row], include_draft_forms=True))[0]
 
 
 @router.put("/events/{event_id}", response_model=WebsiteEventOut)
@@ -223,6 +230,13 @@ async def admin_update_website_event(
     if row is None:
         raise HTTPException(status_code=404, detail="Event not found")
     updates = body.model_dump(exclude_unset=True)
+    if "form_id" in updates or "form_display_mode" in updates:
+        await validate_landing_page_form_connection(
+            db,
+            current_user,
+            form_id=updates.get("form_id", row.form_id),
+            form_display_mode=updates.get("form_display_mode"),
+        )
     if "slug" in updates and updates["slug"]:
         updates["slug"] = await unique_website_event_slug(db, updates["slug"], exclude_id=row.id)
     if "country" in updates and updates["country"]:
@@ -240,7 +254,7 @@ async def admin_update_website_event(
     await db.refresh(row)
     if row.program_id:
         invalidate_program_web_cache(row.program_id)
-    return (await serialize_website_events(db, [row]))[0]
+    return (await serialize_website_events(db, [row], include_draft_forms=True))[0]
 
 
 @router.post("/events/{event_id}/preview-token/regenerate", response_model=WebsiteEventOut)
@@ -256,7 +270,7 @@ async def admin_regenerate_event_preview_token(
     row.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(row)
-    return (await serialize_website_events(db, [row]))[0]
+    return (await serialize_website_events(db, [row], include_draft_forms=True))[0]
 
 
 @router.post("/events/{event_id}/publish", response_model=WebsiteEventOut)
@@ -275,7 +289,7 @@ async def admin_toggle_publish_event(
     await db.refresh(row)
     if row.program_id:
         invalidate_program_web_cache(row.program_id)
-    return (await serialize_website_events(db, [row]))[0]
+    return (await serialize_website_events(db, [row], include_draft_forms=True))[0]
 
 
 @router.delete("/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -26,6 +26,7 @@ import {
   type MegaEvent,
   type OrganizationAccountSummary,
   type WebsiteEvent,
+  type WebsiteFormConnection,
 } from "@/api/websiteEvents"
 import {
   createProgramLandingPageApi,
@@ -39,6 +40,10 @@ import {
 } from "@/api/programWebPages"
 import { WEBSITE_BASE_URL } from "@/components/operations/OrgManagementModals"
 import { SharePagePopover } from "@/pages/operations/website/components/SharePagePopover"
+import {
+  RegistrationActionSection,
+  type FormDisplayMode,
+} from "@/pages/operations/website/components/RegistrationActionSection"
 import {
   EventBannerUploader,
   HeroBackgroundUploader,
@@ -268,6 +273,11 @@ export function ProgramLandingSplitEditor({
 
   // Registration
   const [registrationUrl, setRegistrationUrl] = useState("")
+  const [registrationCtaLabel, setRegistrationCtaLabel] = useState("")
+  const [formId, setFormId] = useState<string | null>(null)
+  const [formDisplayMode, setFormDisplayMode] = useState<FormDisplayMode>("link")
+  const [formHideHeader, setFormHideHeader] = useState(false)
+  const [liveFormConnection, setLiveFormConnection] = useState<WebsiteFormConnection | null>(null)
   const [registrationText, setRegistrationText] = useState("")
   const [registrationDeadline, setRegistrationDeadline] = useState("")
   const [whatsappUrl, setWhatsappUrl] = useState("")
@@ -380,6 +390,15 @@ export function ProgramLandingSplitEditor({
     setDeliverablesNote(page.deliverables_note || "")
     setAwardsText(page.awards_text || "")
     setRegistrationUrl(page.registration_url || "")
+    setRegistrationCtaLabel(page.registration_cta_label || "")
+    setFormId(page.form_id || null)
+    setFormDisplayMode(
+      page.form_display_mode === "popup" || page.form_display_mode === "inline"
+        ? page.form_display_mode
+        : "link",
+    )
+    setFormHideHeader(Boolean(page.form_hide_header))
+    setLiveFormConnection(page.form_connection ?? null)
     setRegistrationText(page.registration_text || "")
     setRegistrationDeadline(page.registration_deadline || "")
     setWhatsappUrl(page.whatsapp_url || "")
@@ -535,7 +554,13 @@ export function ProgramLandingSplitEditor({
       deliverables: deliverables.filter((d) => d.phase.trim() || d.items.length > 0),
       deliverables_note: deliverablesNote || null,
       awards_text: awardsText || null,
-      registration_url: hiddenSec.has("registration") ? null : registrationUrl || null,
+      registration_url:
+        hiddenSec.has("registration") || formId ? null : registrationUrl || null,
+      registration_cta_label: registrationCtaLabel || null,
+      form_id: hiddenSec.has("registration") ? null : formId || null,
+      form_display_mode: formDisplayMode,
+      form_hide_header: formHideHeader,
+      form_connection: hiddenSec.has("registration") ? null : liveFormConnection,
       registration_text: hiddenSec.has("registration") ? null : registrationText || null,
       registration_deadline: registrationDeadline || null,
       whatsapp_url: whatsappUrl || null,
@@ -585,6 +610,11 @@ export function ProgramLandingSplitEditor({
     deliverablesNote,
     awardsText,
     registrationUrl,
+    registrationCtaLabel,
+    formId,
+    formDisplayMode,
+    formHideHeader,
+    liveFormConnection,
     registrationText,
     registrationDeadline,
     whatsappUrl,
@@ -707,6 +737,10 @@ export function ProgramLandingSplitEditor({
         deliverables_note: deliverablesNote.trim() || null,
         awards_text: awardsText.trim() || null,
         registration_url: registrationUrl.trim() || null,
+        registration_cta_label: registrationCtaLabel.trim() || null,
+        form_id: formId || null,
+        form_display_mode: formDisplayMode,
+        form_hide_header: formHideHeader,
         registration_text: registrationText.trim() || null,
         registration_deadline: registrationDeadline.trim() || null,
         whatsapp_url: whatsappUrl.trim() || null,
@@ -1851,21 +1885,23 @@ export function ProgramLandingSplitEditor({
                 </label>
               </SectionCard>
 
-              {/* 8. Registration Link */}
-              <SectionCard title="8. Registration Link" defaultOpen>
-                <label className="flex flex-col gap-1">
-                  <span className="text-xs font-semibold text-muted-foreground">
-                    Registration URL
-                  </span>
-                  <input
-                    type="url"
-                    disabled={readOnly}
-                    value={registrationUrl}
-                    onChange={(e) => setRegistrationUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="h-9 rounded-[10px] border border-border bg-background px-3 text-xs"
-                  />
-                </label>
+              {/* 8. Registration */}
+              <SectionCard title="8. Registration" defaultOpen>
+                <RegistrationActionSection
+                  formId={formId}
+                  onFormIdChange={setFormId}
+                  formDisplayMode={formDisplayMode}
+                  onFormDisplayModeChange={setFormDisplayMode}
+                  formHideHeader={formHideHeader}
+                  onFormHideHeaderChange={setFormHideHeader}
+                  registrationUrl={registrationUrl}
+                  onRegistrationUrlChange={setRegistrationUrl}
+                  ctaLabel={registrationCtaLabel}
+                  onCtaLabelChange={setRegistrationCtaLabel}
+                  existingConnection={page?.form_connection ?? null}
+                  onResolvedFormChange={setLiveFormConnection}
+                  readOnly={readOnly}
+                />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="flex flex-col gap-1">
                     <span className="text-xs font-semibold text-muted-foreground">Deadline (optional)</span>
@@ -2610,6 +2646,17 @@ export function ProgramLandingSplitEditor({
               {/* 8. Registration (AR) */}
               <SectionCard title="8. التسجيل">
                 <div className="space-y-2.5">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-xs font-semibold text-muted-foreground">نص زر التقديم (اختياري)</span>
+                    <input
+                      type="text"
+                      disabled={readOnly}
+                      value={arContent.registration_cta_label ?? ""}
+                      onChange={(e) => setArField("registration_cta_label", e.target.value)}
+                      placeholder={registrationCtaLabel || "قدّم الآن"}
+                      className="h-9 rounded-[10px] border border-border bg-background px-3 text-xs"
+                    />
+                  </label>
                   <label className="flex flex-col gap-1">
                     <span className="text-xs font-semibold text-muted-foreground">الموعد النهائي للتسجيل</span>
                     <input

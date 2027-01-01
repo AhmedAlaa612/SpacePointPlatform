@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Popover as PopoverPrimitive } from "radix-ui"
 import { Check, ChevronDown, Search, X } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { usePortalContainer } from "@/lib/portalContainer"
 
 export interface SearchableSelectOption {
   value: string
@@ -42,6 +43,7 @@ export function SearchableSelect({
   size?: "xs" | "sm" | "md"
   align?: "start" | "center" | "end"
 }) {
+  const portalContainer = usePortalContainer()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [activeIndex, setActiveIndex] = useState(0)
@@ -165,7 +167,7 @@ export function SearchableSelect({
         </button>
       </PopoverPrimitive.Trigger>
 
-      <PopoverPrimitive.Portal>
+      <PopoverPrimitive.Portal container={portalContainer ?? undefined}>
         <PopoverPrimitive.Content
           align={align}
           sideOffset={4}

@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     # `stripe listen` secret when testing locally.
     STRIPE_SECRET_KEY: str = ""
     STRIPE_WEBHOOK_SECRET: str = ""
+    STRIPE_FORMS_WEBHOOK_SECRET: str = ""
 
     # Intercom identity verification (Fin support messenger on /learn/*).
     # HMAC-SHA256 key for the `user_hash` the Messenger boots with, so a

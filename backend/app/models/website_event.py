@@ -184,9 +184,14 @@ class WebsiteEvent(Base):
 
     # 9. Registration Section
     registration_text = Column(Text, nullable=True)
+    registration_cta_label = Column(String(120), nullable=True)
     registration_deadline = Column(String(255), nullable=True)
     whatsapp_url = Column(String(512), nullable=True)
     registration_note = Column(Text, nullable=True)
+    # Optional connection to standalone Forms module (plain UUID — no cross-module FK)
+    form_id = Column(UUID(as_uuid=True), nullable=True, index=True)
+    form_display_mode = Column(String(16), nullable=False, default="link", server_default="link")
+    form_hide_header = Column(Boolean, nullable=False, default=False, server_default="false")
 
     # 10. Frequently Asked Questions
     # [{ "question": "...", "answer": "..." }, ...]

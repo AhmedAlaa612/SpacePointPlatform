@@ -32,7 +32,11 @@ from app.services.program_web_live import (
     invalidate_program_web_cache,
 )
 from app.services.program_web_pages import ensure_program_landing_draft
-from app.services.website_events import serialize_website_events, slugify_event
+from app.services.website_events import (
+    serialize_website_events,
+    slugify_event,
+    validate_landing_page_form_connection,
+)
 
 router = APIRouter(prefix="/sessions/programs", tags=["program-landing-pages"])
 
@@ -124,6 +128,14 @@ async def update_program_landing_page(
     # Never let partners silently flip is_published via PUT when restricted to review
     if access == "review":
         data.pop("is_published", None)
+
+    if "form_id" in data or "form_display_mode" in data:
+        await validate_landing_page_form_connection(
+            db,
+            current_user,
+            form_id=data.get("form_id", ev.form_id),
+            form_display_mode=data.get("form_display_mode"),
+        )
 
     if "slug" in data and data["slug"]:
         clean_slug = slugify_event(data["slug"])

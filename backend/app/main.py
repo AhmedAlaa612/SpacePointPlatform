@@ -65,6 +65,8 @@ from app.routers.video import router as video_router
 from app.routers.mentors import router as mentors_router
 from app.routers.contractor_agreements import router as contractor_agreements_router
 from app.routers.operations_test_accounts import router as operations_test_accounts_router
+from app.adapters.forms_spacepoint import spacepoint_forms_adapter
+from app.modules.forms import create_forms_router
 from app.routers.booth import public_router as booth_public_router, ops_router as booth_ops_router
 from app.routers.sales import router as sales_router
 from app.workers.heartbeat import HEARTBEAT_KEY
@@ -152,6 +154,14 @@ async def lifespan(app: FastAPI):
             NebulaPollSession,
             NebulaPollVote,
         )
+        from app.modules.forms.models import (
+            Form,
+            FormDeliveryJob,
+            FormSubmission,
+            FormTemplate,
+            FormVersion,
+            FormView,
+        )
         from app.models.sessions.cohort import CohortCoordinator
         from app.services.website_events import ensure_default_events_seeded
         from app.services.website_case_studies import get_or_seed_case_studies_header, seed_default_case_studies
@@ -222,6 +232,12 @@ async def lifespan(app: FastAPI):
                 KitTemplatePhoto,
                 CohortKitAllocation,
                 KitHandoverLog,
+                Form,
+                FormVersion,
+                FormSubmission,
+                FormTemplate,
+                FormView,
+                FormDeliveryJob,
             ):
                 await conn.run_sync(
                     lambda sync_conn, t=_tbl: t.__table__.create(sync_conn, checkfirst=True)
@@ -255,6 +271,11 @@ async def lifespan(app: FastAPI):
             await db.execute(text("ALTER TABLE mega_events ADD COLUMN IF NOT EXISTS ar_content JSONB DEFAULT '{}'::jsonb;"))
             await db.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS default_language VARCHAR(8) DEFAULT 'en';"))
             await db.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS ar_content JSONB DEFAULT '{}'::jsonb;"))
+            await db.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS registration_cta_label VARCHAR(120);"))
+            await db.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS form_id UUID;"))
+            await db.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS form_display_mode VARCHAR(16) NOT NULL DEFAULT 'link';"))
+            await db.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS form_hide_header BOOLEAN NOT NULL DEFAULT FALSE;"))
+            await db.execute(text("CREATE INDEX IF NOT EXISTS ix_website_events_form_id ON website_events (form_id);"))
             await db.execute(text("ALTER TABLE pre_session_quiz_presets ADD COLUMN IF NOT EXISTS phases JSONB DEFAULT '[]'::jsonb;"))
             await db.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS readiness_scope VARCHAR(32) NOT NULL DEFAULT 'own';"))
             await db.execute(text("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS allowed_readiness_preset_ids JSONB NOT NULL DEFAULT '[]'::jsonb;"))
@@ -520,6 +541,9 @@ app.include_router(sales_router)
 
 # Unified Independent Contractor Agreements: /contractor-agreements/*
 app.include_router(contractor_agreements_router)
+
+# Standalone Forms & Survey Module: /forms/*, /public/forms/*
+app.include_router(create_forms_router(spacepoint_forms_adapter))
 
 
 @app.get("/health", tags=["health"])

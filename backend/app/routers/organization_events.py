@@ -49,6 +49,7 @@ from app.services.website_events import (
     serialize_mega_events,
     serialize_website_events,
     unique_website_event_slug,
+    validate_landing_page_form_connection,
 )
 
 router = APIRouter(prefix="/organization", tags=["organization-events"])
@@ -135,7 +136,7 @@ async def list_my_organization_events(
                 .order_by(WebsiteEvent.display_order.asc(), WebsiteEvent.updated_at.desc())
             )
         ).scalars().all()
-    return await serialize_website_events(db, rows)
+    return await serialize_website_events(db, rows, include_draft_forms=True)
 
 
 @router.post("/events", response_model=WebsiteEventOut, status_code=status.HTTP_201_CREATED)
@@ -161,10 +162,16 @@ async def create_organization_event(
     slug = await unique_website_event_slug(db, body.slug or body.title)
 
     data = body.model_dump(exclude={"slug", "is_published", "organization_id"})
+    await validate_landing_page_form_connection(
+        db,
+        current_user,
+        form_id=data.get("form_id"),
+        form_display_mode=data.get("form_display_mode"),
+    )
     data["country"] = (data.get("country") or (org.country if org else "uae") or "uae").strip().lower()
     if not data.get("host_org_name") and org is not None:
         data["host_org_name"] = org.name_latin
-    if body.cohort_id and not data.get("registration_url"):
+    if body.cohort_id and not data.get("registration_url") and not data.get("form_id"):
         data["registration_url"] = f"/learn/programs/{body.cohort_id}"
 
     can_publish = _is_admin_or_ops(current_user) or (org is not None and bool(org.can_publish_events))
@@ -179,7 +186,7 @@ async def create_organization_event(
     db.add(row)
     await db.commit()
     await db.refresh(row)
-    return (await serialize_website_events(db, [row]))[0]
+    return (await serialize_website_events(db, [row], include_draft_forms=True))[0]
 
 
 @router.put("/events/{event_id}", response_model=WebsiteEventOut)
@@ -204,6 +211,13 @@ async def update_organization_event(
         raise HTTPException(status_code=403, detail="Not permitted to edit this event")
 
     updates = body.model_dump(exclude_unset=True)
+    if "form_id" in updates or "form_display_mode" in updates:
+        await validate_landing_page_form_connection(
+            db,
+            current_user,
+            form_id=updates.get("form_id", row.form_id),
+            form_display_mode=updates.get("form_display_mode"),
+        )
     can_publish = _is_admin_or_ops(current_user) or (org is not None and bool(org.can_publish_events))
     if not can_publish:
         updates.pop("is_published", None)
@@ -214,7 +228,13 @@ async def update_organization_event(
         updates["slug"] = await unique_website_event_slug(db, updates["slug"], exclude_id=row.id)
     if "country" in updates and updates["country"]:
         updates["country"] = updates["country"].strip().lower()
-    if updates.get("cohort_id") and not updates.get("registration_url") and not row.registration_url:
+    if (
+        updates.get("cohort_id")
+        and not updates.get("registration_url")
+        and not row.registration_url
+        and not updates.get("form_id")
+        and not row.form_id
+    ):
         updates["registration_url"] = f"/learn/programs/{updates['cohort_id']}"
 
     for k, v in updates.items():
@@ -223,7 +243,7 @@ async def update_organization_event(
 
     await db.commit()
     await db.refresh(row)
-    return (await serialize_website_events(db, [row]))[0]
+    return (await serialize_website_events(db, [row], include_draft_forms=True))[0]
 
 
 @router.delete("/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)

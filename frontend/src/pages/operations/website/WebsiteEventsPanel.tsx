@@ -29,6 +29,7 @@ import { apiBaseUrl } from "@/api/client"
 import { uploadWebsiteAsset } from "@/api/websiteConfig"
 import { OrgGrantsAndQuotasForm } from "@/components/organization/OrgGrantsAndQuotasForm"
 import { ProgramLandingSplitEditor } from "./components/ProgramLandingSplitEditor"
+import { RegistrationActionSection } from "./components/RegistrationActionSection"
 import { SharePagePopover } from "./components/SharePagePopover"
 import {
   createAdminMegaEvent,
@@ -470,6 +471,7 @@ const AR_LOCALIZED_KEYS = new Set<string>([
   "deliverables_note",
   "awards_text",
   "registration_text",
+  "registration_cta_label",
   "registration_deadline",
   "registration_note",
   "faqs",
@@ -515,9 +517,13 @@ export function emptyEventDraft(defaults?: Partial<WebsiteEventInput>): WebsiteE
     deliverables_note: "",
     awards_text: "",
     registration_text: "",
+    registration_cta_label: "",
     registration_deadline: "",
     whatsapp_url: "",
     registration_note: "",
+    form_id: null,
+    form_display_mode: "link",
+    form_hide_header: false,
     faqs: [],
     partners: [],
     partners_note: "",
@@ -596,6 +602,7 @@ export function EventEditorModal({
       deliverables_note: arContent.deliverables_note ?? "",
       awards_text: arContent.awards_text ?? "",
       registration_text: arContent.registration_text ?? "",
+      registration_cta_label: arContent.registration_cta_label ?? "",
       registration_deadline: arContent.registration_deadline ?? "",
       registration_note: arContent.registration_note ?? "",
       faqs: arContent.faqs ?? [],
@@ -650,6 +657,7 @@ export function EventEditorModal({
         deliverables_note: prev.ar_content?.deliverables_note || prev.deliverables_note || "",
         awards_text: prev.ar_content?.awards_text || prev.awards_text || "",
         registration_text: prev.ar_content?.registration_text || prev.registration_text || "",
+        registration_cta_label: prev.ar_content?.registration_cta_label || prev.registration_cta_label || "",
         registration_deadline: prev.ar_content?.registration_deadline || prev.registration_deadline || "",
         registration_note: prev.ar_content?.registration_note || prev.registration_note || "",
         faqs: prev.ar_content?.faqs?.length ? prev.ar_content.faqs : [...(prev.faqs || [])],
@@ -1650,6 +1658,44 @@ export function EventEditorModal({
         {/* TAB 6: REGISTRATION */}
         {sectionTab === "registration" && (
           <div className="space-y-5">
+            {isArMode ? (
+              <InputField
+                label="CTA Button Label (Arabic)"
+                value={form.registration_cta_label || ""}
+                onChange={(v) => set("registration_cta_label", v)}
+                placeholder="قدّم الآن"
+              />
+            ) : (
+              <RegistrationActionSection
+                formId={rawForm.form_id || null}
+                onFormIdChange={(id) =>
+                  setRawForm((prev) => ({ ...prev, form_id: id }))
+                }
+                formDisplayMode={
+                  rawForm.form_display_mode === "popup" || rawForm.form_display_mode === "inline"
+                    ? rawForm.form_display_mode
+                    : "link"
+                }
+                onFormDisplayModeChange={(mode) =>
+                  setRawForm((prev) => ({ ...prev, form_display_mode: mode }))
+                }
+                formHideHeader={Boolean(rawForm.form_hide_header)}
+                onFormHideHeaderChange={(hide) =>
+                  setRawForm((prev) => ({ ...prev, form_hide_header: hide }))
+                }
+                registrationUrl={rawForm.registration_url || ""}
+                onRegistrationUrlChange={(url) =>
+                  setRawForm((prev) => ({ ...prev, registration_url: url }))
+                }
+                ctaLabel={rawForm.registration_cta_label || ""}
+                onCtaLabelChange={(label) =>
+                  setRawForm((prev) => ({ ...prev, registration_cta_label: label }))
+                }
+                existingConnection={
+                  (initial as Partial<WebsiteEvent>).form_connection ?? null
+                }
+              />
+            )}
             <TextAreaField
               label="Section 9: Registration Intro Text"
               rows={3}
@@ -1663,12 +1709,6 @@ export function EventEditorModal({
                 value={form.registration_deadline || ""}
                 onChange={(v) => set("registration_deadline", v)}
                 placeholder="21 October 2026, 6:00 PM (UAE time)"
-              />
-              <InputField
-                label="Primary Registration Link (Form / Portal URL)"
-                value={form.registration_url || ""}
-                onChange={(v) => set("registration_url", v)}
-                placeholder="https://..."
               />
               <InputField
                 label="Competition / Event Guidelines PDF or Link"

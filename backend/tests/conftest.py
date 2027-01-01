@@ -348,6 +348,11 @@ async def _engine():
         await conn.execute(text("ALTER TABLE orbit_question_attempts ADD COLUMN IF NOT EXISTS choice_index INTEGER;"))
         await conn.execute(text("ALTER TABLE orbit_question_attempts ADD COLUMN IF NOT EXISTS duration_sec INTEGER;"))
         await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS mascot_id VARCHAR(64);"))
+        await conn.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS registration_cta_label VARCHAR(120);"))
+        await conn.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS form_id UUID;"))
+        await conn.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS form_display_mode VARCHAR(16) NOT NULL DEFAULT 'link';"))
+        await conn.execute(text("ALTER TABLE website_events ADD COLUMN IF NOT EXISTS form_hide_header BOOLEAN NOT NULL DEFAULT FALSE;"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_website_events_form_id ON website_events (form_id);"))
         await conn.execute(
             text(
                 """

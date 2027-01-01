@@ -886,16 +886,214 @@ async def serialize_mega_events(
     return out
 
 
+VALID_FORM_DISPLAY_MODES = frozenset({"link", "popup", "inline"})
+
+
+def _schema_has_payment_block(schema_doc: dict | None) -> bool:
+    if not isinstance(schema_doc, dict):
+        return False
+    blocks = schema_doc.get("blocks")
+    if not isinstance(blocks, list):
+        return False
+    return any(isinstance(b, dict) and b.get("type") == "payment" for b in blocks)
+
+
+def _build_form_urls(portal_base: str, slug: str, language_mode: str, default_language: str) -> dict[str, str]:
+    if not slug:
+        return {"default": "", "en": "", "ar": ""}
+    en_url = f"{portal_base}/f/{slug}/en"
+    ar_url = f"{portal_base}/f/{slug}/ar"
+    mode = (language_mode or "both").strip().lower()
+    if mode == "en":
+        return {"default": en_url, "en": en_url, "ar": en_url}
+    if mode == "ar":
+        return {"default": ar_url, "en": ar_url, "ar": ar_url}
+    return {
+        "default": ar_url if default_language == "ar" else en_url,
+        "en": en_url,
+        "ar": ar_url,
+    }
+
+
+async def validate_landing_page_form_connection(
+    db: AsyncSession,
+    current_user: User,
+    *,
+    form_id: UUID | None,
+    form_display_mode: str | None = None,
+) -> None:
+    if form_display_mode is not None and form_display_mode not in VALID_FORM_DISPLAY_MODES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="form_display_mode must be one of: link, popup, inline",
+        )
+    if form_id is None:
+        return
+
+    from app.modules.forms.models import Form
+
+    form = (
+        await db.execute(
+            select(Form).where(Form.id == form_id, Form.deleted_at.is_(None))
+        )
+    ).scalars().first()
+    if form is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Selected form not found",
+        )
+
+    roles = set(current_user.role_values)
+    if "admin" in roles or "operations" in roles:
+        return
+
+    org = await resolve_user_organization(db, current_user)
+    if org is not None and form.tenant_id == org.id:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="You do not have access to the selected form",
+    )
+
+
+async def _resolve_form_connections(
+    db: AsyncSession,
+    rows: list[WebsiteEvent],
+    *,
+    include_draft_forms: bool,
+) -> dict[UUID, dict | None]:
+    form_ids = {r.form_id for r in rows if getattr(r, "form_id", None)}
+    if not form_ids:
+        return {}
+
+    from app.core.config import settings
+    from app.modules.forms.models import Form, FormSubmission, FormVersion
+    from app.modules.forms.service import _compute_availability
+
+    portal_base = (settings.FRONTEND_URL or "http://localhost:5173").rstrip("/")
+
+    forms = (
+        await db.execute(select(Form).where(Form.id.in_(form_ids)))
+    ).scalars().all()
+    forms_by_id = {f.id: f for f in forms}
+
+    pub_version_ids = {
+        f.published_version_id
+        for f in forms
+        if f.deleted_at is None and f.published_version_id is not None
+    }
+    versions_by_id: dict[UUID, FormVersion] = {}
+    if pub_version_ids:
+        versions = (
+            await db.execute(select(FormVersion).where(FormVersion.id.in_(pub_version_ids)))
+        ).scalars().all()
+        versions_by_id = {v.id: v for v in versions}
+
+    sub_counts: dict[UUID, int] = {}
+    active_form_ids = [f.id for f in forms if f.deleted_at is None and f.published_version_id is not None]
+    if active_form_ids:
+        count_rows = (
+            await db.execute(
+                select(FormSubmission.form_id, func.count(FormSubmission.id))
+                .where(
+                    FormSubmission.form_id.in_(active_form_ids),
+                    FormSubmission.status == "completed",
+                )
+                .group_by(FormSubmission.form_id)
+            )
+        ).all()
+        sub_counts = {fid: int(cnt or 0) for fid, cnt in count_rows}
+
+    resolved: dict[UUID, dict | None] = {}
+    for r in rows:
+        fid = getattr(r, "form_id", None)
+        if not fid:
+            continue
+        form = forms_by_id.get(fid)
+        version = (
+            versions_by_id.get(form.published_version_id)
+            if form is not None and form.deleted_at is None and form.published_version_id is not None
+            else None
+        )
+        is_published = bool(
+            form is not None
+            and form.deleted_at is None
+            and form.status == "published"
+            and version is not None
+        )
+        display_mode = r.form_display_mode if r.form_display_mode in VALID_FORM_DISPLAY_MODES else "link"
+        hide_header = bool(r.form_hide_header)
+
+        if not is_published:
+            if not include_draft_forms:
+                resolved[r.id] = None
+                continue
+            is_alive = form is not None and form.deleted_at is None
+            form_status = form.status if is_alive else "deleted"
+            availability = "draft" if (is_alive and form.status == "draft") else "unavailable"
+            lang_mode = (form.language_mode or "both") if is_alive else "both"
+            def_lang = (form.default_language or "en") if is_alive else "en"
+            slug = (form.slug or "") if is_alive else ""
+            raw_title = (form.title or {}) if (is_alive and isinstance(form.title, dict)) else {}
+            clean_title = {str(k): str(v) for k, v in raw_title.items() if v is not None}
+            has_payment = _schema_has_payment_block(form.draft_schema) if is_alive else False
+            resolved[r.id] = {
+                "form_id": fid,
+                "slug": slug,
+                "title": clean_title,
+                "language_mode": lang_mode,
+                "default_language": def_lang,
+                "display_mode": display_mode,
+                "hide_header": hide_header,
+                "status": form_status,
+                "is_published": False,
+                "availability": availability,
+                "has_payment": has_payment,
+                "portal_base_url": portal_base,
+                "urls": _build_form_urls(portal_base, slug, lang_mode, def_lang),
+            }
+            continue
+
+        settings_snap = version.settings_snapshot if isinstance(version.settings_snapshot, dict) else {}
+        availability = _compute_availability(form, settings_snap, sub_counts.get(form.id, 0))
+        has_payment = _schema_has_payment_block(version.schema_snapshot)
+        lang_mode = form.language_mode or "both"
+        def_lang = form.default_language or "en"
+        raw_title = form.title if isinstance(form.title, dict) else {}
+        clean_title = {str(k): str(v) for k, v in raw_title.items() if v is not None}
+        resolved[r.id] = {
+            "form_id": form.id,
+            "slug": form.slug,
+            "title": clean_title,
+            "language_mode": lang_mode,
+            "default_language": def_lang,
+            "display_mode": display_mode,
+            "hide_header": hide_header,
+            "status": form.status,
+            "is_published": True,
+            "availability": availability,
+            "has_payment": has_payment,
+            "portal_base_url": portal_base,
+            "urls": _build_form_urls(portal_base, form.slug, lang_mode, def_lang),
+        }
+
+    return resolved
+
+
 async def serialize_website_events(
     db: AsyncSession,
     rows: list[WebsiteEvent],
     *,
     include_admin_meta: bool = False,
     use_cache: bool = False,
+    include_draft_forms: bool | None = None,
 ) -> list[dict]:
     if not rows:
         return []
     from app.services.program_web_live import apply_event_live_merge, resolve_program_event_live
+
+    resolve_drafts = include_admin_meta if include_draft_forms is None else include_draft_forms
+    form_connections = await _resolve_form_connections(db, rows, include_draft_forms=resolve_drafts)
 
     mega_ids = {r.mega_event_id for r in rows if r.mega_event_id}
     org_ids = {r.organization_id for r in rows if r.organization_id}
@@ -918,6 +1116,7 @@ async def serialize_website_events(
         d["mega_event_slug"] = mega.slug if mega else None
         d["mega_event_title"] = mega.title if mega else None
         d["organization_name"] = org.name_latin if org else r.host_org_name
+        d["form_connection"] = form_connections.get(r.id)
 
         live = None
         if r.live_linked and r.program_id:
@@ -931,5 +1130,10 @@ async def serialize_website_events(
             hidden_sections=r.hidden_sections,
             include_admin_meta=include_admin_meta,
         )
+        if not include_admin_meta:
+            if "registration" in (r.hidden_sections or []):
+                merged["form_connection"] = None
+            if r.form_id is not None and merged.get("form_connection") is None:
+                merged["registration_url"] = None
         out.append(merged)
     return out

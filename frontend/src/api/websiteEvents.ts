@@ -107,6 +107,28 @@ export type MegaEventCreateInput = Partial<Omit<MegaEvent, "id" | "events_count"
   title: string
 }
 
+export interface WebsiteFormConnectionUrls {
+  default: string
+  en: string
+  ar: string
+}
+
+export interface WebsiteFormConnection {
+  form_id: string
+  slug: string
+  title: Record<string, string>
+  language_mode: "en" | "ar" | "both" | string
+  default_language: "en" | "ar" | string
+  display_mode: "link" | "popup" | "inline"
+  hide_header: boolean
+  status: string
+  is_published: boolean
+  availability: string
+  has_payment: boolean
+  portal_base_url: string
+  urls: WebsiteFormConnectionUrls
+}
+
 export interface WebsiteEvent {
   id: string
   slug: string
@@ -168,9 +190,14 @@ export interface WebsiteEvent {
 
   // 9. Registration
   registration_text: string | null
+  registration_cta_label?: string | null
   registration_deadline: string | null
   whatsapp_url: string | null
   registration_note: string | null
+  form_id?: string | null
+  form_display_mode?: "link" | "popup" | "inline"
+  form_hide_header?: boolean
+  form_connection?: WebsiteFormConnection | null
 
   // 10. FAQs
   faqs: EventFaqItem[]
@@ -206,6 +233,7 @@ export type WebsiteEventInput = Partial<
     | "mega_event_title"
     | "organization_name"
     | "created_by_user_id"
+    | "form_connection"
     | "created_at"
     | "updated_at"
   >

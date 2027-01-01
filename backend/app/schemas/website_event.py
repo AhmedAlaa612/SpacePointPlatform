@@ -71,6 +71,28 @@ class MegaEventOut(MegaEventBase):
         from_attributes = True
 
 
+class FormConnectionUrlsOut(BaseModel):
+    default: str
+    en: str
+    ar: str
+
+
+class FormConnectionOut(BaseModel):
+    form_id: UUID
+    slug: str
+    title: dict[str, str] = Field(default_factory=dict)
+    language_mode: str = "both"
+    default_language: str = "en"
+    display_mode: str = "link"
+    hide_header: bool = False
+    status: str = "draft"
+    is_published: bool = False
+    availability: str = "unavailable"
+    has_payment: bool = False
+    portal_base_url: str = ""
+    urls: FormConnectionUrlsOut
+
+
 class WebsiteEventBase(BaseModel):
     slug: str
     mega_event_id: UUID | None = None
@@ -126,9 +148,13 @@ class WebsiteEventBase(BaseModel):
 
     # 9. Registration
     registration_text: str | None = None
+    registration_cta_label: str | None = None
     registration_deadline: str | None = None
     whatsapp_url: str | None = None
     registration_note: str | None = None
+    form_id: UUID | None = None
+    form_display_mode: str = "link"
+    form_hide_header: bool = False
 
     # 10. FAQs
     faqs: list[dict[str, Any]] = Field(default_factory=list)
@@ -196,9 +222,13 @@ class WebsiteEventUpdate(BaseModel):
     awards_text: str | None = None
 
     registration_text: str | None = None
+    registration_cta_label: str | None = None
     registration_deadline: str | None = None
     whatsapp_url: str | None = None
     registration_note: str | None = None
+    form_id: UUID | None = None
+    form_display_mode: str | None = None
+    form_hide_header: bool | None = None
 
     faqs: list[dict[str, Any]] | None = None
     partners: list[dict[str, Any]] | None = None
@@ -232,6 +262,7 @@ class WebsiteEventOut(WebsiteEventBase):
     live_steps: list[dict[str, Any]] | None = None
     field_states: dict[str, Any] | None = None
     org_access: str | None = None
+    form_connection: FormConnectionOut | None = None
     mega_event_slug: str | None = None
     mega_event_title: str | None = None
     organization_name: str | None = None

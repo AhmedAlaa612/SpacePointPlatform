@@ -39,7 +39,8 @@ export function DomainIcon({ className, label: labelProp }: { className?: string
   const domain = pathname.split("/")[1];
 
   const isNebulaPath = pathname === "/organization/nebula" || pathname.startsWith("/nebula");
-  let label = labelProp ?? (isNebulaPath ? "Nebula" : DOMAIN_LABELS[domain]);
+  const isFormsPath = pathname === "/organization/forms" || pathname.startsWith("/forms");
+  let label = labelProp ?? (isNebulaPath ? "Nebula" : isFormsPath ? "Forms" : DOMAIN_LABELS[domain]);
   if (!label && activeRole) {
     label = ROLE_DOMAINS[activeRole];
   }

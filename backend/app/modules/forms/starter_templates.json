@@ -1,0 +1,1007 @@
+[
+  {
+    "id": "starter_workshop_registration",
+    "category": "events",
+    "name": {
+      "en": "Workshop Registration",
+      "ar": "التسجيل في الورشة"
+    },
+    "description": {
+      "en": "Collect attendee details, preferred session, experience level, and accessibility notes.",
+      "ar": "جمع بيانات المشاركين والجلسة المفضلة ومستوى الخبرة وملاحظات إمكانية الوصول."
+    },
+    "presentation_style": "classic",
+    "language_mode": "both",
+    "default_language": "en",
+    "theme": {
+      "logo_url": "/nebula-logos/spacepoint-original.png",
+      "arabic_font_family": "thmanyah"
+    },
+    "settings": {
+      "show_progress_bar": true,
+      "submit_label": {
+        "en": "Register",
+        "ar": "تأكيد التسجيل"
+      },
+      "thank_you_title": {
+        "en": "Registration received",
+        "ar": "تم استلام تسجيلك"
+      },
+      "thank_you_message": {
+        "en": "We have saved your seat and will share joining details soon.",
+        "ar": "تم حفظ مقعدك وسنشارك معك تفاصيل الحضور قريبًا."
+      }
+    },
+    "schema_snapshot": {
+      "schema_version": 1,
+      "blocks": [
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "Enter your full name",
+            "ar": "أدخل اسمك الكامل"
+          },
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "ws_name",
+          "type": "short_text",
+          "label": {
+            "en": "Full Name",
+            "ar": "الاسم الكامل"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "name@example.com",
+            "ar": "name@example.com"
+          },
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "ws_email",
+          "type": "email",
+          "label": {
+            "en": "Email Address",
+            "ar": "البريد الإلكتروني"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "+971 50 000 0000",
+            "ar": "+971 50 000 0000"
+          },
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "ws_phone",
+          "type": "phone",
+          "label": {
+            "en": "Phone Number",
+            "ar": "رقم الهاتف"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "Company, university, or school",
+            "ar": "الشركة أو الجامعة أو المدرسة"
+          },
+          "required": false,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "ws_org",
+          "type": "short_text",
+          "label": {
+            "en": "Organization / School",
+            "ar": "الجهة / المدرسة"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": null,
+          "required": true,
+          "options": [
+            {
+              "id": "ws_opt_morning",
+              "label": {
+                "en": "Morning",
+                "ar": "صباحية"
+              }
+            },
+            {
+              "id": "ws_opt_evening",
+              "label": {
+                "en": "Evening",
+                "ar": "مسائية"
+              }
+            }
+          ],
+          "validation": {},
+          "config": {
+            "layout": "stack"
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "ws_session",
+          "type": "single_choice",
+          "label": {
+            "en": "Preferred Session",
+            "ar": "الجلسة المفضلة"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "Select your level",
+            "ar": "اختر مستواك"
+          },
+          "required": true,
+          "options": [
+            {
+              "id": "ws_exp_beg",
+              "label": {
+                "en": "Beginner",
+                "ar": "مبتدئ"
+              }
+            },
+            {
+              "id": "ws_exp_int",
+              "label": {
+                "en": "Intermediate",
+                "ar": "متوسط"
+              }
+            },
+            {
+              "id": "ws_exp_adv",
+              "label": {
+                "en": "Advanced",
+                "ar": "متقدم"
+              }
+            }
+          ],
+          "validation": {},
+          "config": {
+            "searchable": false
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "ws_experience",
+          "type": "dropdown",
+          "label": {
+            "en": "Experience Level",
+            "ar": "مستوى الخبرة"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "Share any requirements...",
+            "ar": "شارك أي متطلبات خاصة..."
+          },
+          "required": false,
+          "options": [],
+          "validation": {},
+          "config": {
+            "rows": 3,
+            "max_length": 1000
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "ws_notes",
+          "type": "long_text",
+          "label": {
+            "en": "Dietary / Accessibility Notes",
+            "ar": "ملاحظات غذائية أو لإمكانية الوصول"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": null,
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "ws_consent",
+          "type": "toggle",
+          "label": {
+            "en": "I consent to receive workshop updates and event communications.",
+            "ar": "أوافق على استلام تحديثات الورشة والرسائل المتعلقة بالفعالية."
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "starter_cohort_application",
+    "category": "programs",
+    "name": {
+      "en": "Cohort Application",
+      "ar": "طلب الانضمام للدفعة"
+    },
+    "description": {
+      "en": "Focused application flow with track selection, conditional portfolio field, CV upload, and signature.",
+      "ar": "نموذج تقديم مركّز مع اختيار المسار، رابط أعمال شرطي، رفع السيرة الذاتية، والتوقيع."
+    },
+    "presentation_style": "focused",
+    "language_mode": "both",
+    "default_language": "en",
+    "theme": {
+      "logo_url": "/nebula-logos/spacepoint-original.png",
+      "arabic_font_family": "thmanyah"
+    },
+    "settings": {
+      "show_progress_bar": true,
+      "submit_label": {
+        "en": "Submit Application",
+        "ar": "إرسال الطلب"
+      },
+      "thank_you_title": {
+        "en": "Application submitted",
+        "ar": "تم إرسال طلبك"
+      },
+      "thank_you_message": {
+        "en": "Thank you for applying. Our program team will review your submission and follow up.",
+        "ar": "شكرًا لتقديمك. سيقوم فريق البرنامج بمراجعة طلبك والتواصل معك."
+      }
+    },
+    "schema_snapshot": {
+      "schema_version": 1,
+      "blocks": [
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "Enter your full name",
+            "ar": "أدخل اسمك الكامل"
+          },
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "co_name",
+          "type": "short_text",
+          "label": {
+            "en": "Full Name",
+            "ar": "الاسم الكامل"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "name@example.com",
+            "ar": "name@example.com"
+          },
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "co_email",
+          "type": "email",
+          "label": {
+            "en": "Email Address",
+            "ar": "البريد الإلكتروني"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "+971 50 000 0000",
+            "ar": "+971 50 000 0000"
+          },
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "co_phone",
+          "type": "phone",
+          "label": {
+            "en": "Phone Number",
+            "ar": "رقم الهاتف"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": null,
+          "required": true,
+          "options": [
+            {
+              "id": "co_opt_eng",
+              "label": {
+                "en": "Engineering",
+                "ar": "الهندسة"
+              }
+            },
+            {
+              "id": "co_opt_prod",
+              "label": {
+                "en": "Product",
+                "ar": "المنتجات"
+              }
+            },
+            {
+              "id": "co_opt_ops",
+              "label": {
+                "en": "Operations",
+                "ar": "العمليات"
+              }
+            }
+          ],
+          "validation": {},
+          "config": {
+            "layout": "stack"
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "co_track",
+          "type": "single_choice",
+          "label": {
+            "en": "Preferred Track",
+            "ar": "المسار المفضل"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "https://",
+            "ar": "https://"
+          },
+          "required": false,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": {
+            "match": "any",
+            "rules": [
+              {
+                "field_id": "co_track",
+                "operator": "eq",
+                "value": "co_opt_eng"
+              },
+              {
+                "field_id": "co_track",
+                "operator": "eq",
+                "value": "co_opt_prod"
+              }
+            ]
+          },
+          "require_if": null,
+          "prefill_param": null,
+          "id": "co_portfolio",
+          "type": "url",
+          "label": {
+            "en": "Portfolio / LinkedIn",
+            "ar": "معرض الأعمال / لينكدإن"
+          }
+        },
+        {
+          "key": null,
+          "description": {
+            "en": "Briefly explain why you want to join this cohort (minimum 30 characters).",
+            "ar": "اشرح باختصار سبب رغبتك في الانضمام إلى هذه الدفعة (30 حرفًا على الأقل)."
+          },
+          "placeholder": {
+            "en": "Share your goals and background...",
+            "ar": "شارك أهدافك وخلفيتك..."
+          },
+          "required": true,
+          "options": [],
+          "validation": {
+            "min_length": 30
+          },
+          "config": {
+            "rows": 4,
+            "max_length": 3000
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "co_motivation",
+          "type": "long_text",
+          "label": {
+            "en": "Motivation",
+            "ar": "الدافع للانضمام"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": null,
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {
+            "min": 1,
+            "max": 5,
+            "min_label": {
+              "en": "Less than 5 hrs",
+              "ar": "أقل من 5 ساعات"
+            },
+            "max_label": {
+              "en": "20+ hrs / week",
+              "ar": "20+ ساعة أسبوعيًا"
+            }
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "co_availability",
+          "type": "scale",
+          "label": {
+            "en": "Weekly Availability",
+            "ar": "التفرغ الأسبوعي"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": null,
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {
+            "max_size_mb": 10,
+            "allowed_extensions": [
+              "pdf",
+              "docx"
+            ],
+            "multiple": false
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "co_cv",
+          "type": "file_upload",
+          "label": {
+            "en": "CV Upload",
+            "ar": "رفع السيرة الذاتية"
+          }
+        },
+        {
+          "key": null,
+          "description": {
+            "en": "I confirm that the information provided in this application is accurate.",
+            "ar": "أقر بأن جميع المعلومات المقدمة في هذا الطلب صحيحة ودقيقة."
+          },
+          "placeholder": null,
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "co_declaration",
+          "type": "signature",
+          "label": {
+            "en": "Declaration",
+            "ar": "الإقرار والتوقيع"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "starter_event_feedback",
+    "category": "feedback",
+    "name": {
+      "en": "Event Feedback Survey",
+      "ar": "استبيان تقييم الفعالية"
+    },
+    "description": {
+      "en": "Measure attendee satisfaction, recommendation score, favorite sessions, and improvement ideas.",
+      "ar": "قياس رضا الحضور ومعدل التوصية والجلسات المفضلة ومقترحات التحسين."
+    },
+    "presentation_style": "classic",
+    "language_mode": "both",
+    "default_language": "en",
+    "theme": {
+      "logo_url": "/nebula-logos/spacepoint-original.png",
+      "arabic_font_family": "thmanyah"
+    },
+    "settings": {
+      "show_progress_bar": true,
+      "submit_label": {
+        "en": "Send Feedback",
+        "ar": "إرسال التقييم"
+      },
+      "thank_you_title": {
+        "en": "Thank you for your feedback",
+        "ar": "شكرًا لمشاركتك رأيك"
+      },
+      "thank_you_message": {
+        "en": "Your responses help us improve future SpacePoint programs and events.",
+        "ar": "تساعدنا إجاباتك في تطوير برامج وفعاليات SpacePoint القادمة."
+      }
+    },
+    "schema_snapshot": {
+      "schema_version": 1,
+      "blocks": [
+        {
+          "key": null,
+          "description": null,
+          "placeholder": null,
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {
+            "max_stars": 5
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "fb_rating",
+          "type": "rating",
+          "label": {
+            "en": "Overall Rating",
+            "ar": "التقييم العام"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": null,
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {
+            "min": 1,
+            "max": 10,
+            "min_label": {
+              "en": "Not likely",
+              "ar": "غير محتمل"
+            },
+            "max_label": {
+              "en": "Very likely",
+              "ar": "محتمل جدًا"
+            }
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "fb_nps",
+          "type": "scale",
+          "label": {
+            "en": "How likely are you to recommend this event?",
+            "ar": "ما مدى احتمال توصيتك بهذه الفعالية؟"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": null,
+          "required": false,
+          "options": [
+            {
+              "id": "fb_opt_keynote",
+              "label": {
+                "en": "Opening Keynote",
+                "ar": "الكلمة الافتتاحية"
+              }
+            },
+            {
+              "id": "fb_opt_workshop",
+              "label": {
+                "en": "Hands-on Workshop",
+                "ar": "الورشة التطبيقية"
+              }
+            },
+            {
+              "id": "fb_opt_panel",
+              "label": {
+                "en": "Panel Discussion",
+                "ar": "الجلسة الحوارية"
+              }
+            },
+            {
+              "id": "fb_opt_network",
+              "label": {
+                "en": "Networking",
+                "ar": "التواصل"
+              }
+            }
+          ],
+          "validation": {},
+          "config": {
+            "min_selected": 0,
+            "max_selected": null
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "fb_sessions",
+          "type": "multi_select",
+          "label": {
+            "en": "Favorite Sessions",
+            "ar": "الجلسات المفضلة"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "Tell us what stood out...",
+            "ar": "أخبرنا بأبرز الإيجابيات..."
+          },
+          "required": false,
+          "options": [],
+          "validation": {},
+          "config": {
+            "rows": 3,
+            "max_length": 2000
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "fb_well",
+          "type": "long_text",
+          "label": {
+            "en": "What went well?",
+            "ar": "ما الذي أعجبك؟"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "Share suggestions for next time...",
+            "ar": "شارك مقترحاتك للمرة القادمة..."
+          },
+          "required": false,
+          "options": [],
+          "validation": {},
+          "config": {
+            "rows": 3,
+            "max_length": 2000
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "fb_improve",
+          "type": "long_text",
+          "label": {
+            "en": "What could we improve?",
+            "ar": "ما الذي يمكننا تحسينه؟"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": null,
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "fb_again",
+          "type": "toggle",
+          "label": {
+            "en": "Would you attend again?",
+            "ar": "هل ترغب في الحضور مرة أخرى؟"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "starter_partner_inquiry",
+    "category": "partners",
+    "name": {
+      "en": "Partner Inquiry",
+      "ar": "طلب شراكة"
+    },
+    "description": {
+      "en": "Capture partnership requests across sponsorships, cohort co-delivery, venues, and mentorship.",
+      "ar": "استقبال طلبات الشراكة في الرعاية والتنفيذ المشترك للدفعات والمقرات والإرشاد."
+    },
+    "presentation_style": "classic",
+    "language_mode": "both",
+    "default_language": "en",
+    "theme": {
+      "logo_url": "/nebula-logos/spacepoint-original.png",
+      "arabic_font_family": "thmanyah"
+    },
+    "settings": {
+      "show_progress_bar": true,
+      "submit_label": {
+        "en": "Submit Inquiry",
+        "ar": "إرسال الطلب"
+      },
+      "thank_you_title": {
+        "en": "Inquiry received",
+        "ar": "تم استلام طلب الشراكة"
+      },
+      "thank_you_message": {
+        "en": "Our partnerships team will review your brief and respond shortly.",
+        "ar": "سيقوم فريق الشراكات بمراجعة التفاصيل والتواصل معك قريبًا."
+      }
+    },
+    "schema_snapshot": {
+      "schema_version": 1,
+      "blocks": [
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "Organization or company name",
+            "ar": "اسم الجهة أو الشركة"
+          },
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "pt_org",
+          "type": "short_text",
+          "label": {
+            "en": "Organization Name",
+            "ar": "اسم الجهة"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "Full name",
+            "ar": "الاسم الكامل"
+          },
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "pt_contact",
+          "type": "short_text",
+          "label": {
+            "en": "Contact Person",
+            "ar": "اسم مسؤول التواصل"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "name@company.com",
+            "ar": "name@company.com"
+          },
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "pt_email",
+          "type": "email",
+          "label": {
+            "en": "Work Email",
+            "ar": "البريد الإلكتروني للعمل"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "+971 50 000 0000",
+            "ar": "+971 50 000 0000"
+          },
+          "required": false,
+          "options": [],
+          "validation": {},
+          "config": {},
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "pt_phone",
+          "type": "phone",
+          "label": {
+            "en": "Phone Number",
+            "ar": "رقم الهاتف"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "Select type",
+            "ar": "اختر نوع الشراكة"
+          },
+          "required": true,
+          "options": [
+            {
+              "id": "pt_opt_spon",
+              "label": {
+                "en": "Sponsorship",
+                "ar": "رعاية"
+              }
+            },
+            {
+              "id": "pt_opt_cohort",
+              "label": {
+                "en": "Cohort Co-delivery",
+                "ar": "تنفيذ مشترك للدفعة"
+              }
+            },
+            {
+              "id": "pt_opt_venue",
+              "label": {
+                "en": "Venue",
+                "ar": "استضافة ومقر"
+              }
+            },
+            {
+              "id": "pt_opt_mentor",
+              "label": {
+                "en": "Mentorship",
+                "ar": "إرشاد وتوجيه"
+              }
+            }
+          ],
+          "validation": {},
+          "config": {
+            "searchable": false
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "pt_type",
+          "type": "dropdown",
+          "label": {
+            "en": "Partnership Type",
+            "ar": "نوع الشراكة"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "Estimated participants",
+            "ar": "العدد التقديري للمشاركين"
+          },
+          "required": false,
+          "options": [],
+          "validation": {},
+          "config": {
+            "step": 1
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "pt_reach",
+          "type": "number",
+          "label": {
+            "en": "Expected Reach",
+            "ar": "الوصول المتوقع"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": {
+            "en": "Outline your goals and proposed collaboration...",
+            "ar": "اشرح أهدافك وصيغة التعاون المقترحة..."
+          },
+          "required": true,
+          "options": [],
+          "validation": {},
+          "config": {
+            "rows": 4,
+            "max_length": 3000
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "pt_brief",
+          "type": "long_text",
+          "label": {
+            "en": "Partnership Brief",
+            "ar": "نبذة عن الشراكة"
+          }
+        },
+        {
+          "key": null,
+          "description": null,
+          "placeholder": null,
+          "required": false,
+          "options": [],
+          "validation": {},
+          "config": {
+            "include_time": false
+          },
+          "media": null,
+          "show_if": null,
+          "require_if": null,
+          "prefill_param": null,
+          "id": "pt_date",
+          "type": "date",
+          "label": {
+            "en": "Target Launch Date",
+            "ar": "تاريخ الإطلاق المستهدف"
+          }
+        }
+      ]
+    }
+  }
+]

@@ -150,6 +150,9 @@ import NebulaEditor from "@/pages/nebula/NebulaEditor";
 import NebulaPresenter from "@/pages/nebula/NebulaPresenter";
 import NebulaVotePage from "@/pages/nebula/NebulaVotePage";
 import NebulaSimEmbed from "@/pages/nebula/NebulaSimEmbed";
+import { FormsHubPage } from "@/features/forms/pages/FormsHubPage";
+import { FormStudioPage } from "@/features/forms/pages/FormStudioPage";
+import { PublicFormPage } from "@/features/forms/pages/PublicFormPage";
 import { OrganizationSignup } from "@/pages/auth/OrganizationSignup";
 
 // Unified apply flow
@@ -1144,6 +1147,11 @@ const organizationRoutes = [
   }),
   createRoute({
     getParentRoute: porg,
+    path: "/forms",
+    component: FormsHubPage,
+  }),
+  createRoute({
+    getParentRoute: porg,
     path: "/",
     beforeLoad: () => {
       const role = localStorage.getItem("active_role") as Role | null;
@@ -1906,6 +1914,54 @@ const nebulaSimEmbedRoute = createRoute({
   component: NebulaSimEmbed,
 });
 
+const formsHomeRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/forms",
+  beforeLoad: () => {
+    if (!tokens.access) throw redirect({ to: "/login" });
+  },
+  component: FormsHubPage,
+});
+
+const formsStudioRoute = createRoute({
+  getParentRoute: () => authLayoutRoute,
+  path: "/forms/$formId/edit",
+  beforeLoad: () => {
+    if (!tokens.access) throw redirect({ to: "/login" });
+  },
+  component: () => {
+    const { formId } = formsStudioRoute.useParams();
+    return <FormStudioPage formId={formId} />;
+  },
+});
+
+const publicFormRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/f/$slug",
+  component: () => {
+    const { slug } = publicFormRoute.useParams();
+    return <PublicFormPage slug={slug} />;
+  },
+});
+
+const publicFormArRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/f/$slug/ar",
+  component: () => {
+    const { slug } = publicFormArRoute.useParams();
+    return <PublicFormPage slug={slug} forcedLang="ar" />;
+  },
+});
+
+const publicFormEnRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/f/$slug/en",
+  component: () => {
+    const { slug } = publicFormEnRoute.useParams();
+    return <PublicFormPage slug={slug} forcedLang="en" />;
+  },
+});
+
 const learnRocketLabRoute = createRoute({
   getParentRoute: () => learnLayoutRoute,
   path: "/rocket-lab",
@@ -1926,6 +1982,9 @@ const routeTree = rootRoute.addChildren([
   nebulaSimEmbedRoute,
   nebulaEditRoute,
   nebulaPresentRoute,
+  publicFormRoute,
+  publicFormArRoute,
+  publicFormEnRoute,
   loginRoute,
   organizationSignupRoute,
   setPasswordRoute,
@@ -1963,6 +2022,8 @@ const routeTree = rootRoute.addChildren([
   authLayoutRoute.addChildren([
     indexRoute,
     nebulaHomeRoute,
+    formsHomeRoute,
+    formsStudioRoute,
     documentsRoute,
     articlesRoute,
     mentorProfileRoute,
