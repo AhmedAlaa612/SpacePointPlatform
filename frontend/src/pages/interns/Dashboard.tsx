@@ -7,8 +7,9 @@ import {
 import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core"
 import { CSS } from "@dnd-kit/utilities"
 import {
-  Plus, X, Pencil, Clock, ExternalLink, ChevronRight, Trash2, Check, RotateCcw, ArrowLeft, Users, Network, Layers, Info,
+  Plus, X, Pencil, Clock, ExternalLink, ChevronRight, Trash2, Check, RotateCcw, ArrowLeft, Users, Network, Layers, Info, FileWarning,
 } from "lucide-react"
+import { getMyInternDocsStatusApi } from "@/api/internship"
 import KanbanBoard from "@/pages/interns/components/kanban/KanbanBoard"
 import EpicDetailModal from "@/pages/interns/components/kanban/EpicDetailModal"
 import ManageModulesModal from "@/pages/interns/components/ManageModulesModal"
@@ -47,7 +48,52 @@ export default function Dashboard() {
   const { currentUser } = useAuth()
   if (!currentUser) return null
   if (currentUser.role === "admin") return <AdminDashboard />
-  return <KanbanBoard />
+  return (
+    <div className="flex flex-col gap-4">
+      <InternDocumentsBanner />
+      <KanbanBoard />
+    </div>
+  )
+}
+
+function InternDocumentsBanner() {
+  const navigate = useNavigate()
+  const { roles } = useAuth()
+  const isIntern = roles.includes("intern")
+  const { data: status } = useQuery({
+    queryKey: ["intern-documents-status"],
+    queryFn: getMyInternDocsStatusApi,
+    enabled: isIntern,
+    retry: false,
+  })
+
+  if (!status || status.is_complete || status.missing_items.length === 0) return null
+
+  return (
+    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex items-start gap-3 min-w-0">
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 mt-0.5">
+          <FileWarning className="size-5" />
+        </div>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">
+            Action required: Complete your internship documents
+          </p>
+          <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+            Pending: {status.missing_items.join(" · ")}
+          </p>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={() => void navigate({ to: "/documents" })}
+        className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity shrink-0 cursor-pointer whitespace-nowrap"
+      >
+        <span>Complete documents</span>
+        <ChevronRight className="size-3.5" />
+      </button>
+    </div>
+  )
 }
 
 /* ================================================================== */

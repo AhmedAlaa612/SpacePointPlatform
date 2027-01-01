@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react"
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useSearch } from "@tanstack/react-router"
-import { Trash2, UserPlus, FileText, Pencil, UserX, UserCheck, FileSpreadsheet, FolderArchive, ChevronDown, X } from "lucide-react"
+import { Trash2, UserPlus, FileText, Pencil, UserX, UserCheck, FileSpreadsheet, FolderArchive, ChevronDown, BellRing, X } from "lucide-react"
 import type { Role, User } from "@/types/shared"
 import { ROLE_LABEL } from "@/types/shared"
 import { DEFAULT_PAGE_SIZE } from "@/types/pagination"
 import { UserProfileModal } from "@/components/UserProfileModal"
 import { AVATAR_PRESETS } from "@/components/games/avatarPresets"
 import type { Team } from "@/types/interns"
-import { getUsersPagedApi, getUsersFilterOptionsApi, exportUsersExcelApi, exportUsersDocsZipApi, createUserApi, updateUserApi, deleteUserApi, getUserPasswordResetLinkApi } from "@/api/admin/users"
+import { getUsersPagedApi, getUsersFilterOptionsApi, exportUsersExcelApi, exportUsersDocsZipApi, sendInternDocRemindersApi, createUserApi, updateUserApi, deleteUserApi, getUserPasswordResetLinkApi } from "@/api/admin/users"
 import { listAdminAffiliationsApi } from "@/api/affiliations"
 import { MultiFilterPopover, type MultiFilterGroup } from "@/components/ui/MultiFilterPopover"
 import { useToast } from "@/components/ui/toast"
@@ -99,6 +99,8 @@ export default function Users() {
   const [exportingZip, setExportingZip] = useState(false)
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const [exportDocs, setExportDocs] = useState<string[]>([])
+  const [reminderConfirmOpen, setReminderConfirmOpen] = useState(false)
+  const [sendingReminders, setSendingReminders] = useState(false)
   const exportMenuRef = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<"staff" | "students" | "organizations">(
     searchView === "students" || searchView === "organizations"
@@ -540,6 +542,26 @@ export default function Users() {
     }
   }
 
+  const handleSendInternReminders = async () => {
+    try {
+      setSendingReminders(true)
+      const res = await sendInternDocRemindersApi(activeFilters)
+      setReminderConfirmOpen(false)
+      if (res.sent_count === 0 && res.skipped_count > 0) {
+        toast.success(`All ${res.skipped_count} filtered intern${res.skipped_count === 1 ? "" : "s"} already completed their documents!`)
+      } else {
+        toast.success(
+          `Sent reminders to ${res.sent_count} intern${res.sent_count === 1 ? "" : "s"}` +
+            (res.skipped_count > 0 ? ` (${res.skipped_count} already complete)` : ""),
+        )
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || err?.message || "Failed to send reminders")
+    } finally {
+      setSendingReminders(false)
+    }
+  }
+
   const filteredUsers = usersPage?.items ?? []
   const totalUsers = usersPage?.total ?? 0
   const totalPages = usersPage?.total_pages ?? 1
@@ -604,6 +626,20 @@ export default function Users() {
               />
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              {isInternFilter && (
+                <button
+                  type="button"
+                  onClick={() => setReminderConfirmOpen(true)}
+                  disabled={totalUsers === 0 || sendingReminders}
+                  className="flex items-center gap-1.5 h-9 px-3 sm:px-3.5 border border-border bg-card text-foreground text-xs sm:text-sm font-medium rounded-xl hover:bg-muted transition-colors shrink-0 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                  title="Remind filtered interns who have unsigned letters or missing CV/documents"
+                >
+                  <BellRing size={14} className="text-primary" />
+                  <span>
+                    <span className="hidden sm:inline">Send </span>Reminder
+                  </span>
+                </button>
+              )}
               {!organizationsOnly && (
                 <div ref={exportMenuRef} className="relative">
                   <button
@@ -958,6 +994,45 @@ export default function Users() {
             url={resetLinkData.url}
             onClose={() => setResetLinkData(null)}
           />
+        )}
+
+        {reminderConfirmOpen && (
+          <Modal
+            title="Send Internship Document Reminders"
+            onClose={() => !sendingReminders && setReminderConfirmOpen(false)}
+          >
+            <div className="space-y-4 text-sm">
+              <p className="text-muted-foreground leading-relaxed">
+                This will check the <strong className="text-foreground">{totalUsers}</strong> filtered intern{totalUsers === 1 ? "" : "s"} and send a personalized email &amp; in-app notification to anyone who still needs to:
+              </p>
+              <ul className="list-disc pl-5 space-y-1 text-xs text-muted-foreground">
+                <li>Sign their Internship Letter</li>
+                <li>Upload their CV / Resume</li>
+                <li>Upload required documents (Emirates ID, Passport, Personal Picture, Clearance 1 &amp; 2)</li>
+              </ul>
+              <p className="text-xs text-muted-foreground">
+                Interns who have already completed everything will be skipped automatically.
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setReminderConfirmOpen(false)}
+                  disabled={sendingReminders}
+                  className="h-9 px-3.5 rounded-xl border border-border bg-card text-foreground text-xs font-medium hover:bg-muted transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSendInternReminders()}
+                  disabled={sendingReminders}
+                  className="h-9 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+                >
+                  {sendingReminders ? "Sending…" : "Send Reminders"}
+                </button>
+              </div>
+            </div>
+          </Modal>
         )}
 
         {documentsUser && (

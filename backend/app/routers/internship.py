@@ -973,3 +973,25 @@ async def sign_internship_letter(
     await db.commit()
     await db.refresh(profile)
     return await _profile_out(profile)
+
+
+@router.get("/intern/documents-status")
+async def get_my_intern_documents_status(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_intern),
+):
+    """Return missing internship documents (unsigned letter, CV, required vault docs)
+    for the logged-in intern so the dashboard can show a completion banner."""
+    from app.services.internship.doc_reminders import evaluate_intern_documents_status
+
+    statuses = await evaluate_intern_documents_status(db, [current_user])
+    return statuses.get(
+        current_user.id,
+        {
+            "unsigned_letter": False,
+            "missing_cv": False,
+            "missing_vault_docs": [],
+            "missing_items": [],
+            "is_complete": True,
+        },
+    )

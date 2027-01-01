@@ -636,3 +636,114 @@ async def test_learner_role_request_cv_dossier_excel_links_and_bulk_zip(db, clie
     with zipfile.ZipFile(io.BytesIO(zip_resp.content)) as zf:
         names = zf.namelist()
         assert any(name.startswith("Learner_Intern/CV_Resume") and name.endswith(".pdf") for name in names), names
+
+
+@pytest.mark.asyncio
+async def test_intern_documents_status_and_personalized_reminders(db, client, monkeypatch):
+    from app.models.instructors.instructor_document import InstructorDocument
+    from app.models.notification import Notification
+    from app.services.internship import doc_reminders as reminder_mod
+
+    admin = await _make_user(db, roles=[UserRole.admin], full_name="Admin")
+    tag = uuid.uuid4().hex[:6]
+    aff = await resolve_or_create_affiliation(db, f"Reminder Uni {tag}")
+
+    incomplete = await _make_user(
+        db, roles=[UserRole.intern], full_name="Incomplete Intern", affiliation_id=aff.id
+    )
+    complete = await _make_user(
+        db, roles=[UserRole.intern], full_name="Complete Intern", affiliation_id=aff.id
+    )
+
+    # Incomplete intern: unsigned letter, no CV, only 1 vault doc (Passport)
+    db.add(InternProfile(
+        user_id=incomplete.id,
+        ref_number="10/2027",
+        letter_date=date(2027, 1, 1),
+        letter_path=f"unsigned/{incomplete.id}.pdf",
+        letter_signed_at=None,
+    ))
+    db.add(InstructorDocument(
+        user_id=incomplete.id,
+        document_type="Passport",
+        file_url="https://example.test/p.pdf",
+        bucket="instructor-documents",
+        file_path="p.pdf",
+    ))
+
+    # Complete intern: signed letter, CV + all 5 mandatory vault docs
+    db.add(InternProfile(
+        user_id=complete.id,
+        ref_number="11/2027",
+        letter_date=date(2027, 1, 1),
+        letter_path=f"unsigned/{complete.id}.pdf",
+        signed_letter_path=f"signed/{complete.id}.pdf",
+        letter_signed_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
+    ))
+    for dtype in [
+        "CV",
+        "Emirates ID / National ID",
+        "Passport",
+        "Personal Picture",
+        "Clearance Document 1",
+        "Clearance Document 2",
+    ]:
+        db.add(InstructorDocument(
+            user_id=complete.id,
+            document_type=dtype,
+            file_url="https://example.test/doc.pdf",
+            bucket="instructor-documents",
+            file_path=f"{dtype}.pdf",
+        ))
+    await db.commit()
+
+    # 1. GET /intern/documents-status for incomplete vs complete
+    st_inc = await client.get("/intern/documents-status", headers=_headers(incomplete))
+    assert st_inc.status_code == 200, st_inc.text
+    inc_data = st_inc.json()
+    assert inc_data["is_complete"] is False
+    assert inc_data["unsigned_letter"] is True
+    assert inc_data["missing_cv"] is True
+    assert "Passport" not in inc_data["missing_vault_docs"]
+    assert "Emirates ID / National ID" in inc_data["missing_vault_docs"]
+
+    st_comp = await client.get("/intern/documents-status", headers=_headers(complete))
+    assert st_comp.status_code == 200, st_comp.text
+    assert st_comp.json()["is_complete"] is True
+    assert st_comp.json()["missing_items"] == []
+
+    # 2. POST /admin/users/interns/send-doc-reminders sends personalized email only to incomplete intern
+    sent_emails: list[tuple[str, str, list[str]]] = []
+
+    async def _fake_send(to_email: str, name: str, missing_items: list[str]) -> bool:
+        sent_emails.append((to_email, name, list(missing_items)))
+        return True
+
+    monkeypatch.setattr(reminder_mod, "send_intern_documents_reminder_email", _fake_send)
+
+    rem_resp = await client.post(
+        "/admin/users/interns/send-doc-reminders",
+        params={"view": "staff", "affiliation_id": str(aff.id)},
+        headers=_headers(admin),
+    )
+    assert rem_resp.status_code == 200, rem_resp.text
+    summary = rem_resp.json()
+    assert summary["sent_count"] == 1
+    assert summary["skipped_count"] == 1
+    assert len(sent_emails) == 1
+    assert sent_emails[0][0] == incomplete.email
+    assert "Sign your Internship Letter" in sent_emails[0][2]
+    assert "Upload your CV / Resume" in sent_emails[0][2]
+    assert "Upload Passport" not in sent_emails[0][2]
+
+    # Verify in-app notification was recorded for incomplete intern only
+    from sqlalchemy import select
+    notifs = (
+        await db.execute(
+            select(Notification).where(
+                Notification.user_id.in_([incomplete.id, complete.id]),
+                Notification.type == "intern_docs_reminder",
+            )
+        )
+    ).scalars().all()
+    assert [n.user_id for n in notifs] == [incomplete.id]

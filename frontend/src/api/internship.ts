@@ -27,6 +27,17 @@ export const getMyInternshipLetterApi = () =>
 export const signInternshipLetterApi = (signature: string) =>
   api.post<InternProfile>("/intern/internship-letter/sign", { signature }).then((r) => r.data)
 
+export interface InternDocumentsStatus {
+  unsigned_letter: boolean
+  missing_cv: boolean
+  missing_vault_docs: string[]
+  missing_items: string[]
+  is_complete: boolean
+}
+
+export const getMyInternDocsStatusApi = () =>
+  api.get<InternDocumentsStatus>("/intern/documents-status").then((r) => r.data)
+
 // ── Admin review ──────────────────────────────────────────────────────────
 
 export const listRoleRequestsAdminApi = (params?: { status?: string; target_role?: string }) => {

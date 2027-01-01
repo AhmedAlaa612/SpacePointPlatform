@@ -80,10 +80,14 @@ export default function PersonalDocuments() {
   const qc = useQueryClient()
   const fileRef = useRef<HTMLInputElement>(null)
 
-  // Instructors & BD Partners use the personal document vault; other roles only request letters.
+  // Instructors, Interns, Team Leaders & BD Partners use the personal document vault.
   const isInstructorRole = activeRole === "instructor"
   const isBdPartnerRole = activeRole === "bd_partner"
-  const canUseVault = isInstructorRole || isBdPartnerRole
+  const canUseVault =
+    isInstructorRole ||
+    isBdPartnerRole ||
+    activeRole === "intern" ||
+    activeRole === "leader"
   const requestableRoles = ALLOWED_ROLE_REQUESTS[activeRole ?? ""] ?? []
 
   // ── Vault state ──────────────────────────────────────────────

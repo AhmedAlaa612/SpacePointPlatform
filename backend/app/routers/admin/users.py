@@ -1133,6 +1133,57 @@ async def export_filtered_users_documents_zip(
     )
 
 
+@router.post("/interns/send-doc-reminders")
+async def send_filtered_interns_doc_reminders(
+    view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),
+    q: str | None = Query(default=None),
+    affiliation_id: UUID | None = Query(default=None),
+    affiliation_ids: list[UUID] | None = Query(default=None),
+    affiliation: str | None = Query(default=None),
+    statuses: list[str] | None = Query(default=None),
+    countries: list[str] | None = Query(default=None),
+    invite_codes: list[str] | None = Query(default=None),
+    onboarded_from: date | None = Query(default=None),
+    onboarded_to: date | None = Query(default=None),
+    work_city_ids: list[UUID] | None = Query(default=None),
+    start_from: date | None = Query(default=None),
+    start_to: date | None = Query(default=None),
+    letter_statuses: list[str] | None = Query(default=None),
+    duration_weeks: list[int] | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Send personalized email + in-app reminders to active filtered interns
+    who still have an unsigned internship letter, missing CV, or missing required vault docs."""
+    from app.services.internship.doc_reminders import send_intern_docs_reminders
+
+    _, list_stmt, bad_role = _build_filtered_user_queries(
+        view=view,
+        role="intern",
+        q=q,
+        affiliation_id=affiliation_id,
+        affiliation_ids=affiliation_ids,
+        affiliation=affiliation,
+        statuses=statuses or ["active"],
+        countries=countries,
+        invite_codes=invite_codes,
+        onboarded_from=onboarded_from,
+        onboarded_to=onboarded_to,
+        work_city_ids=work_city_ids,
+        start_from=start_from,
+        start_to=start_to,
+        letter_statuses=letter_statuses,
+        duration_weeks=duration_weeks,
+    )
+    users = [] if bad_role else list((await db.execute(list_stmt)).scalars().all())
+    if not users:
+        return {"sent_count": 0, "skipped_count": 0, "failed_count": 0, "total_checked": 0}
+
+    summary = await send_intern_docs_reminders(db, users)
+    await db.commit()
+    return summary
+
+
 @router.get("/export.csv")
 async def export_users_csv(
     view: str = Query(default="staff", pattern="^(staff|students|organizations|all)$"),

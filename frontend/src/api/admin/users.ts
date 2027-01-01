@@ -114,6 +114,20 @@ export const exportUsersDocsZipApi = async (params: UsersFilterParams) => {
   }
 }
 
+export interface InternDocRemindersResult {
+  sent_count: number
+  skipped_count: number
+  failed_count: number
+  total_checked: number
+}
+
+export const sendInternDocRemindersApi = (params: UsersFilterParams) =>
+  api
+    .post<InternDocRemindersResult>("/admin/users/interns/send-doc-reminders", null, {
+      params: toSearchParams(params as Record<string, unknown>),
+    })
+    .then((r) => r.data)
+
 export const exportUsersCsvApi = async (params: UsersFilterParams) => {
   const res = await api.get("/admin/users/export.csv", {
     params: toSearchParams(params as Record<string, unknown>),

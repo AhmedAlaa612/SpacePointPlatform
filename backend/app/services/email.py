@@ -254,6 +254,29 @@ async def send_moved_to_onboarding_email(to_email: str, name: str) -> bool:
     return await try_send_email(to_email, "SpacePoint Internship Application - Onboarding", body)
 
 
+async def send_intern_documents_reminder_email(
+    to_email: str,
+    name: str,
+    missing_items: list[str],
+) -> bool:
+    bullets = "\n".join(f"• {item}" for item in missing_items)
+    body = (
+        f"Hi {name},\n\n"
+        "This is a friendly reminder to complete your SpacePoint internship documents.\n\n"
+        "Pending items on your profile:\n"
+        f"{bullets}\n\n"
+        f"Please log in and complete them on your Documents page:\n"
+        f"{settings.FRONTEND_URL}/documents\n\n"
+        "Thank you!\n"
+        "— SpacePoint"
+    )
+    return await try_send_email(
+        to_email,
+        "Reminder: Complete Your SpacePoint Internship Documents",
+        body,
+    )
+
+
 async def send_bd_partner_moved_to_onboarding_email(to_email: str, name: str) -> bool:
     body = (
         f"Hi {name},\n\n"
