@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { ArrowDown } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -167,45 +166,48 @@ export function AnalyticsTab({
     );
   }
 
-  const maxFunnel = Math.max(
-    data.total_views,
-    data.total_starts,
-    data.total_submissions,
-    1
-  );
-
   const funnelStages = [
     {
       key: "views",
       label: "Views",
       count: data.total_views,
-      pctOfViews: data.total_views > 0 ? 100 : 0,
-      barWidth: clampPct((data.total_views / maxFunnel) * 100),
-      colorClass: "bg-affair",
-      stepRateFromPrev: null as number | null,
-      stepLabel: null as string | null,
+      meta: null as string | null,
     },
     {
       key: "starts",
       label: "Starts",
       count: data.total_starts,
-      pctOfViews: formatRate(data.total_starts, data.total_views),
-      barWidth: clampPct((data.total_starts / maxFunnel) * 100),
-      colorClass: "bg-primary",
-      stepRateFromPrev: formatRate(data.total_starts, data.total_views),
-      stepLabel: "Start rate",
+      meta: `${formatRate(data.total_starts, data.total_views)}% start rate`,
     },
     {
       key: "submissions",
       label: "Submissions",
       count: data.total_submissions,
-      pctOfViews: formatRate(data.total_submissions, data.total_views),
-      barWidth: clampPct((data.total_submissions / maxFunnel) * 100),
-      colorClass: "bg-green-600",
-      stepRateFromPrev: formatRate(data.total_submissions, data.total_starts),
-      stepLabel: "Finish rate",
+      meta: `${formatRate(data.total_submissions, data.total_starts)}% finish rate`,
     },
   ];
+
+  const isEmptyFunnel =
+    data.total_views <= 0 &&
+    data.total_starts <= 0 &&
+    data.total_submissions <= 0;
+  const maxW = Math.max(
+    data.total_views,
+    data.total_starts,
+    data.total_submissions,
+    1
+  );
+  const r0 = Math.max(0.18, Math.min(1, data.total_views / maxW));
+  const r1 = Math.max(0.08, Math.min(r0, data.total_starts / maxW));
+  const r2 = Math.max(0.04, Math.min(r1, data.total_submissions / maxW));
+  const rEnd =
+    data.total_submissions === data.total_views
+      ? r2
+      : Math.max(0.02, r2 * 0.6);
+  const y0 = isEmptyFunnel ? 95 : 100 - r0 * 82;
+  const y1 = isEmptyFunnel ? 95 : 100 - r1 * 82;
+  const y2 = isEmptyFunnel ? 95 : 100 - r2 * 82;
+  const y3 = isEmptyFunnel ? 95 : 100 - rEnd * 82;
 
   const langTotal = data.by_language.reduce((sum, item) => sum + item.count, 0);
   const utmTotal = data.by_utm_source.reduce((sum, item) => sum + item.count, 0);
@@ -316,48 +318,77 @@ export function AnalyticsTab({
       </section>
 
       {/* Conversion Funnel */}
-      <section className="rounded-[10px] border border-border bg-card p-6">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-base font-bold text-foreground">Conversion Funnel</h3>
-          <span className="inline-flex rounded-[10px] border border-border bg-transparent px-2.5 py-0.5 text-xs font-semibold tabular-nums text-foreground">
-            {data.completion_rate}% completion
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-3">
+      <section className="flex min-h-[250px] flex-col justify-between overflow-hidden rounded-[10px] border border-border bg-card">
+        <div className="grid flex-1 grid-cols-3">
           {funnelStages.map((stage, idx) => (
-            <div key={stage.key} className="flex flex-col gap-3">
-              {idx > 0 && stage.stepRateFromPrev !== null && (
-                <div className="flex items-center gap-2 ps-1">
-                  <ArrowDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  <span className="inline-flex items-center gap-1.5 rounded-[10px] border border-border bg-transparent px-2.5 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
-                    <span>{stage.stepLabel}</span>
-                    <span className="text-foreground">{stage.stepRateFromPrev}%</span>
-                  </span>
-                </div>
+            <div
+              key={stage.key}
+              className={`flex flex-col justify-start p-5 ${
+                idx < 2 ? "border-e border-dashed border-border/50" : ""
+              }`}
+            >
+              <span className="text-xs font-medium text-muted-foreground">
+                {stage.label}
+              </span>
+              <span className="mt-1 text-2xl font-bold tabular-nums text-foreground sm:text-3xl">
+                {stage.count.toLocaleString()}
+              </span>
+              {stage.meta && (
+                <span className="mt-1 text-[11px] font-medium tabular-nums text-muted-foreground">
+                  {stage.meta}
+                </span>
               )}
-
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span className="font-semibold text-foreground">{stage.label}</span>
-                  <div className="flex items-center gap-3 tabular-nums">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      {stage.pctOfViews}% of views
-                    </span>
-                    <span className="min-w-[3.5rem] text-end font-bold text-foreground">
-                      {stage.count.toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-                <div className="h-3 w-full overflow-hidden rounded-[10px] bg-secondary">
-                  <div
-                    style={{ width: `${stage.barWidth}%` }}
-                    className={`h-full transition-all duration-300 ${stage.colorClass}`}
-                  />
-                </div>
-              </div>
             </div>
           ))}
+        </div>
+
+        <div className="relative h-28 w-full sm:h-32" dir="ltr">
+          <svg
+            viewBox="0 0 300 100"
+            preserveAspectRatio="none"
+            className="block h-full w-full"
+            aria-hidden="true"
+          >
+            <polygon
+              points={`0,${y0} 100,${y1} 100,100 0,100`}
+              fill="#A77DFF"
+            />
+            <polygon
+              points={`100,${y1} 200,${y2} 200,100 100,100`}
+              fill="#653F84"
+            />
+            <polygon
+              points={`200,${y2} 300,${y3} 300,100 200,100`}
+              fill="#3B1D54"
+            />
+            <polyline
+              points={`0,${y0} 100,${y1} 200,${y2} 300,${y3}`}
+              fill="none"
+              stroke="#D7D2CB"
+              strokeOpacity="0.45"
+              strokeWidth="2"
+            />
+            <line
+              x1="100"
+              y1="0"
+              x2="100"
+              y2="100"
+              stroke="currentColor"
+              strokeOpacity="0.18"
+              strokeDasharray="3 3"
+              strokeWidth="1"
+            />
+            <line
+              x1="200"
+              y1="0"
+              x2="200"
+              y2="100"
+              stroke="currentColor"
+              strokeOpacity="0.18"
+              strokeDasharray="3 3"
+              strokeWidth="1"
+            />
+          </svg>
         </div>
       </section>
 
